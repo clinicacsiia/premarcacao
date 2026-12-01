@@ -118,11 +118,36 @@ const OK = { ok: true, voucher: '9001', data: dia, hora: '10:00', profissional: 
   await t('criança sem CPF próprio (usa o do responsável) -> pré-marcação com a explicação', async () => {
     const c = await cenario(REAL, { ok: false, motivo: 'sem_cpf_proprio', mensagem: 'A criança usa o CPF do responsável. A equipe faz o cadastro dela na clínica.' });
     c.w.document.getElementById('marcConfirmar').click(); await espera(150);
-    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /A criança usa o CPF do responsável/);
+    assert.match(c.texto(), /Atualize o cadastro para marcar direto/); assert.match(c.texto(), /usa o CPF do responsável/);   // primeiro pede para atualizar
+    c.w.document.getElementById('marcSeguirPre').click(); await espera(60);
+    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /A criança usa o CPF do responsável/);   // e, se a pessoa preferir, segue como pré-marcação
   });
   await t('quem já é cadastrado não vê o aviso de primeira vez', async () => {
     const c = await cenario(REAL, OK); c.w.document.getElementById('marcConfirmar').click(); await espera(150);
     assert.match(c.texto(), /MARCAÇÃO confirmada/); assert.ok(!/Primeira vez na clínica/.test(c.texto()));
+  });
+
+  await t('CPF repetido: pede para atualizar o cadastro, avisa que sem isso vira pré-marcação e leva ao cadastro', async () => {
+    const c = await cenario(REAL, { ok: false, motivo: 'cpf_repetido', mensagem: 'O CPF cadastrado aparece em mais de um cadastro.', com: 'Alisson' });
+    let destino = ''; c.w.CSI_NAV = (u) => { destino = u; };
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    const x = c.texto(); assert.match(x, /Atualize o cadastro para marcar direto/); assert.match(x, /também está cadastrado para Alisson/); assert.match(x, /Cada pessoa precisa do próprio CPF/);
+    assert.match(x, /Sem atualizar, o seu pedido vira pré-marcação/); assert.match(x, /não dá para marcar direto/);
+    c.w.document.getElementById('marcAtualizar').click(); assert.equal(destino, 'acesso/?ir=dados');
+    assert.ok(c.w.localStorage.getItem('teste_marc_estado_v1'), 'o pedido fica guardado para continuar depois de atualizar');
+  });
+  await t('CPF repetido: "Seguir como pré-marcação" mostra a pré-marcação com o motivo; "Voltar" volta ao resumo', async () => {
+    const c = await cenario(REAL, { ok: false, motivo: 'cpf_repetido', mensagem: 'O CPF cadastrado aparece em mais de um cadastro.', com: 'Alisson' });
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent === 'Voltar').click(); await espera(60); assert.match(c.texto(), /Confira os dados/);
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150); c.w.document.getElementById('marcSeguirPre').click(); await espera(60);
+    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /aparece em mais de um cadastro/);
+  });
+  await t('sem CPF / dados que não batem com a clínica: cada um com a sua explicação', async () => {
+    for (const [motivo, re] of [['sem_cpf', /Falta o CPF de Ana Souza no cadastro/], ['nao_confere', /não batem com o cadastro da clínica/], ['sem_cpf_proprio', /Ana Souza usa o CPF do responsável/]]) {
+      const c = await cenario(REAL, { ok: false, motivo, mensagem: 'x' }); c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+      assert.match(c.texto(), /Atualize o cadastro para marcar direto/); assert.match(c.texto(), re);
+    }
   });
   console.log(`\n${n} testes de tela passaram`);
   process.exit(process.exitCode || 0);

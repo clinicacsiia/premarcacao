@@ -242,7 +242,7 @@
     const antigo = completando ? solicitacoes().find((x) => x.protocolo === completando) : null;   // completar uma pré-marcação: o MESMO protocolo vira a marcação
     const proto = antigo ? antigo.protocolo : protocolo('CSI'), chave = (antigo && antigo.chave) || chaveNova(), pessoa = acesso.pessoa || 'eu';
     const d = await chamarKlingo({ acao: 'marcar', token: dev, pessoa, protocolo: proto, chave, consulta: pid(dados.procId), pagador: pagadorDe(dados), slot: slotServidor(dados.slot) }, true);
-    if (!d.ok) throw erroReal(d.motivo, d.mensagem, { protocolo: proto, chave, regra: d.regra });
+    if (!d.ok) throw erroReal(d.motivo, d.mensagem, { protocolo: proto, chave, regra: d.regra, com: d.com });
     if (antigo) {
       return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez }; });
     }

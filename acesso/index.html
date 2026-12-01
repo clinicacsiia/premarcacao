@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
 FLUXOGRAMA: entrada (celular + PIN de 4 dígitos; no primeiro acesso, cadastro único em 5 passos) -> validação (a página confere o formato; quem decide é o servidor: funções app_* do Supabase, supabase/acesso-rapido-paciente.sql) -> lógica (o aparelho guarda só um código de acesso e o primeiro nome; PIN, filhos, números de confiança e marcações ficam no banco; o PIN é pedido de novo depois de 5 minutos em segundo plano) -> saída (tela inicial com Eu / cada filho / Todos juntos; solicitações de marcação; quem confia em você)
-Versão 3.5 — 23/11/2026 / Mudança: **CPF do filho opcional no cadastro** (a tela do CPF pede só o do responsável; supabase/acesso-filho-cpf-opcional.sql). Versão 3.4 — 23/11/2026 / Mudança: **data de nascimento digitada (DD/MM/AAAA, teclado numérico, barras automáticas) no lugar do calendário do celular** em todas as telas do cadastro (você, filhos, esqueci o PIN, conta antiga); e a conferência da data agora recusa dia que não existe (31/02 passava como 02/03). Versão 3.3 — 21/11/2026 / Mudança: a página passa a apontar o manifesto do app (../manifest.webmanifest, liberado na CSP com manifest-src 'self') e o ícone do iPhone: quem toca em "Adicionar à Tela de Início" aqui (no meio do PIN) ganha o app da CSI inteiro, e não um atalho preso ao /acesso/ que abria o chat fora do app; o convite automático do Chrome fica escondido aqui (o botão Instalar está no chat). Versão 3.2 — 17/11/2026 / Mudança: depois do PIN aparece na hora a tela grande "Bem-vindo(a), nome!" (cobre o teclado, a pessoa não digita o PIN de novo); a conferência do cadastro e o registro do acesso saem em paralelo e a espera pela posição caiu de 5 para 2,5 segundos (a entrada demorava). Versão 3.1 — 16/11/2026 / Mudança: **confirmação por e-mail** (supabase/acesso-codigo-email.sql, chave `app_codigo_email`, nasce desligada): celular novo (primeiro acesso) e "esqueci o PIN" passam por um código de 6 números enviado ao e-mail; quem não recebe (spam, e-mail errado, falha no envio, cadastro sem e-mail) pede o código à atendente, que o vê no painel (Pendências > Códigos). Telas novas c4e, c4c e esqc. Versão 3.0 — 15/11/2026 / Mudança: quem já tem PIN e entra pela conta antiga (e-mail e senha) agora tem as duas JUNTAS (`app_conta_antiga_unir`: senha + PIN, só se for a mesma pessoa; traz as conversas da conta); antes a sessão antiga era descartada sem ligar nada. Versão 2.9 — 15/11/2026 / Mudança: apagada a tela inicial do acesso rápido ("Quem vai ser atendido?", "Marcar pelo chat", "Deixar uma solicitação (sem chat)", "Suas solicitações"): era cópia do chat (o botão só abria o chat), a solicitação sem chat nunca foi usada (0 na produção) e o chat já tem "Meus dados" e "Sair"; depois do PIN a pessoa vai direto ao chat. Versão 2.8 — 15/11/2026 / Mudança: o botão "Meus dados" do chat (?ir=dados) abre direto em Meus dados quando o PIN dos últimos 30 minutos ainda vale (antes pedia o PIN de novo e caía na tela inicial); o site (acesso e Minha vez) deixou de mudar para o tema escuro do celular e segue sempre o visual claro do chat. Versão 2.7 — 15/11/2026 / Mudança: quem tem conta de e-mail E já criou o PIN pelo celular (cadastro separado, sem ligação com a conta) não cai mais em "Confira os seus dados": a página pergunta ao servidor se o celular já tem PIN (app_pre_cadastro, só leitura) e leva direto para digitar o PIN, tanto ao abrir pelo chat quanto ao tocar em Continuar. Versão 2.6 — 15/11/2026 / Mudança: visual do site (cabeçalho com a logo da CSI, cores e fonte do chat, tema escuro); CPF conferido na hora, com os dígitos verificadores, em todas as telas que pedem CPF; o que a pessoa já digitou no cadastro (nome, nascimento, filho, CPF, contato) não se perde ao voltar, ao trocar Sim/Não ou ao ser mandada de volta por um erro do servidor. Versão 2.5 — 15/11/2026 / Mudança: some o cartão "Falta pouco" da tela inicial e de Meus dados (o que falta só é pedido na entrada, com o PIN obrigatório). Versão 2.4 — 15/11/2026 / Mudança: PIN OBRIGATÓRIO (quando config.app_pin_obrigatorio = sim): o primeiro acesso pede também o CPF (só o que o banco ainda não sabe) antes do PIN, quem entra com cadastro incompleto é obrigado a completar antes de seguir, e cada entrada é registrada (aparelho e, com permissão, a posição) (supabase/acesso-rapido-pin-obrigatorio.sql). Versão 2.3 — 15/11/2026 / Mudança: filhos da conta antiga (lista do histórico para conferir), filho com o nome do responsável (é ela mesma ou confirma), filho repetido (supabase/acesso-rapido-filhos.sql). Versão 2.2 — 15/11/2026 / Mudança: cartão "Falta pouco" (CPF dela e dos filhos, e-mail) para TODO paciente (supabase/acesso-rapido-pendencias.sql). Versão 2.1 — 15/11/2026 / Mudança: quem tem conta antiga (e-mail e senha) entra uma última vez, confere os dados que já temos e cria o PIN (supabase/acesso-rapido-conta-antiga.sql); "Meus dados" mais claro. Versão 2.0 — 14/11/2026 / Mudança: ligado ao Supabase (versão 1 guardava tudo só no celular)
+Versão 3.6 — 01/12/2026 / Mudança: **passo "Seu cadastro na clínica"** (sexo, nome da mãe e CPF opcional de cada filho, com o aviso de que sem CPF a marcação vira pré-marcação) depois do CPF; CPF repetido recusado na hora; **Meus dados** mostra sexo/mãe, aviso de CPF repetido e de criança sem CPF; "?ir=dados" abre Meus dados também depois do PIN; a tela do CPF não sugere mais o CPF do responsável (supabase/pre-marcacao-modo-real.sql, seção 12). Versão 3.5 — 23/11/2026 / Mudança: **CPF do filho opcional no cadastro** (a tela do CPF pede só o do responsável; supabase/acesso-filho-cpf-opcional.sql). Versão 3.4 — 23/11/2026 / Mudança: **data de nascimento digitada (DD/MM/AAAA, teclado numérico, barras automáticas) no lugar do calendário do celular** em todas as telas do cadastro (você, filhos, esqueci o PIN, conta antiga); e a conferência da data agora recusa dia que não existe (31/02 passava como 02/03). Versão 3.3 — 21/11/2026 / Mudança: a página passa a apontar o manifesto do app (../manifest.webmanifest, liberado na CSP com manifest-src 'self') e o ícone do iPhone: quem toca em "Adicionar à Tela de Início" aqui (no meio do PIN) ganha o app da CSI inteiro, e não um atalho preso ao /acesso/ que abria o chat fora do app; o convite automático do Chrome fica escondido aqui (o botão Instalar está no chat). Versão 3.2 — 17/11/2026 / Mudança: depois do PIN aparece na hora a tela grande "Bem-vindo(a), nome!" (cobre o teclado, a pessoa não digita o PIN de novo); a conferência do cadastro e o registro do acesso saem em paralelo e a espera pela posição caiu de 5 para 2,5 segundos (a entrada demorava). Versão 3.1 — 16/11/2026 / Mudança: **confirmação por e-mail** (supabase/acesso-codigo-email.sql, chave `app_codigo_email`, nasce desligada): celular novo (primeiro acesso) e "esqueci o PIN" passam por um código de 6 números enviado ao e-mail; quem não recebe (spam, e-mail errado, falha no envio, cadastro sem e-mail) pede o código à atendente, que o vê no painel (Pendências > Códigos). Telas novas c4e, c4c e esqc. Versão 3.0 — 15/11/2026 / Mudança: quem já tem PIN e entra pela conta antiga (e-mail e senha) agora tem as duas JUNTAS (`app_conta_antiga_unir`: senha + PIN, só se for a mesma pessoa; traz as conversas da conta); antes a sessão antiga era descartada sem ligar nada. Versão 2.9 — 15/11/2026 / Mudança: apagada a tela inicial do acesso rápido ("Quem vai ser atendido?", "Marcar pelo chat", "Deixar uma solicitação (sem chat)", "Suas solicitações"): era cópia do chat (o botão só abria o chat), a solicitação sem chat nunca foi usada (0 na produção) e o chat já tem "Meus dados" e "Sair"; depois do PIN a pessoa vai direto ao chat. Versão 2.8 — 15/11/2026 / Mudança: o botão "Meus dados" do chat (?ir=dados) abre direto em Meus dados quando o PIN dos últimos 30 minutos ainda vale (antes pedia o PIN de novo e caía na tela inicial); o site (acesso e Minha vez) deixou de mudar para o tema escuro do celular e segue sempre o visual claro do chat. Versão 2.7 — 15/11/2026 / Mudança: quem tem conta de e-mail E já criou o PIN pelo celular (cadastro separado, sem ligação com a conta) não cai mais em "Confira os seus dados": a página pergunta ao servidor se o celular já tem PIN (app_pre_cadastro, só leitura) e leva direto para digitar o PIN, tanto ao abrir pelo chat quanto ao tocar em Continuar. Versão 2.6 — 15/11/2026 / Mudança: visual do site (cabeçalho com a logo da CSI, cores e fonte do chat, tema escuro); CPF conferido na hora, com os dígitos verificadores, em todas as telas que pedem CPF; o que a pessoa já digitou no cadastro (nome, nascimento, filho, CPF, contato) não se perde ao voltar, ao trocar Sim/Não ou ao ser mandada de volta por um erro do servidor. Versão 2.5 — 15/11/2026 / Mudança: some o cartão "Falta pouco" da tela inicial e de Meus dados (o que falta só é pedido na entrada, com o PIN obrigatório). Versão 2.4 — 15/11/2026 / Mudança: PIN OBRIGATÓRIO (quando config.app_pin_obrigatorio = sim): o primeiro acesso pede também o CPF (só o que o banco ainda não sabe) antes do PIN, quem entra com cadastro incompleto é obrigado a completar antes de seguir, e cada entrada é registrada (aparelho e, com permissão, a posição) (supabase/acesso-rapido-pin-obrigatorio.sql). Versão 2.3 — 15/11/2026 / Mudança: filhos da conta antiga (lista do histórico para conferir), filho com o nome do responsável (é ela mesma ou confirma), filho repetido (supabase/acesso-rapido-filhos.sql). Versão 2.2 — 15/11/2026 / Mudança: cartão "Falta pouco" (CPF dela e dos filhos, e-mail) para TODO paciente (supabase/acesso-rapido-pendencias.sql). Versão 2.1 — 15/11/2026 / Mudança: quem tem conta antiga (e-mail e senha) entra uma última vez, confere os dados que já temos e cria o PIN (supabase/acesso-rapido-conta-antiga.sql); "Meus dados" mais claro. Versão 2.0 — 14/11/2026 / Mudança: ligado ao Supabase (versão 1 guardava tudo só no celular)
 -->
 <html lang="pt-BR">
 <head>
@@ -61,6 +61,7 @@ button{font:inherit;cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .chip{padding:10px 16px;border-radius:999px;border:1.5px solid var(--bd);background:var(--card);font-weight:600;color:var(--tx)}
 .chip.on{background:var(--pri);border-color:var(--pri);color:var(--on-pri)}
+.avisoc{display:block;margin-top:4px;color:var(--aviso)}.aviso-c{background:var(--aviso-bg);border-color:var(--aviso)}
 .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--bd)}
 .item:last-child{border-bottom:0}
 .item small{color:var(--mut);display:block}
@@ -195,6 +196,7 @@ async function exigirCompleto(){
 async function concluirEntrada(){
   if(S.evento){const ev=S.evento;S.evento=null;await registrarAcesso(ev)}
   if(S.soHome){S.soHome=false;bemVindoOcultar();go('dados');return}
+  if(IR_DADOS&&S.perfil){bemVindoOcultar();go('dados');atualizar();return}   // veio por "atualizar o cadastro" / "Meus dados": depois do PIN abre Meus dados, não a tela inicial
   if(VOLTAR_CHAT){location.replace('../');return}
   go('home');
 }
@@ -230,7 +232,7 @@ function lerCacheChat(){
 const aparelho=()=>(navigator.userAgentData&&navigator.userAgentData.platform)||(/iPhone|iPad/.test(navigator.userAgent)?'iPhone/iPad':/Android/.test(navigator.userAgent)?'Android':'Navegador');
 
 /* ===== Estado ===== */
-const S={dev:null,perfil:null,view:'',d:{filhos:[],confiavel:null},buf:'',mode:'unlock',tmp:'',old:'',after:null,unlocked:false,sheet:null,temFilhos:null,hiddenAt:0,busy:false,volta:'home',esq:null,tel:'',resumo:'',confirma:null,conta:null,aem:'',pend:null,pendOculta:false,porta:null,falta:[],completar:[],rasc:{},evento:null,soHome:false,cacheEmail:'',uniao:null,cod:null};
+const S={dx:{eu:{},f:[]},dev:null,perfil:null,view:'',d:{filhos:[],confiavel:null},buf:'',mode:'unlock',tmp:'',old:'',after:null,unlocked:false,sheet:null,temFilhos:null,hiddenAt:0,busy:false,volta:'home',esq:null,tel:'',resumo:'',confirma:null,conta:null,aem:'',pend:null,pendOculta:false,porta:null,falta:[],completar:[],rasc:{},evento:null,soHome:false,cacheEmail:'',uniao:null,cod:null};
 const app=$('#app');
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2600)}
 function erro(m){const e=$('#err');if(e)e.textContent=m||''}
@@ -337,7 +339,9 @@ const voltar=v=>`<button class="link back" data-act="go" data-v="${v}">← Volta
 /* O e-mail com o código pode demorar ou cair no spam; e a atendente pode passar o código depois de confirmar quem é a pessoa. */
 const avisoSpam=()=>`<div class="card" role="note"><b>Não chegou?</b><p class="sub" style="margin:6px 0 0">Olhe a pasta de <b>spam (lixo eletrônico)</b> e a <b>lixeira</b> do seu e-mail. Se não achar, fale com a clínica: a atendente confirma que é você e passa o código.</p></div>`;
 /* CPF salvo: o chat não pergunta CPF e nascimento de novo. A página só vê a máscara; o número inteiro fica no banco. */
-function cpfLinha(id,x){return`<small>CPF: ${x.cpf_salvo?esc(x.cpf_mascara||'salvo'):'ainda não salvo'} · <button class="link inline" data-act="sheet" data-t="cpf" data-p="${esc(id)}">${x.cpf_salvo?'Alterar':'Informar'}</button></small>`}
+function cpfLinha(id,x){return`<small>CPF: ${x.cpf_salvo?esc(x.cpf_mascara||'salvo'):'ainda não salvo'} · <button class="link inline" data-act="sheet" data-t="cpf" data-p="${esc(id)}">${x.cpf_salvo?'Alterar':'Informar'}</button></small>${x.cpf_repetido_com?`<small class="avisoc" role="alert">⚠ Este CPF também está cadastrado para ${esc(x.cpf_repetido_com)}. Cada pessoa precisa do próprio CPF: atualize para marcar direto.</small>`:''}${!x.cpf_salvo&&id!=='eu'?'<small class="avisoc">Sem o CPF, a marcação fica como pré-marcação (a equipe confirma com você).</small>':''}`}
+/* Sexo e nome da mãe: o Klingo exige o sexo para criar o cadastro de quem é novo na clínica. */
+function dadosLinha(id,x){return`<small>Sexo: ${x.sexo==='F'?'feminino':x.sexo==='M'?'masculino':'não informado'} · Mãe: ${x.mae?esc(x.mae):'não informada'} · <button class="link inline" data-act="sheet" data-t="dados" data-p="${esc(id)}">${x.sexo?'Alterar':'Informar'}</button></small>`}
 function contatoForm(){
   return`<label for="ctnome">Nome</label><input id="ctnome" placeholder="Ex.: Maria" autocomplete="off">
   <label for="cttel">Celular com DDD</label><input id="cttel" inputmode="numeric" placeholder="(71) 99999-9999" autocomplete="off">
@@ -402,9 +406,24 @@ const V={
     return`${prog(3)}${voltar('c3')}<h1>Seu CPF</h1><p class="sub">O CPF é obrigatório para criar o PIN. Guardamos uma vez e o chat não pergunta de novo.</p>
     <div class="card">${fl.map((x,i)=>x.pessoa==='eu'
       ?`<label for="cp${i}">Seu CPF</label><input id="cp${i}" data-cp="eu" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00" value="${esc(S.d.cpf||'')}">`
-      :`<label for="cp${i}">CPF de ${esc(primeiro((f[x.indice]||{}).nome))} <span class="sub">(se a criança não tiver, o do responsável)</span></label><input id="cp${i}" data-cp="${esc(x.indice)}" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00" value="${esc((f[x.indice]||{}).cpf||'')}">`).join('')}
+      :`<label for="cp${i}">CPF de ${esc(primeiro((f[x.indice]||{}).nome))} <span class="sub">(cada pessoa precisa do próprio CPF)</span></label><input id="cp${i}" data-cp="${esc(x.indice)}" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00" value="${esc((f[x.indice]||{}).cpf||'')}">`).join('')}
     <div class="err" id="err" role="alert"></div></div>
     <button class="btn" data-act="c3b">Continuar</button>`;
+  },
+  c3c:()=>{
+    const f=S.d.filhos,dx=S.dx,
+      sx=(k,v)=>`<div class="chips" role="radiogroup" aria-label="Sexo">${[['F','Feminino'],['M','Masculino']].map(([c,t])=>`<button type="button" class="chip ${v===c?'on':''}" role="radio" aria-checked="${v===c}" data-act="sx" data-pk="${k}" data-v="${c}">${t}</button>`).join('')}</div>`,
+      mae=(k,v)=>`<label for="mae${k}">Nome da mãe <span class="sub">(opcional)</span></label><input id="mae${k}" data-mae="${k}" maxlength="100" autocomplete="off" value="${esc(v||'')}">`,
+      eu=dx.eu||{};
+    return`${prog(3)}${voltar(S.falta&&S.falta.length?'c3b':'c3')}<h1>Seu cadastro na clínica</h1>
+    <p class="sub">A clínica usa estas informações para criar o cadastro e <b>marcar na hora</b>, sem esperar a equipe. Pedimos só uma vez.</p>
+    <div class="card"><b>Você</b><label>Sexo</label>${sx('eu',eu.sexo)}${mae('eu',eu.mae)}</div>
+    ${f.map((x,i)=>{const d=dx.f[i]||{};return`<div class="card"><b>${esc(x.nome)}</b><label>Sexo</label>${sx(i,d.sexo)}${mae(i,d.mae)}
+      <label for="fcp${i}">CPF de ${esc(primeiro(x.nome))} <span class="sub">(opcional)</span></label><input id="fcp${i}" data-fcp="${i}" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00" value="${esc(mascaraCpf(x.cpf||''))}">
+      <small class="sub">Se deixar em branco, a marcação de ${esc(primeiro(x.nome))} fica como <b>pré-marcação</b> (a equipe confirma com você) até o CPF ser cadastrado.</small></div>`}).join('')}
+    <div class="card aviso-c" role="note"><b>Antes de continuar</b><p class="sub" style="margin:6px 0 0">Cada pessoa precisa do <b>próprio CPF</b>: não use o CPF de outra pessoa. Sem o CPF (ou com o CPF repetido ou errado), a marcação direta não funciona e o pedido vira <b>pré-marcação</b>. Você pode atualizar quando quiser em <b>Meus dados</b>.</p></div>
+    <div class="err" id="err" role="alert"></div>
+    <button class="btn" data-act="c3c">Continuar</button>`;
   },
   completar:()=>{
     const l=S.completar||[];
@@ -413,7 +432,7 @@ const V={
     <div class="err" id="err" role="alert"></div></div>
     <button class="btn" data-act="completarsalvar">Salvar e continuar</button>`;
   },
-  c4:()=>`${prog(4)}${voltar('c3')}<h1>Número de confiança</h1><p class="sub">Opcional. Essa pessoa poderá ver seus filhos e as marcações, depois de digitar um código que você vai passar a ela. Dá para adicionar depois.</p>
+  c4:()=>`${prog(4)}${voltar('c3c')}<h1>Número de confiança</h1><p class="sub">Opcional. Essa pessoa poderá ver seus filhos e as marcações, depois de digitar um código que você vai passar a ela. Dá para adicionar depois.</p>
     <div class="card">${contatoForm()}<div class="err" id="err" role="alert"></div></div>
     <button class="btn" data-act="c4">Continuar</button>
     <button class="btn sec" data-act="c4skip">Pular por enquanto</button>`,
@@ -448,8 +467,9 @@ const V={
     <div class="item"><div><small>Nascimento</small><b>${fmtData(p.nascimento)} · ${fmtIdade(p.nascimento)}</b></div></div>
     <div class="item"><div><small>Celular (seu login)</small><b>${fmtTel(p.telefone)}</b></div></div>
     <div class="item"><div><small>E-mail</small><b>${p.email?esc(p.email):'não informado'}</b></div></div>
-    <div class="item"><div><small>CPF</small><b>${p.cpf_salvo?esc(p.cpf_mascara||'salvo'):'ainda não salvo'}</b><small><button class="link inline" data-act="sheet" data-t="cpf" data-p="eu">${p.cpf_salvo?'Alterar':'Informar'}</button> · o chat usa este CPF e não pergunta de novo</small></div></div></div>
-    <h2>Filhos</h2><div class="card">${p.filhos.length?p.filhos.map(f=>`<div class="item"><div><b>${esc(f.nome)}</b><small>${fmtData(f.nascimento)} · ${fmtIdade(f.nascimento)}</small>${cpfLinha(f.id,f)}</div><button class="x" data-act="delf" data-id="${esc(f.id)}" aria-label="Remover">×</button></div>`).join(''):'<p class="sub">Nenhum filho cadastrado.</p>'}
+    <div class="item"><div><small>CPF</small><b>${p.cpf_salvo?esc(p.cpf_mascara||'salvo'):'ainda não salvo'}</b><small><button class="link inline" data-act="sheet" data-t="cpf" data-p="eu">${p.cpf_salvo?'Alterar':'Informar'}</button> · o chat usa este CPF e não pergunta de novo</small>${p.cpf_repetido_com?`<small class="avisoc" role="alert">⚠ Este CPF também está cadastrado para ${esc(p.cpf_repetido_com)}. Cada pessoa precisa do próprio CPF: atualize para marcar direto.</small>`:''}</div></div>
+    <div class="item"><div><small>Cadastro na clínica</small>${dadosLinha('eu',p)}</div></div></div>
+    <h2>Filhos</h2><div class="card">${p.filhos.length?p.filhos.map(f=>`<div class="item"><div><b>${esc(f.nome)}</b><small>${fmtData(f.nascimento)} · ${fmtIdade(f.nascimento)}</small>${cpfLinha(f.id,f)}${dadosLinha(f.id,f)}</div><button class="x" data-act="delf" data-id="${esc(f.id)}" aria-label="Remover">×</button></div>`).join(''):'<p class="sub">Nenhum filho cadastrado.</p>'}
     <button class="btn sec" data-act="sheet" data-t="filho">+ Adicionar filho</button></div>
     <h2>Números de confiança</h2><div class="card">${p.confiaveis.length?p.confiaveis.map(c=>`<div class="item"><div><b>${esc(c.nome)}</b><small>${fmtTel(c.telefone)} · ${esc(c.relacao)}</small>
       ${c.vinculado?'<span class="tag ok">Já acompanha</span>':c.codigo_invalido?'<span class="tag w">Código vencido</span> <button class="link" data-act="novocod" data-id="'+esc(c.id)+'">Gerar outro</button>'
@@ -469,20 +489,22 @@ function sheetHtml(){
   if(s.t==='filho')c=`<h2 style="margin-top:0">Adicionar filho(a)</h2><label for="fnome">Nome completo</label><input id="fnome" autocomplete="off"><label for="fnasc">Data de nascimento</label>${campoData('fnasc','')}${DICA_DATA}<div class="err" id="err" role="alert"></div><button class="btn" data-act="sf">Salvar</button>`;
   if(s.t==='conf')c=`<h2 style="margin-top:0">Número de confiança</h2><p class="sub">Essa pessoa poderá ver seus filhos e as marcações, depois de digitar o código que você vai passar.</p>${contatoForm()}<div class="err" id="err" role="alert"></div><button class="btn" data-act="sc">Salvar</button>`;
   if(s.t==='codigo')c=`<h2 style="margin-top:0">Tenho um código</h2><p class="sub">Digite os 6 números que a pessoa te passou. Vale só para o celular que ela cadastrou.</p><label for="cod">Código</label><input id="cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"><div class="err" id="err" role="alert"></div><button class="btn" data-act="scod">Confirmar</button>`;
-  if(s.t==='cpf')c=`<h2 style="margin-top:0">CPF para o chat</h2><p class="sub">${s.p==='eu'?'Seu CPF':'O CPF da criança (ou do responsável, se ela não tiver)'}. Guardado com a clínica para o chat não perguntar toda vez.</p><label for="cpfn">CPF</label><input id="cpfn" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00"><div class="err" id="err" role="alert"></div><button class="btn" data-act="scpf">Salvar</button>${(s.p==='eu'?S.perfil.cpf_salvo:(S.perfil.filhos.find(f=>f.id===s.p)||{}).cpf_salvo)?'<button class="btn danger" data-act="apagacpf">Apagar o CPF salvo</button>':''}`;
+  if(s.t==='cpf')c=`<h2 style="margin-top:0">CPF para o chat</h2><p class="sub">${s.p==='eu'?'Seu CPF':'O CPF da criança'}. Cada pessoa precisa do <b>próprio CPF</b>: não use o de outra pessoa. Se a criança não tiver, deixe em branco: a marcação fica como pré-marcação até o CPF ser cadastrado.</p><label for="cpfn">CPF</label><input id="cpfn" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="000.000.000-00"><div class="err" id="err" role="alert"></div><button class="btn" data-act="scpf">Salvar</button>${(s.p==='eu'?S.perfil.cpf_salvo:(S.perfil.filhos.find(f=>f.id===s.p)||{}).cpf_salvo)?'<button class="btn danger" data-act="apagacpf">Apagar o CPF salvo</button>':''}`;
+  if(s.t==='dados'){const x=s.p==='eu'?S.perfil:(S.perfil.filhos.find(f=>f.id===s.p)||{}),sx=s.sexo!==undefined?s.sexo:x.sexo,mae=s.mae!==undefined?s.mae:(x.mae||'');
+    c=`<h2 style="margin-top:0">Cadastro na clínica</h2><p class="sub">${s.p==='eu'?'Seus dados':'Dados de '+esc(primeiro(x.nome||''))}: usados só para criar o cadastro na clínica na primeira marcação. Guardamos uma vez.</p><label>Sexo</label><div class="chips" role="radiogroup" aria-label="Sexo">${[['F','Feminino'],['M','Masculino']].map(([c2,t])=>`<button type="button" class="chip ${sx===c2?'on':''}" role="radio" aria-checked="${sx===c2}" data-act="sxs" data-v="${c2}">${t}</button>`).join('')}</div><label for="maen">Nome da mãe <span class="sub">(opcional)</span></label><input id="maen" maxlength="100" autocomplete="off" value="${esc(mae)}"><div class="err" id="err" role="alert"></div><button class="btn" data-act="sdados">Salvar</button>`}
   if(s.t==='sair')c=`<h2 style="margin-top:0">Sair deste aparelho?</h2><p class="sub">Você poderá entrar de novo com seu celular e PIN. Seus dados continuam guardados com a clínica.</p><button class="btn danger" data-act="sair">Sair</button>`;
   if(s.t==='confirma')c=`<h2 style="margin-top:0">${esc(s.titulo)}</h2><p class="sub">${esc(s.msg)}</p><button class="btn danger" data-act="confirmar">${esc(s.botao)}</button>`;
   return`<div class="sheet" role="dialog" aria-modal="true"><div>${c}<button class="btn sec" data-act="closesheet">Cancelar</button></div></div>`;
 }
 function render(){
-  if(!S.dev&&!['c1','c2','c3','c3b','c4','c4e','c4c','c5','entrar','esqueci','esqc','pinnovo','indisp','antiga','antiga2'].includes(S.view)&&!(S.view==='pin'&&['login','new1','new2'].includes(S.mode)))S.view='c1';
+  if(!S.dev&&!['c1','c2','c3','c3b','c3c','c4','c4e','c4c','c5','entrar','esqueci','esqc','pinnovo','indisp','antiga','antiga2'].includes(S.view)&&!(S.view==='pin'&&['login','new1','new2'].includes(S.mode)))S.view='c1';
   if(S.view==='dados'&&!S.perfil){S.view=S.dev?'pin':'c1';S.mode='unlock'}
   app.innerHTML=(V[S.view]?V[S.view]():'')+sheetHtml();
   const t=$('#tel');if(t)t.addEventListener('input',()=>{t.value=fmtTel(t.value)});
   const c=$('#cttel');if(c)c.addEventListener('input',()=>{c.value=fmtTel(c.value)});
   document.querySelectorAll('input[data-data]').forEach(i=>i.addEventListener('input',()=>{i.value=maskData(brData(i.value))}));
   restaurarRascunho();
-  document.querySelectorAll('input[data-cp],#pend input[data-pc="cpf"],#cpfn').forEach(ligarCpf);
+  document.querySelectorAll('input[data-cp],input[data-fcp],#pend input[data-pc="cpf"],#cpfn').forEach(ligarCpf);
 }
 /* O que a pessoa já digitou nas telas do cadastro fica guardado só na memória da página: voltar, trocar Sim/Não ou ser mandada de volta por um erro não apaga nada. */
 const RASC_TELAS=['c1','c2','c3','c4','c4e'];   // a tela do CPF (c3b) guarda direto no cadastro em andamento (S.d): os campos dela mudam de posição conforme o que o banco já sabe
@@ -584,8 +606,25 @@ const A={
       if(!cpfOk(i.value))return cpfRecusado(i,(i.dataset.cp==='eu'?'O seu CPF':'O CPF de '+primeiro((S.d.filhos[Number(i.dataset.cp)]||{}).nome))+' não confere. Confira os números, por favor.');
     }
     campos.forEach(i=>{const v=digits(i.value);if(i.dataset.cp==='eu')S.d.cpf=v;else S.d.filhos[Number(i.dataset.cp)].cpf=v});
+    go('c3c');
+  },
+  c3c:()=>{
+    lerC3c();const f=S.d.filhos,vistos=new Map();if(S.d.cpf)vistos.set(S.d.cpf,'você');
+    for(let i=0;i<f.length;i++){
+      const v=f[i].cpf,el=document.querySelector(`input[data-fcp="${i}"]`),nm=primeiro(f[i].nome);
+      if(!v)continue;
+      if(v.length!==11||!cpfOk(v))return cpfRecusado(el,'O CPF de '+nm+' não confere. Confira os números ou deixe em branco.');
+      if(vistos.has(v))return cpfRecusado(el,'Este CPF já é de '+vistos.get(v)+'. Cada pessoa precisa do próprio CPF. Se '+nm+' não tiver, deixe em branco: a marcação fica como pré-marcação até o CPF ser cadastrado.');
+      vistos.set(v,nm);
+    }
+    const quem=[['eu','você',S.dx.eu||{}],...f.map((x,i)=>[i,primeiro(x.nome),S.dx.f[i]||{}])];
+    for(const [,nm,d] of quem){
+      if(d.mae&&(d.mae.length<3||/[<>{}\\]/.test(d.mae)))return erro('Confira o nome da mãe de '+nm+' (mínimo de 3 letras, sem símbolos).');
+      if(d.mae&&!d.sexo)return erro('Escolha o sexo de '+nm+' junto com o nome da mãe.');
+    }
     go('c4');
   },
+  sx:el=>{lerC3c();const k=el.dataset.pk,v=el.dataset.v;if(k==='eu')(S.dx.eu=S.dx.eu||{}).sexo=v;else(S.dx.f[Number(k)]=S.dx.f[Number(k)]||{}).sexo=v;render()},
   completarsalvar:async()=>{
     const campos=[...document.querySelectorAll('#pend input')];
     for(const i of campos){
@@ -719,6 +758,10 @@ const A={
   novocod:async el=>{const r=await chamar('app_confianca_novo_codigo',{p_id:el.dataset.id});if(r&&r.ok){toast('Código novo gerado');render()}},
   scpf:async()=>{const c=digits($('#cpfn').value);if(c.length!==11)return cpfRecusado($('#cpfn'),'O CPF tem 11 números.');if(!cpfOk(c))return cpfRecusado($('#cpfn'),MSG_CPF);
     const x=await chamar('app_pessoa_cpf_salvar',{p_pessoa:S.sheet.p,p_cpf:c});if(!x)return;if(!x.ok)return aviso(x);S.sheet=null;toast('CPF salvo');render()},
+  sxs:el=>{S.sheet.sexo=el.dataset.v;const m=$('#maen');if(m)S.sheet.mae=m.value;render()},
+  sdados:async()=>{const sx=S.sheet.sexo!==undefined?S.sheet.sexo:(S.sheet.p==='eu'?S.perfil:(S.perfil.filhos.find(f=>f.id===S.sheet.p)||{})).sexo,mae=$('#maen').value.trim();
+    if(!sx)return erro('Escolha o sexo.');if(mae&&(mae.length<3||/[<>{}\\]/.test(mae)))return erro('Confira o nome da mãe (mínimo de 3 letras, sem símbolos).');
+    const x=await chamar('app_pessoa_dados_salvar',{p_pessoa:S.sheet.p,p_sexo:sx,p_mae:mae});if(!x)return;if(!x.ok)return aviso(x);S.sheet=null;toast('Salvo');render()},
   apagacpf:async()=>{const x=await chamar('app_pessoa_cpf_salvar',{p_pessoa:S.sheet.p,p_cpf:''});if(!x)return;if(!x.ok)return aviso(x);S.sheet=null;toast('CPF apagado');render()},
   scod:async()=>{const c=digits($('#cod').value);if(c.length!==6)return erro('O código tem 6 números.');
     const x=await chamar('app_confianca_aceitar',{p_codigo:c});if(!x)return;if(!x.ok)return aviso(x);S.sheet=null;toast('Pronto! Você já acompanha essa pessoa.');go('dados')},
@@ -817,13 +860,13 @@ function iniciaPinAntiga(){
 }
 /* PIN obrigatório: antes da confiança e do PIN o servidor diz de quem ainda falta o CPF (o que a clínica ou o chat já sabem não é perguntado de novo). */
 async function depoisFilhos(){
-  if(!(S.porta&&S.porta.obrigatorio))return go('c4');
+  if(!(S.porta&&S.porta.obrigatorio))return go('c3c');
   ocupado(true);const r=await rpc('app_pre_cadastro',{p_telefone:S.d.telefone,p_nome:S.d.nome,p_nascimento:S.d.nascimento,p_filhos:S.d.filhos.map(f=>({nome:f.nome,nascimento:f.nascimento}))});ocupado(false);
   if(r&&r.erro==='indisponivel')return go('indisp');
   if(r&&r.ok&&r.situacao==='tem_pin'){S.tel=S.d.telefone;S.mode='login';S.buf='';go('pin');setTimeout(()=>erro('Este celular já tem cadastro. Digite o seu PIN.'),0);return}
   if(!r||!r.ok){const e=r&&r.erro,etapa={celular:'c1',nome:'c2',nascimento:'c2',menor:'c2'}[e]||'c3';go(etapa);setTimeout(()=>erro((r&&r.mensagem)||'Não foi possível continuar. Tente de novo.'),0);return}
   S.falta=(r.falta||[]).filter(x=>x.pessoa==='eu');   /* CPF do filho é opcional (23/11/2026): não se pergunta no cadastro; o chat pede ao marcar */
-  go(S.falta.length?'c3b':'c4');
+  go(S.falta.length?'c3b':'c3c');
 }
 function esqueciPin(){
   S.volta='esqueci';S.mode='new1';S.buf='';S.tmp='';
@@ -847,6 +890,20 @@ async function depoisContato(){
   if(r.erro==='rede')return iniciaPin();                          // sem resposta: segue; quem decide é o servidor (sem código aceito ele recusa e a página volta para o e-mail)
   go('c4e');                                                      // exigida: pede o e-mail (o pedido sem e-mail só confere, não gera código)
 }
+/* Passo "Seu cadastro na clínica": guarda o que foi digitado antes de redesenhar ou continuar (CPF dos filhos só com números). */
+function lerC3c(){
+  document.querySelectorAll('input[data-mae]').forEach(i=>{const k=i.dataset.mae,v=i.value.trim();if(k==='eu')(S.dx.eu=S.dx.eu||{}).mae=v;else(S.dx.f[Number(k)]=S.dx.f[Number(k)]||{}).mae=v});
+  document.querySelectorAll('input[data-fcp]').forEach(i=>{const k=Number(i.dataset.fcp),v=digits(i.value);if(S.d.filhos[k]){if(v)S.d.filhos[k].cpf=v;else delete S.d.filhos[k].cpf}});
+}
+/* Depois de criar a conta (já com o código do aparelho): guarda o sexo e o nome da mãe de quem foi informado. Nunca atrapalha a entrada: dá para informar depois em Meus dados. */
+async function salvarDadosPosCadastro(dx,fl){
+  try{
+    const lista=[];
+    if(dx&&dx.eu&&dx.eu.sexo)lista.push(['eu',dx.eu.sexo,dx.eu.mae||'']);
+    (fl||[]).forEach((f,i)=>{const x=dx&&dx.f&&dx.f[i];if(!x||!x.sexo)return;const p=((S.perfil&&S.perfil.filhos)||[]).find(q=>q.nome===f.nome&&String(q.nascimento).slice(0,10)===String(f.nascimento).slice(0,10));if(p)lista.push([p.id,x.sexo,x.mae||''])});
+    for(const [pessoa,sexo,mae] of lista)await rpc('app_pessoa_dados_salvar',{p_token:S.dev,p_pessoa:pessoa,p_sexo:sexo,p_mae:mae});
+  }catch(e){/* segue */}
+}
 function iniciaPin(){
   S.mode='new1';S.buf='';S.tmp='';
   S.after=async pin=>{
@@ -855,7 +912,7 @@ function iniciaPin(){
     if(d.confiavel)args.p_confianca=d.confiavel;
     if(obrig){args.p_cpf=d.cpf||null;const em=(S.cod&&S.cod.validado&&S.cod.email)||S.cacheEmail||'';if(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))args.p_email=em}
     ocupado(true);const r=await rpc(obrig?'app_pin_criar':'app_cadastrar',args);ocupado(false);
-    if(r.ok){entrou(r);S.d={filhos:[],confiavel:null};S.rasc={};toast('Cadastro concluído');aposEntrar('cadastro');return}
+    if(r.ok){const dx=S.dx,fl=d.filhos.map(x=>({nome:x.nome,nascimento:x.nascimento}));entrou(r);S.d={filhos:[],confiavel:null};S.dx={eu:{},f:[]};S.rasc={};toast('Cadastro concluído');await Promise.race([salvarDadosPosCadastro(dx,fl),new Promise(ok=>setTimeout(ok,4000))]);aposEntrar('cadastro');return}
     if(r.erro==='indisponivel')return go('indisp');
     if(r.erro==='pin_fraco'){S.mode='new1';S.buf='';S.tmp='';go('c5');setTimeout(()=>erro(r.mensagem||MSG_PIN_FRACO),0);return}   // PIN óbvio: fica na etapa do PIN
     // volta para a etapa que tem o problema, com a explicação do servidor

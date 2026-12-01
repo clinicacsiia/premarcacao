@@ -3,6 +3,7 @@
 //   -> processamento (CPF e nascimento vêm do cadastro do acesso rápido, NUNCA do navegador; confere o paciente no Klingo antes e depois do login; regras da clínica; reserva e marca / cancela / remarca no Klingo)
 //   -> persistência (pre_marcacao_real + situação do pedido, pela função pre_marcacao_real_gravar)
 //   -> saída (JSON enxuto: nunca corpo de erro do Klingo, CPF nem token; nada de paciente vai para log)
+// Versão 1.2 — 01/12/2026 / Mudança: CPF repetido no mesmo cadastro (a criança com o CPF do responsável, ou irmãos com o mesmo CPF) bloqueia a MARCAÇÃO direta com o aviso "cpf_repetido" (e com quem repete), para a pessoa atualizar o cadastro; remarcar e cancelar não são barrados.
 // Versão 1.1 — 01/12/2026 / Mudança: paciente NOVO (sem cadastro no Klingo): pergunta uma vez o sexo e o nome da mãe (salvar_dados), cria o PRÉ-CADASTRO no Klingo (mesmas travas da página pública: uma marca por CPF, teto diário) e marca; devolve primeira_vez. Criança com o CPF do responsável nunca é cadastrada (evita CPF repetido).
 // Versão 1.0 — 01/12/2026 / Mudança: função NOVA. Marca, remarca e cancela DE VERDADE no Klingo, só quando o administrador desliga o "ambiente de teste" no painel (config pre_marcacao_ambiente_teste = nao).
 //   Reaproveita o cliente do Klingo testado da função klingo-agendamento (api.ts) e a mesma trava do banco (klingo_agendamento_passar, cota global).
@@ -40,7 +41,8 @@ const MSG: Record<string, string> = {
   antecedencia: "Este horário está muito próximo para marcar pelo site.",
   prazo_cancelamento: "Faltam menos horas do que o prazo para cancelar ou remarcar pelo site. Ligue para a clínica.",
   limite_remarcacoes: "Este pedido já foi remarcado o máximo de vezes pelo site.",
-  nao_confere: "O cadastro na clínica não bate com o seu acesso.",
+  nao_confere: "Os dados do cadastro (CPF e data de nascimento) não batem com o cadastro da clínica.",
+  cpf_repetido: "O CPF cadastrado aparece em mais de um cadastro. Cada pessoa precisa do próprio CPF.",
   sem_cpf: "Falta o CPF no seu cadastro.",
   sem_cadastro_klingo: "Você ainda não tem cadastro na clínica.",
   sem_cadastro_definitivo: "O seu cadastro precisa ser conferido pela recepção.",
@@ -170,7 +172,7 @@ async function gravar(c: Ctx, dados: Record<string, unknown>) {
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- paciente
-type Idt = { titular_id: string; filho_id: string | null; nome: string; nascimento: string; cpf: string; sexo?: string | null; mae?: string | null; telefone?: string | null; email?: string | null; cpf_compartilhado?: boolean };
+type Idt = { titular_id: string; filho_id: string | null; nome: string; nascimento: string; cpf: string; sexo?: string | null; mae?: string | null; telefone?: string | null; email?: string | null; cpf_compartilhado?: boolean; repetido_com?: string | null };
 async function identidade(c: Ctx, b: Record<string, unknown>): Promise<{ idt: Idt; cpf: string; nasc: string } | R> {
   const token = curto(b.token, 200, 8), pessoa = b.pessoa === undefined || b.pessoa === null || b.pessoa === "" ? "eu" : curto(b.pessoa, 40);
   if (!token) return invalido("token");
@@ -273,6 +275,7 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
 
   const i = await identidade(c, b); if (ehR(i)) return i;
   const { idt, cpf, nasc } = i;
+  if (!remarcar && idt.repetido_com) return nega("cpf_repetido", { com: String(idt.repetido_com) });   // o mesmo CPF em duas pessoas do cadastro: o Klingo devolveria o cadastro errado; a pessoa atualiza o CPF antes
   const bloq = await passar(c, ip, remarcar ? "remarcar" : "marcar", cpf); if (bloq) return bloq;
 
   const real = await realDe(c, protocolo, chave);

@@ -277,6 +277,17 @@ await t('novo: depois de criado, quem volta é achado pela marca (sem registrar 
   const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
   assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.ok(!r.corpo.primeira_vez); assert.equal(chamadasRegistrar(api).length, 0);
 });
+await t('CPF repetido no cadastro (criança com o CPF do responsável): bloqueia a marcação ANTES de qualquer chamada, dizendo com quem repete', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))] }), sb = fakeSb({ idt: idtNovo({ cpf_compartilhado: true, repetido_com: 'Alisson' }) });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'cpf_repetido'); assert.equal(r.corpo.com, 'Alisson'); assert.equal(api.log.length, 0); assert.ok(!sb.calls.some((x) => x[0] === 'klingo_agendamento_passar'), 'nem gasta tentativa');
+});
+await t('CPF repetido não impede REMARCAR uma marcação que já existe', async () => {
+  const real = { chave_cliente: 'chavechavechavechave', titular_id: 't1', filho_id: 'f1', voucher: '9000', estado: 'marcado', remarcacoes: 0 };
+  const api = fakeApi({ horarios: [H(dia(6))], vouchers: [{ id: 9000, data: dia(5), hora: '10:00:00', id_externo: 'x' }] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ real, idt: idtNovo({ repetido_com: 'Alisson' }) }), api, modo: modo() }, corpo({ pessoa: 'f1', slot: { data: dia(6), hora: '10:00', profissionalId: '63', unidade: '' } }), 'ip', true);
+  assert.notEqual(r.corpo.motivo, 'cpf_repetido');
+});
 await t('salvar dados: guarda sexo e mãe pelo servidor e valida o que vem do navegador', async () => {
   const { salvarDados } = m; const sb = fakeSb(), c = { sb, api: fakeApi(), modo: modo() };
   let r = await salvarDados(c, { token: 'tokentokentoken', pessoa: 'f1', sexo: 'f', mae: 'Maria Souza' }, 'ip'); assert.equal(r.corpo.ok, true);

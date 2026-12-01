@@ -570,9 +570,28 @@
       h('div', {}, h('p', { class: 'sub', style: 'margin:0 0 6px' }, crianca ? 'Sexo de ' + quem : 'Seu sexo'), lista, h('p', { class: 'sub', style: 'margin:14px 0 6px' }, 'Nome da mãe'), mae),
       { progresso: false, foco: false, botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: () => desenhar(), style: 'flex:0 0 34%' }, 'Voltar'), ok] });
   }
+  // CPF repetido, ausente ou que não bate com a clínica: pede para a pessoa ATUALIZAR o cadastro, avisando que sem isso o pedido vira pré-marcação (não marca direto).
+  const REAL_ATUALIZAR = new Set(['cpf_repetido', 'sem_cpf', 'nao_confere', 'sem_cpf_proprio']);
+  const navegar = (url) => (window.CSI_NAV ? window.CSI_NAV(url) : (location.href = url));
+  function telaAtualizarCadastro(f) {
+    const crianca = st.ident.tipo === 'filho', quem = crianca ? (st.ident.nomeCrianca || 'a criança') : 'você';
+    const motivo = {
+      cpf_repetido: `O CPF de ${quem} também está cadastrado para ${f.com || 'outra pessoa'}. Cada pessoa precisa do próprio CPF.`,
+      sem_cpf_proprio: `${crianca ? quem + ' usa' : 'O cadastro usa'} o CPF do responsável. Cada pessoa precisa do próprio CPF.`,
+      sem_cpf: `Falta o CPF de ${quem} no cadastro.`,
+      nao_confere: `Os dados de ${quem} (CPF ou data de nascimento) não batem com o cadastro da clínica. Confira o CPF e a data de nascimento.`
+    }[f.motivo];
+    mostrar('Atualize o cadastro para marcar direto', null, h('div', {},
+      h('div', { class: 'marc-aviso', role: 'alert', id: 'marcAtualizarMotivo' }, h('b', {}, 'Precisamos atualizar o cadastro. '), motivo),
+      h('div', { class: 'marc-aviso', id: 'marcAtualizarAviso' }, 'Sem atualizar, o seu pedido vira ', h('b', {}, 'pré-marcação'), ': a equipe confirma com você e ', h('b', {}, 'não dá para marcar direto'), ' até o cadastro estar certo. Depois de atualizar, é só voltar aqui e marcar de novo.'),
+      h('button', { class: 'marc-bt', type: 'button', id: 'marcAtualizar', style: 'width:100%;margin-top:8px', onclick: () => { salvar(); navegar('acesso/?ir=dados'); } }, 'Atualizar o cadastro agora'),
+      h('button', { class: 'marc-link', type: 'button', id: 'marcSeguirPre', onclick: () => virarPreMarcacao(f) }, 'Seguir como pré-marcação')),
+      { progresso: false, foco: false, botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: () => desenhar() }, 'Voltar')] });
+  }
   function falhaReal(f, botao) {
     if (f.motivo === 'precisa_dados_cadastro') { telaDadosCadastro(); return; }
     if (REAL_PIN.has(f.motivo)) { avisoPin(f, botao); return; }
+    if (REAL_ATUALIZAR.has(f.motivo)) { telaAtualizarCadastro(f); return; }
     if (REAL_HORARIO.has(f.motivo)) { st.slot = null; st.avisoHorario = textoReal(f); st.retorno = true; salvar(); irPara('horario'); return; }
     if (REAL_REPETIR.has(f.motivo)) { if (botao) { botao.disabled = false; botao.textContent = 'Tentar de novo'; } erro(textoReal(f)); return; }
     virarPreMarcacao(f);   // sem_acesso, sem_cpf, sem_cadastro_klingo, regra_clinica, plano_nao_resolvido, incerto, ...: a equipe conclui
