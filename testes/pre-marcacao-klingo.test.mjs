@@ -4,6 +4,7 @@ const { marcarOuRemarcar, cancelarPaciente, cancelarEquipe, quandoMs } = m;
 const CPF = '52998224725';
 const dia = (n) => new Date(Date.now() + n * 864e5 - 3 * 3600e3).toISOString().slice(0, 10);   // data na Bahia
 const q = (data) => { const o = { select: () => o, eq: () => o, maybeSingle: async () => ({ data: Array.isArray(data) ? data[0] ?? null : data }), then: (res) => res({ data }) }; return o; };
+const qi = (o, calls) => { const ch = { select: () => ch, eq: () => ch, or: () => ch, gte: () => ch, limit: () => ch, is: () => ch, maybeSingle: async () => ({ data: o.exPre ?? null }), then: (res) => res({ data: null, count: o.cntPre ?? 0 }), insert: async (row) => { calls.push(['insert_identidade', row]); return { error: o.insertErro ?? null }; }, delete: () => { calls.push(['delete_identidade']); return ch; } }; return ch; };
 function fakeSb(o = {}) {
   const calls = [];
   const idt = o.idt ?? { ok: true, titular_id: 't1', filho_id: null, nome: 'Fulano', nascimento: '2018-05-04', cpf: CPF };
@@ -15,10 +16,12 @@ function fakeSb(o = {}) {
       case 'convenio_ativo': return { data: o.ativo ?? true };
       case 'klingo_plano_resolver': return { data: { plano_id: o.plano === undefined ? 77 : o.plano } };
       case 'pre_marcacao_regras': return { data: o.regra ?? { bloqueia: false }, error: null };
+      case 'pre_marcacao_dados_salvar': return { data: o.salvar ?? { ok: true }, error: null };
+      case 'klingo_pre_gravar': return { data: null, error: o.erroGravarPre ?? null };
       case 'pre_marcacao_identidade_ref': return { data: { ok: true, nome: 'X', nascimento: '2018-05-04', cpf: CPF } };
       case 'klingo_hash': return { data: 'hash' };
       default: return { data: null, error: null }; } },
-    from: (t) => t === 'klingo_especialidade' ? q(o.esps ?? [{ cbos: '225124', procedimentos: [1132] }]) : t === 'pre_marcacao_real' ? q(o.real ?? null) : t === 'agentes' ? q(o.agente ?? null) : q(null),
+    from: (t) => t === 'klingo_especialidade' ? q(o.esps ?? [{ cbos: '225124', procedimentos: [1132] }]) : t === 'pre_marcacao_real' ? q(o.real ?? null) : t === 'agentes' ? q(o.agente ?? null) : t === 'klingo_identidade' ? qi(o, calls) : q(null),
     auth: { getUser: async () => ({ data: { user: o.user ?? null }, error: null }) },
   };
   return sb;
@@ -28,7 +31,8 @@ function fakeApi(o = {}) {
   const log = [];
   return { log,
     pacientePorCpf: async () => o.pac === undefined ? { id: 'P100', dt_nasc: '2018-05-04' } : o.pac,
-    login: async () => ({ token: 'sess', user: o.user ?? { id: 'P100', nascimento: '2018-05-04', plano: { id: 5 } } }),
+    login: async (id) => (id === '777' ? { token: 'sess2', user: o.userNovo ?? { id: '777', nascimento: '2018-05-04' } } : { token: 'sess', user: o.user ?? { id: 'P100', nascimento: '2018-05-04', plano: { id: 5 } } }),
+    registrar: async (p) => { log.push(['registrar', p]); if (o.erroRegistrar) throw o.erroRegistrar; return { id: '777' }; },
     horarios: async (p) => { log.push(['horarios', p]); return o.horarios ?? []; },
     chamar: async (met, path, op) => { log.push([met, path, op?.corpo]);
       if (path === '/vouchers') return o.vouchers ?? [];
@@ -87,9 +91,14 @@ await t('marcar: nascimento diferente no Klingo', async () => {
   const r = await marcarOuRemarcar({ sb: fakeSb(), api: fakeApi({ pac: { id: 'P100', dt_nasc: '1999-01-01' }, horarios: [H(dia(5))] }), modo: modo() }, corpo(), 'ip', false);
   assert.equal(r.corpo.motivo, 'nao_confere');
 });
-await t('marcar: paciente sem cadastro definitivo no Klingo', async () => {
-  const r = await marcarOuRemarcar({ sb: fakeSb(), api: fakeApi({ pac: null }), modo: modo() }, corpo(), 'ip', false);
-  assert.equal(r.corpo.motivo, 'sem_cadastro_klingo');
+await t('marcar: paciente sem cadastro no Klingo e sem horário livre -> nada é criado (cadastro só depois de tudo conferido)', async () => {
+  const api = fakeApi({ pac: null }); const r = await marcarOuRemarcar({ sb: fakeSb(), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.motivo, 'horario_ocupado'); assert.ok(!api.log.some((l) => l[0] === 'registrar'));
+});
+await t('remarcar: quem não tem cadastro no Klingo não vira cadastro novo', async () => {
+  const real = { chave_cliente: 'chavechavechavechave', titular_id: 't1', filho_id: null, voucher: '9000', estado: 'marcado', remarcacoes: 0 };
+  const api = fakeApi({ pac: null }); const r = await marcarOuRemarcar({ sb: fakeSb({ real }), api, modo: modo() }, corpo(), 'ip', true);
+  assert.equal(r.corpo.motivo, 'sem_cadastro_klingo'); assert.ok(!api.log.some((l) => l[0] === 'registrar'));
 });
 await t('marcar: convênio sem plano na agenda', async () => {
   const r = await marcarOuRemarcar({ sb: fakeSb({ plano: null }), api: fakeApi({ horarios: [H(dia(5))] }), modo: modo() }, corpo({ pagador: 'AMIL' }), 'ip', false);
@@ -192,5 +201,87 @@ await t('cancelar pela equipe: exige login ativo da equipe', async () => {
   r = await cancelarEquipe({ sb, api, modo: modo() }, req, { protocolo: 'PM-123456' });
   assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.ok(api.log.some((l) => l[0] === 'DELETE' && l[2].id === '9000'));
   assert.equal(gravou(sb)[0].por, 'Ana');
+});
+
+const idtNovo = (extra = {}) => ({ ok: true, titular_id: 't1', filho_id: 'f1', nome: 'Ana Souza Lima', nascimento: '2018-05-04', cpf: CPF, sexo: 'F', mae: 'Maria Souza Lima', telefone: '71999990000', email: 'm@x.com', cpf_compartilhado: false, ...extra });
+const chamadasRegistrar = (api) => api.log.filter((l) => l[0] === 'registrar');
+await t('novo: sem sexo guardado, pede os dados UMA vez e não cria nada', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] }), sb = fakeSb({ idt: idtNovo({ sexo: null, mae: null }) });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'precisa_dados_cadastro'); assert.deepEqual(r.corpo.faltam, ['sexo', 'mae']);
+  assert.equal(chamadasRegistrar(api).length, 0); assert.ok(!sb.calls.some((x) => x[0] === 'insert_identidade'), 'nenhuma marca criada'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+});
+await t('novo: com os dados, cria o pré-cadastro, marca e avisa que é a primeira vez', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] }), sb = fakeSb({ idt: idtNovo() });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.primeira_vez, true); assert.equal(r.corpo.voucher, '9001');
+  const reg = chamadasRegistrar(api); assert.equal(reg.length, 1);
+  assert.deepEqual(reg[0][1], { nome: 'Ana Souza Lima', sexo: 'F', nascimento: '2018-05-04', cpf: CPF, celular: '71999990000', email: 'm@x.com', mae: 'Maria Souza Lima' });
+  const ordem = sb.calls.map((x) => x[0]); assert.ok(ordem.indexOf('pre_marcacao_regras') < ordem.indexOf('insert_identidade'), 'regras da clínica vêm ANTES de criar o cadastro');
+  assert.ok(ordem.indexOf('insert_identidade') < ordem.indexOf('klingo_pre_gravar'), 'a marca por CPF vem antes do registro');
+  assert.equal(sb.calls.find((x) => x[0] === 'klingo_pre_gravar')[1].p_klingo_id, '777');
+  const post = api.log.find((l) => l[1] === '/agenda/horario'); assert.ok(post); assert.equal(post[2].plano, 77);
+  const hor = api.log.find((l) => l[0] === 'horarios')[1]; assert.equal(hor.sexo, 'F'); assert.equal(hor.nascimento, '2018-05-04');
+  assert.ok(!sb.calls.filter((x) => x[0] === 'pre_marcacao_real_gravar').some((x) => JSON.stringify(x[1]).includes(CPF)), 'CPF não vai para a gravação');
+});
+await t('novo: criança com o CPF do responsável NUNCA é cadastrada (evita CPF repetido no Klingo)', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo({ cpf_compartilhado: true }) }), api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'sem_cpf_proprio'); assert.equal(chamadasRegistrar(api).length, 0);
+});
+await t('criança com o CPF do responsável: o Klingo devolve o responsável (nascimento não bate) -> sem_cpf_proprio, sem marcar', async () => {
+  const api = fakeApi({ pac: { id: 'P100', dt_nasc: '1990-01-01' }, horarios: [H(dia(5))] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo({ cpf_compartilhado: true }) }), api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'sem_cpf_proprio'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+});
+await t('novo: convênio sem plano na agenda -> não cria cadastro', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo(), plano: null }), api, modo: modo() }, corpo({ pessoa: 'f1', pagador: 'AMIL' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'plano_nao_resolvido'); assert.equal(chamadasRegistrar(api).length, 0);
+});
+await t('novo: regra da clínica (primeira consulta) bloqueia ANTES de criar o cadastro', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo(), regra: { bloqueia: true, motivo: 'primeira_consulta' } }), api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'regra_clinica'); assert.equal(chamadasRegistrar(api).length, 0);
+});
+await t('novo: horário que sumiu -> não cria cadastro', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5), '11:00')] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo() }), api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'horario_ocupado'); assert.equal(chamadasRegistrar(api).length, 0);
+});
+await t('novo: celular ausente, nome de uma palavra e teto diário -> não cria', async () => {
+  for (const [idt, extra, motivo] of [[{ telefone: '' }, {}, 'sem_celular'], [{ nome: 'Ana' }, {}, 'dados_cadastro_invalidos'], [{}, { cntPre: 40 }, 'limite_diario']]) {
+    const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+    const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo(idt), ...extra }), api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+    assert.equal(r.corpo.motivo, motivo); assert.equal(chamadasRegistrar(api).length, 0);
+  }
+});
+await t('novo: outro nascimento já tem pré-cadastro com o mesmo CPF -> recusa, não cria o segundo', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo(), insertErro: { code: '23505' }, exPre: { chave: 'outra-chave' } }), api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'cadastro_recusado'); assert.equal(chamadasRegistrar(api).length, 0);
+});
+await t('novo: resposta perdida ao registrar -> "incerto" e a marca FICA (nunca registra de novo)', async () => {
+  const { KlingoErro } = await import('./.gerado/api.ts'); const sb = fakeSb({ idt: idtNovo() });
+  const r = await marcarOuRemarcar({ sb, api: fakeApi({ pac: null, horarios: [H(dia(5))], erroRegistrar: new KlingoErro(0, '/externo/register', 'timeout') }), modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'cadastro_incerto'); assert.ok(!sb.calls.some((x) => x[0] === 'delete_identidade'));
+});
+await t('novo: Klingo recusa o cadastro -> solta a marca e cai na equipe', async () => {
+  const { KlingoErro } = await import('./.gerado/api.ts'); const sb = fakeSb({ idt: idtNovo() });
+  const r = await marcarOuRemarcar({ sb, api: fakeApi({ pac: null, horarios: [H(dia(5))], erroRegistrar: new KlingoErro(422, '/externo/register', 'outro') }), modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'cadastro_recusado'); assert.ok(sb.calls.some((x) => x[0] === 'delete_identidade'));
+});
+await t('novo: depois de criado, quem volta é achado pela marca (sem registrar de novo) e não é "primeira vez"', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const sb = fakeSb({ idt: idtNovo() }); const orig = sb.from; sb.from = (tab) => tab === 'klingo_identidade' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { klingo_id: '777' } }) }) }) }) } : orig(tab);
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.ok(!r.corpo.primeira_vez); assert.equal(chamadasRegistrar(api).length, 0);
+});
+await t('salvar dados: guarda sexo e mãe pelo servidor e valida o que vem do navegador', async () => {
+  const { salvarDados } = m; const sb = fakeSb(), c = { sb, api: fakeApi(), modo: modo() };
+  let r = await salvarDados(c, { token: 'tokentokentoken', pessoa: 'f1', sexo: 'f', mae: 'Maria Souza' }, 'ip'); assert.equal(r.corpo.ok, true);
+  const ch = sb.calls.find((x) => x[0] === 'pre_marcacao_dados_salvar')[1]; assert.deepEqual(ch, { p_token: 'tokentokentoken', p_pessoa: 'f1', p_sexo: 'F', p_mae: 'Maria Souza' });
+  for (const ruim of [{ sexo: 'X' }, { sexo: 'F', mae: 'Al' }, { sexo: 'F', mae: '<script>' }]) { r = await salvarDados(c, { token: 'tokentokentoken', pessoa: 'eu', ...ruim }, 'ip'); assert.equal(r.corpo.ok, false); assert.equal(r.status, 400); }
+  r = await salvarDados({ ...c, sb: fakeSb({ salvar: { ok: false, erro: 'bloqueado' } }) }, { token: 'tokentokentoken', sexo: 'M' }, 'ip'); assert.equal(r.corpo.motivo, 'bloqueado');
 });
 console.log(`\n${n} testes passaram`);

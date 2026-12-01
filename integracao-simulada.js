@@ -244,15 +244,22 @@
     const d = await chamarKlingo({ acao: 'marcar', token: dev, pessoa, protocolo: proto, chave, consulta: pid(dados.procId), pagador: pagadorDe(dados), slot: slotServidor(dados.slot) }, true);
     if (!d.ok) throw erroReal(d.motivo, d.mensagem, { protocolo: proto, chave, regra: d.regra });
     if (antigo) {
-      return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher }; });
+      return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez }; });
     }
-    const sol = { protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: 0, venceEm: null, real: { pessoa, voucher: d.voucher },
+    const sol = { protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: 0, venceEm: null, real: { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez },
       dados: Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }) };
     const l = solicitacoes(); l.unshift(sol);
     try { solicitacoesSalvar(l); }
     catch (e) { if (sol.dados.fotoCart) { delete sol.dados.fotoCart; try { solicitacoesSalvar(l); sol.semFoto = true; } catch { /* a marcação já existe no Klingo: segue mesmo sem guardar aqui */ } } }
     sincronizar();
     return sol;
+  }
+  // Sexo e nome da mãe (o Klingo exige o sexo para criar o cadastro de um paciente novo): perguntados UMA vez e guardados no cadastro do acesso rápido.
+  async function salvarDadosCadastro(pessoa, { sexo, mae }) {
+    const dev = aparelho(); if (!dev) throw erroReal('sem_acesso', 'Entre com o seu acesso (celular e PIN) para continuar.');
+    const d = await chamarKlingo({ acao: 'salvar_dados', token: dev, pessoa: pessoa || 'eu', sexo, mae: mae || '' }, false);
+    if (!d.ok) throw erroReal(d.motivo, d.mensagem, { campo: d.campo });
+    return true;
   }
   async function remarcarReal(proto, dadosNovos) {
     const s = solicitacoes().find((x) => x.protocolo === proto);
@@ -371,5 +378,5 @@
 
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { modo, modoReal: real, marcarReal, remarcarReal, cancelarReal, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { modo, modoReal: real, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();

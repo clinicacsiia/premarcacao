@@ -547,7 +547,31 @@
     st.semHorario = f.motivo === 'incerto' ? `A confirmação do horário não chegou. A equipe confere no Klingo se ele foi marcado${f.protocolo ? ' (código ' + f.protocolo + ')' : ''}.` : textoReal(f);
     st.pre = Object.assign({ periodo: '', dias: [] }, st.pre, { aceita: '', ciencia: null }); st.retorno = true; salvar(); irPara('pre2');
   }
+  // Paciente novo na clínica: pergunta UMA vez o sexo e o nome da mãe (o Klingo exige o sexo para criar o cadastro), guarda no cadastro do acesso rápido e segue com a marcação.
+  function telaDadosCadastro() {
+    const crianca = st.ident.tipo === 'filho', quem = crianca ? (st.ident.nomeCrianca || 'a criança') : 'você', pessoa = (st.ident.acesso && st.ident.acesso.pessoa) || (ctx.ident && ctx.ident.acesso && ctx.ident.acesso.pessoa) || 'eu';
+    let sexo = '';
+    const lista = h('div', { class: 'marc-lista', role: 'radiogroup', 'aria-label': 'Sexo' });
+    const mae = h('input', { class: 'marc-busca', type: 'text', id: 'marcMae', maxlength: 100, autocomplete: 'off', placeholder: 'Nome completo da mãe (opcional)', 'aria-label': 'Nome da mãe' });
+    const pintar = () => lista.replaceChildren(...[['F', 'Feminino'], ['M', 'Masculino']].map(([v, t]) => opcao({ titulo: t, sel: sexo === v, onclick: () => { sexo = v; pintar(); erro(''); } })));
+    pintar();
+    const ok = h('button', { class: 'marc-bt verde', type: 'button', id: 'marcSalvarDados', onclick: async () => {
+      if (!sexo) { erro('Escolha o sexo para continuar.'); return; }
+      ok.disabled = true; ok.textContent = 'Salvando…';
+      try { await S.salvarDadosCadastro(pessoa, { sexo, mae: mae.value.trim() }); }
+      catch (e) {
+        ok.disabled = false; ok.textContent = 'Salvar e marcar';
+        const f = e && e.real; if (f && REAL_PIN.has(f.motivo)) { avisoPin(f, ok); return; }
+        erro(f && f.campo === 'mae' ? 'Confira o nome da mãe (mínimo de 3 letras, sem símbolos).' : f ? textoReal(f) : 'Não foi possível salvar agora. Tente de novo.'); return;
+      }
+      desenhar(); confirmar();   // volta ao resumo e faz a marcação
+    } }, 'Salvar e marcar');
+    mostrar('Primeira vez na clínica', `Para criar ${crianca ? 'o cadastro de ' + quem : 'o seu cadastro'} na clínica precisamos de duas informações. Só pedimos agora: ficam guardadas e não perguntamos de novo.`,
+      h('div', {}, h('p', { class: 'sub', style: 'margin:0 0 6px' }, crianca ? 'Sexo de ' + quem : 'Seu sexo'), lista, h('p', { class: 'sub', style: 'margin:14px 0 6px' }, 'Nome da mãe'), mae),
+      { progresso: false, foco: false, botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: () => desenhar(), style: 'flex:0 0 34%' }, 'Voltar'), ok] });
+  }
   function falhaReal(f, botao) {
+    if (f.motivo === 'precisa_dados_cadastro') { telaDadosCadastro(); return; }
     if (REAL_PIN.has(f.motivo)) { avisoPin(f, botao); return; }
     if (REAL_HORARIO.has(f.motivo)) { st.slot = null; st.avisoHorario = textoReal(f); st.retorno = true; salvar(); irPara('horario'); return; }
     if (REAL_REPETIR.has(f.motivo)) { if (botao) { botao.disabled = false; botao.textContent = 'Tentar de novo'; } erro(textoReal(f)); return; }
@@ -614,6 +638,7 @@
       s ? h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {}, h('tr', {}, h('td', {}, 'Protocolo'), h('td', {}, h('b', {}, s.protocolo))), tipo === 'whats' ? h('tr', {}, h('td', {}, 'WhatsApp'), h('td', {}, h('b', {}, d.paciente.telefone))) : h('tr', {}, h('td', {}, 'Consulta'), h('td', {}, h('b', {}, d.procNome))), d.slot && d.slot.profissional ? h('tr', {}, h('td', {}, 'Médico(a)'), h('td', {}, h('b', {}, d.slot.profissional))) : null,
         tipo === 'pre' && d.slot ? h('tr', {}, h('td', {}, 'Horário desejado'), h('td', {}, h('b', {}, `${dataBonita(d.slot.data)}, ${d.slot.hora} (provisório)`))) : null,
         h('tr', {}, h('td', {}, tipo === 'ok' ? 'Data e horário' : 'Situação'), h('td', {}, h('b', {}, tipo === 'ok' && d.slot ? `${dataBonita(d.slot.data)}, ${d.slot.hora}` : tipo === 'whats' ? 'A equipe vai chamar você' : 'Aguardando confirmação da equipe'))))) ) : null,
+      tipo === 'ok' && s && s.real && s.real.primeiraVez ? h('div', { class: 'marc-aviso', id: 'marcPrimeiraVez' }, h('b', {}, 'Primeira vez na clínica: '), 'criamos o seu pré-cadastro. A recepção completa os seus dados quando você chegar. Chegue 15 minutos antes e leve um documento com foto' + (d && d.pagto === 'convenio' ? ' e a carteirinha do convênio' : '') + '.') : null,
       d && d.pendencias && d.pendencias.length ? h('div', { class: 'marc-aviso' }, h('b', {}, 'A equipe vai confirmar com você: '), d.pendencias.join('; ')) : null,
       tipo === 'pre' && d && d.preferencia && d.preferencia.ciencia ? blocoCiencia(d.preferencia.ciencia) : null,
       tipo === 'pre' && s && s.venceEm ? h('div', { class: 'marc-aviso' }, 'Seu pedido fica guardado até ', h('b', {}, prazoTxt(s.venceEm)), '. Mande o que falta até lá; depois disso ele vence e você faz um novo.') : null,

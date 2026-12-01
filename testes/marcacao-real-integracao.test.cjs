@@ -105,5 +105,16 @@ const OK = { ok: true, voucher: '9001', data: '2030-02-01', hora: '10:00', profi
     assert.equal(fim.protocolo, pre.protocolo); assert.equal(fim.status, 'marcado'); assert.equal(fim.tipo, 'marcacao'); assert.equal(fim.venceEm, null); assert.equal(A.S.solicitacoes().length, 1);
     const c = A.chamadas.filter((x) => x[0] === 'pre-marcacao-klingo').pop()[1]; assert.equal(c.protocolo, pre.protocolo); assert.equal(c.chave, A.S.solicitacoes()[0].chave); assert.ok(c.chave.length >= 16);
   });
+  await t('salvar sexo e mãe: vai só ao servidor, com o aparelho e a pessoa; sem aparelho recusa', async () => {
+    const { S, mem, chamadas } = montar(MODO_REAL, { ok: true }); login(mem);
+    await S.salvarDadosCadastro('filho-uuid-1', { sexo: 'F', mae: 'Maria Souza' });
+    assert.deepEqual({ ...chamadas.find((x) => x[0] === 'pre-marcacao-klingo')[1] }, { acao: 'salvar_dados', token: 'aparelho-secreto-123', pessoa: 'filho-uuid-1', sexo: 'F', mae: 'Maria Souza' });
+    const B = montar(MODO_REAL, { ok: true });
+    await assert.rejects(B.S.salvarDadosCadastro('eu', { sexo: 'M' }), (e) => e.real.motivo === 'sem_acesso'); assert.ok(!B.chamadas.some((x) => x[0] === 'pre-marcacao-klingo'));
+  });
+  await t('primeira vez: a marcação guarda o aviso (real.primeiraVez) e o pedido segue como marcação', async () => {
+    const { S, mem } = montar(MODO_REAL, { ...OK, primeira_vez: true }); login(mem);
+    const s = await S.marcar(dados(), { acesso: { pessoa: 'filho-uuid-1' } }); assert.equal(s.real.primeiraVez, true); assert.equal(s.status, 'marcado');
+  });
   console.log(`\n${n} testes passaram`);
 })();

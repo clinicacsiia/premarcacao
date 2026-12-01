@@ -197,3 +197,8 @@ begin
 end $$;
 revoke all on function public.pre_marcacao_real_gravar(jsonb) from public, anon, authenticated;
 grant execute on function public.pre_marcacao_real_gravar(jsonb) to service_role;
+
+-- 11) (aplicado depois) paciente NOVO: colunas sexo (M/F) e mae em app_paciente e app_filho; pre_marcacao_identidade passa a devolver sexo, mae, telefone, email e cpf_compartilhado
+--     (criança com o mesmo CPF do responsável); nova função pre_marcacao_dados_salvar(p_token, p_pessoa, p_sexo, p_mae), só service_role, que guarda sexo e mãe SEM mexer em atualizado_em
+--     (para não disparar nova conferência do cadastro). Para desfazer: alter table public.app_paciente drop column sexo, drop column mae; alter table public.app_filho drop column sexo, drop column mae;
+--     drop function public.pre_marcacao_dados_salvar(text, text, text, text); e recriar pre_marcacao_identidade da seção 5.

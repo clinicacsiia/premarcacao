@@ -92,6 +92,38 @@ const OK = { ok: true, voucher: '9001', data: dia, hora: '10:00', profissional: 
     [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent === 'Cancelar').click(); await espera(150);
     assert.match(aviso, /Ligue para a clínica/); assert.equal(JSON.parse(c.w.localStorage.getItem('teste_marc_solicitacoes_v1'))[0].status, 'marcado');
   });
+
+  await t('paciente novo: pergunta sexo e mãe UMA vez, salva e marca; mostra o aviso de primeira vez', async () => {
+    let salvo = false;
+    const c = await cenario(REAL, (b) => (b.acao === 'salvar_dados' ? (salvo = true, { ok: true }) : salvo ? { ...OK, primeira_vez: true } : { ok: false, motivo: 'precisa_dados_cadastro', mensagem: 'Para criar o cadastro...', faltam: ['sexo', 'mae'] }));
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    assert.match(c.texto(), /Primeira vez na clínica/); assert.match(c.texto(), /Sexo de Ana Souza/); assert.match(c.texto(), /Nome da mãe/);
+    assert.equal(c.chamadas.filter((x) => x[0] === 'pre-marcacao-klingo').length, 1, 'só tentou marcar uma vez');
+    c.w.document.getElementById('marcSalvarDados').click(); await espera(60); assert.match(c.texto(), /Escolha o sexo para continuar/);
+    [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent.includes('Feminino')).click(); await espera(30);
+    c.w.document.getElementById('marcMae').value = 'Maria Souza Lima';
+    c.w.document.getElementById('marcSalvarDados').click(); await espera(300);
+    const sd = c.chamadas.find((x) => x[1] && x[1].acao === 'salvar_dados')[1];
+    assert.deepEqual({ ...sd }, { acao: 'salvar_dados', token: 'aparelho-secreto-123', pessoa: 'filho-uuid-1', sexo: 'F', mae: 'Maria Souza Lima' });
+    assert.equal(c.chamadas.filter((x) => x[1] && x[1].acao === 'marcar').length, 2, 'depois de salvar, marca de novo');
+    assert.match(c.texto(), /MARCAÇÃO confirmada/); assert.match(c.texto(), /Primeira vez na clínica: criamos o seu pré-cadastro/); assert.match(c.texto(), /documento com foto/);
+  });
+  await t('paciente novo: nome da mãe recusado pelo servidor -> avisa na própria tela, sem marcar', async () => {
+    const c = await cenario(REAL, (b) => (b.acao === 'salvar_dados' ? { ok: false, motivo: 'dados_invalidos', campo: 'mae', mensagem: 'Dados inválidos.' } : { ok: false, motivo: 'precisa_dados_cadastro', mensagem: 'x' }));
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent.includes('Masculino')).click(); await espera(30);
+    c.w.document.getElementById('marcMae').value = '<b>'; c.w.document.getElementById('marcSalvarDados').click(); await espera(200);
+    assert.match(c.texto(), /Confira o nome da mãe/); assert.equal(c.chamadas.filter((x) => x[1] && x[1].acao === 'marcar').length, 1);
+  });
+  await t('criança sem CPF próprio (usa o do responsável) -> pré-marcação com a explicação', async () => {
+    const c = await cenario(REAL, { ok: false, motivo: 'sem_cpf_proprio', mensagem: 'A criança usa o CPF do responsável. A equipe faz o cadastro dela na clínica.' });
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /A criança usa o CPF do responsável/);
+  });
+  await t('quem já é cadastrado não vê o aviso de primeira vez', async () => {
+    const c = await cenario(REAL, OK); c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    assert.match(c.texto(), /MARCAÇÃO confirmada/); assert.ok(!/Primeira vez na clínica/.test(c.texto()));
+  });
   console.log(`\n${n} testes de tela passaram`);
   process.exit(process.exitCode || 0);
 })().catch((e) => { console.log('ERRO', e.stack); process.exit(1); });
