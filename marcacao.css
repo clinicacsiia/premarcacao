@@ -126,12 +126,3 @@ body.marc-aberta { overflow: hidden; }
 .marc-modal.marc-pop > div { border-radius: 18px; max-height: 92vh; }
 .marc-pop .marc-bt { width: 100%; margin: 4px 0 6px; flex: none; }
 .marc-pop h2 { font-size: 21px; outline: none; color: var(--csi-sidebar-bg, #1e3a5f); }
-
-/* lista de médicos(as) mais compacta: nome e quantidade de horários na mesma linha, cartões mais baixos e escolha bem visível (só visual) */
-.marc-medicos { gap: 6px; }
-.marc-medicos .marc-op { min-height: 48px; padding: 8px 12px; gap: 8px; border-radius: 12px; box-shadow: none; }
-.marc-medicos .marc-op .tx { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 10px; row-gap: 0; }
-.marc-medicos .marc-op .tx b { display: inline; font-size: 16px; line-height: 1.3; }
-.marc-medicos .marc-op .tx small { display: inline; margin-top: 0; font-size: 13px; white-space: nowrap; }
-.marc-medicos .marc-op[aria-checked="true"] { border-width: 3px; padding: 7px 11px; background: var(--csi-primary-soft, #e6f4fb); }
-.marc-medicos .marc-op[aria-checked="true"] .tx b { color: var(--csi-primary-strong, #006ba1); }

@@ -323,7 +323,7 @@
           mostrar('Médico(a) de interesse', st.procNome, h('div', { class: 'marc-info' }, ri.estado === 'fora_do_escopo' ? 'Esta consulta é agendada pela equipe, que escolhe o(a) médico(a) e o horário com você.' : 'Não encontramos médico(a) com horário nos próximos 45 dias. Pode seguir: a equipe escolhe o(a) médico(a) e o horário com você.'), { botoes: botoesPadrao(), foco: false });
           return;
         }
-        mostrar('Tem preferência por médico(a)?', `${st.procNome}. Opcional: a equipe tenta atender o seu pedido.`, h('div', {}, referencia ? h('div', { class: 'marc-info', id: 'marcNotaRef' }, NOTA_REF) : null, h('div', { class: 'marc-lista marc-medicos', role: 'radiogroup' },
+        mostrar('Tem preferência por médico(a)?', `${st.procNome}. Opcional: a equipe tenta atender o seu pedido.`, h('div', {}, referencia ? h('div', { class: 'marc-info', id: 'marcNotaRef' }, NOTA_REF) : null, h('div', { class: 'marc-lista', role: 'radiogroup' },
           opcao({ icone: '🔁', titulo: 'Tanto faz', detalhe: 'A equipe escolhe', sel: st.medico === 'qualquer', onclick: () => setI('qualquer', 'Tanto faz') }),
           ...ri.lista.map((m) => opcao({ icone: '👩‍⚕️', titulo: m.nome, sel: st.medico === m.id, onclick: () => setI(m.id, m.nome) })))), { botoes: botoesPadrao(), foco: false });
         return;
@@ -344,7 +344,7 @@
         if (st.pagto === 'convenio') { try { ref = await comCadastro(r.estado !== 'indisponivel' && r.estado !== 'limite' ? (await S.medicos(st.procId, 'Particular')).lista : [], st.procId); } catch { ref = []; } if (st.passo !== 'medico') return; }
         const prefMed = (id, nome) => { st.medico = id; st.medicoNome = nome; salvar(); redesenhar(); };
         mostrar('Sem horário pelo site', st.procNome, h('div', {}, h('div', { class: 'marc-aviso' }, m + ' Você pode deixar uma pré-marcação.'),
-          ref.length ? h('div', {}, h('p', { class: 'sub', style: 'margin:0 0 6px' }, 'Se quiser, diga com qual médico(a) prefere. ' + NOTA_REF), h('div', { class: 'marc-lista marc-medicos', role: 'radiogroup', style: 'margin-bottom:12px' },
+          ref.length ? h('div', {}, h('p', { class: 'sub', style: 'margin:0 0 6px' }, 'Se quiser, diga com qual médico(a) prefere. ' + NOTA_REF), h('div', { class: 'marc-lista', role: 'radiogroup', style: 'margin-bottom:12px' },
             opcao({ icone: '🔁', titulo: 'Tanto faz', detalhe: 'A equipe escolhe', sel: st.medico === 'qualquer', onclick: () => prefMed('qualquer', 'Tanto faz') }),
             ...ref.map((x) => opcao({ icone: '👩‍⚕️', titulo: x.nome, sel: st.medico === x.id, onclick: () => prefMed(x.id, x.nome) })))) : null,
           r.estado === 'indisponivel' || r.estado === 'limite' ? h('button', { class: 'marc-bt sec', type: 'button', style: 'margin-bottom:8px', onclick: () => desenhar() }, 'Tentar de novo') : null,
@@ -353,7 +353,7 @@
       }
       const set = (id, nome) => { if (st.medico !== id || st.semHorario) invalidarHorario(); st.medico = id; st.medicoNome = nome; salvar(); desenhar(); };
       const total = lista.reduce((n, m) => n + m.horarios, 0), hh = r.consultadoEm ? new Date(r.consultadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
-      mostrar('Qual médico(a)?', `${pl(lista.filter((x) => x.horarios).length, 'profissional', 'profissionais')} com horário nos próximos 45 dias${hh ? ' · atualizado às ' + hh : ''}.`, h('div', { class: 'marc-lista marc-medicos', role: 'radiogroup' },
+      mostrar('Qual médico(a)?', `${pl(lista.filter((x) => x.horarios).length, 'profissional', 'profissionais')} com horário nos próximos 45 dias${hh ? ' · atualizado às ' + hh : ''}.`, h('div', { class: 'marc-lista', role: 'radiogroup' },
         opcao({ icone: '🔁', titulo: 'Tanto faz', detalhe: 'Ver os horários de todos(as)', sel: st.medico === 'qualquer', onclick: () => set('qualquer', 'Tanto faz') }),
         ...lista.map((m) => opcao({ icone: '👩‍⚕️', titulo: m.nome, detalhe: m.horarios ? pl(m.horarios, 'horário disponível', 'horários disponíveis') : 'Sem horário pelo site', off: !m.horarios, sel: st.medico === m.id, onclick: () => set(m.id, m.nome) }))), { botoes: botoesPadrao(), foco: false });
     },
