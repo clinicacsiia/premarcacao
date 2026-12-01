@@ -154,4 +154,13 @@ A lista de convênios e a de consultas que a API oferece **não são mais uma fo
 - **Falha de rede:** a lista não é inventada: aparece só **"Outro convênio"** (texto livre) e as consultas não são bloqueadas (o servidor responde "fora do escopo" quando a API não oferece).
 - Teste: `testes/teste-opcoes-ao-vivo.navegador.mjs` (`npm run test:teste-opcoes-ao-vivo`).
 
+## Acompanhar o pedido com status vindo do banco (01/12/2026)
+A tela **"Suas solicitações"** (botão da tela principal) agora lê o status de cada pedido no banco e **se atualiza sozinha**; os links para o `webchat` ("Minha vez") foram retirados.
+- **Quando atualiza:** ao abrir, a cada 15 s com a tela à vista, ao voltar para o aplicativo e quando a internet volta; há também "Atualizar agora". Na tela principal, confere ao abrir e a cada 1 min, e o botão passa a dizer "N novidades nos seus pedidos".
+- **Como lê:** função nova **`pre_marcacao_consultar`** (migração `pre_marcacao_consultar_status` e `pre_marcacao_consultar_varias_chaves`, só leitura). O aparelho envia as chaves dos próprios pedidos (a mesma chave que já protege a gravação) e o banco devolve **só** protocolo, tipo, situação, fila da equipe, prazo e hora da última atualização. **Não** devolve nome, telefone, e-mail, convênio nem as anotações da equipe. Visitante continua sem poder ler a tabela direto. Máximo de 30 chaves por consulta.
+- **O que o paciente vê:** pré-marcação com a equipe em contato (`fila = em_contato`) mostra "A equipe já está em contato com você"; `resolvido` vira **"Atendido pela equipe"**; `descartado` vira **"Encerrado pela equipe"**; `vencido` (rotina do servidor) vira **"Prazo encerrado"**. Marcação e cancelamento não mudam pela fila. Novidades aparecem com a etiqueta "Novidade".
+- **Limite:** o painel da equipe só tem a fila (nova, em contato, resolvida, descartada); **não distingue "confirmada" de "recusada"**. Por isso "Atendido pela equipe" é neutro. Para separar os dois, o painel precisa ganhar um campo novo.
+- **Falha de rede:** a tela avisa "Sem conexão" e mantém o último estado; nada é perdido. O que veio do banco não é enviado de volta.
+- **Desfazer:** `drop function public.pre_marcacao_consultar(jsonb);` (a tela continua funcionando como antes, só sem atualizar sozinha).
+
 Endereço publicado: https://clinicacsiia.github.io/premarcacao/

@@ -196,7 +196,7 @@
   }
   function solicitacaoAtualizar(proto, mudar) {
     const l = solicitacoes(); const s = l.find((x) => x.protocolo === proto);
-    if (s) { mudar(s); s.sinc = false; solicitacoesSalvar(l); sincronizar(); }
+    if (s) { mudar(s); s.sinc = false; s.mudouEm = Date.now(); solicitacoesSalvar(l); sincronizar(); }
     return s;
   }
   /* ---------- envio ao painel da equipe (aba "Pré-marcação") ----------
@@ -229,7 +229,54 @@
   }
   setTimeout(sincronizar, 1500);
 
+  /* ---------- status que vem do banco (SÓ LEITURA: função pre_marcacao_consultar) ----------
+     O aparelho envia as chaves dos próprios pedidos e o banco devolve apenas o status de cada um (situação, fila da equipe, prazo).
+     Não volta nome, telefone, e-mail nem as anotações internas da equipe. Falha de rede: mantém o que já está na tela. */
+  const CONSULTA_URL = 'https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/pre_marcacao_consultar';
+  // Do status que o paciente enviou (situacao) + o que a equipe fez (fila) para o status mostrado na tela.
+  function statusMostrado(r) {
+    const sit = String(r.situacao || ''), fila = String(r.fila || '');
+    if (!sit) return null;                                   // linha antiga sem status: não mexe
+    if (sit === 'vencido') return { status: 'vencido', equipe: false };
+    if (sit === 'aguardando_equipe' || sit === 'aviso_equipe') {   // só pedidos abertos mudam pela equipe; marcação e cancelamento ficam como estão
+      if (fila === 'resolvido') return { status: 'resolvido_equipe', equipe: false };
+      if (fila === 'descartado') return { status: 'encerrado_equipe', equipe: false };
+      return { status: sit, equipe: fila === 'em_contato' };
+    }
+    return { status: sit, equipe: false };
+  }
+  let consultando = null;
+  function atualizarStatus() {
+    if (consultando) return consultando;
+    consultando = (async () => {
+      const inicio = Date.now();
+      const chaves = solicitacoes().filter((x) => x.chave && x.sinc === true).slice(0, 30).map((x) => x.chave);
+      if (!chaves.length) return { ok: true, mudou: 0 };
+      let linhas;
+      try {
+        const ac = new AbortController(), t = setTimeout(() => ac.abort(), 8000);
+        try {
+          const r = await fetch(CONSULTA_URL, { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: { chaves } }), signal: ac.signal });
+          if (!r.ok) throw new Error('status ' + r.status);
+          linhas = await r.json();
+        } finally { clearTimeout(t); }
+        if (!Array.isArray(linhas)) throw new Error('resposta');
+      } catch { return { ok: false, mudou: 0 }; }
+      const porProto = new Map(linhas.map((x) => [x.protocolo, x])), l = solicitacoes(); let mudou = 0;
+      for (const s of l) {
+        const r = porProto.get(s.protocolo); if (!r) continue;
+        if (s.sinc !== true || (s.mudouEm && s.mudouEm > inicio)) continue;   // o paciente mexeu enquanto a consulta ia: a mudança dele vale mais
+        const n = statusMostrado(r); if (!n) continue;
+        if (s.status !== n.status || !!s.equipe !== n.equipe) { s.status = n.status; s.equipe = n.equipe; s.novo = true; mudou++; }
+      }
+      if (mudou) gravar(K_SOL, l);   // não mexe em "sinc": o que veio do banco não precisa ser enviado de volta
+      return { ok: true, mudou };
+    })().finally(() => { consultando = null; });
+    return consultando;
+  }
+  function marcarVisto() { const l = solicitacoes(); if (l.some((x) => x.novo)) { l.forEach((x) => { delete x.novo; }); gravar(K_SOL, l); } }
+
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();

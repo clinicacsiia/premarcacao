@@ -712,7 +712,6 @@
       <p class="erro-form" id="erroForm" role="alert"></p>
       <button class="btn-primario" id="btnIniciar" type="submit">Começar</button>
     </form>
-    <a class="acompanhar-grande" id="linkAcompanhar" href="https://clinicacsiia.github.io/webchat/minha-vez/?acompanhar=1" hidden><span class="ac-icone" aria-hidden="true">📋</span><span class="ac-txt">Acompanhe seus pedidos<small>Status, remarcar, cancelar e laudos em PDF</small></span><span class="ac-seta" aria-hidden="true">›</span><span class="balao" id="balaoAcompanhar" hidden role="status"></span></a>
     <button type="button" class="acompanhar-grande" id="btnHistoricoForm" hidden><span class="ac-icone" aria-hidden="true">💬</span><span class="ac-txt">Ver conversas anteriores<small>Continue de onde parou</small></span><span class="ac-seta" aria-hidden="true">›</span></button>
     <details class="inst-clinica" open>
       <summary id="instNome">Sobre a clínica · endereço e horários</summary>
@@ -2304,8 +2303,6 @@
       h('div', { class: 'cm-topo' }, h('span', { class: 'cm-ok', 'aria-hidden': 'true' }, '✓'), h('b', {}, 'Agendamento confirmado')),
       ...linhas.map(([k, val]) => h('p', { class: 'cm-linha' }, h('span', {}, k), h('b', {}, String(val)))));
     w.append(cartao);
-    // Acompanhar cada etapa (agendado, confirmado, chegada, exame feito, laudo) no portal "Minha vez" (o mesmo e-mail da conta).
-    w.append(h('a', { class: 'btn-w sec', href: 'https://clinicacsiia.github.io/webchat/minha-vez/', target: '_blank', rel: 'noopener', style: 'display:block;text-align:center;text-decoration:none;margin-top:8px' }, '🧭 Acompanhar meu atendimento (Minha vez)'));
     if (v.data && v.hora) {
       try {
         const url = URL.createObjectURL(new Blob([ics(v)], { type: 'text/calendar' }));
@@ -3441,7 +3438,7 @@
     el.menu.hidden = !el.menu.hidden; el.btnMenu.setAttribute('aria-expanded', String(!el.menu.hidden));
     if (!el.menu.hidden) atualizarSino();
   });
-  $('#btnAcompanhar').addEventListener('click', () => { fecharMenu(); location.href = 'https://clinicacsiia.github.io/webchat/minha-vez/?acompanhar=1'; });
+  $('#btnAcompanhar').addEventListener('click', () => { fecharMenu(); if (window.CSI_MARCACAO) window.CSI_MARCACAO.acompanhar(); });
   el.btnHistorico.addEventListener('click', abrirHistorico);
   el.btnHistoricoForm.addEventListener('click', abrirHistorico);
   document.addEventListener('click', (e) => { if (!el.menu.hidden && !el.menu.contains(e.target) && !el.btnMenu.contains(e.target)) fecharMenu(); });
@@ -3637,12 +3634,6 @@
     else if (data.erro === 'bloqueado') acessoTrava = true;      // falta digitar o PIN
     else if (data.erro === 'sessao') apagarLocal(ACESSO_CHAVE);   // aparelho desconhecido pelo servidor
   }
-  // Na clínica e com exame hoje (o servidor confere a posição enviada ao entrar): oferece o check-in.
-  function acessoPresenca() {
-    let p = null; try { p = JSON.parse(sessionStorage.getItem('teste_csi_presenca') || 'null'); } catch { p = null; }
-    if (!p || p.na !== true || !(p.ex > 0) || Date.now() - p.t > 6 * 3600000) return null;
-    return h('p', { class: 'volta-dados', id: 'acessoPresenca' }, `📍 Você está na clínica e tem ${p.ex > 1 ? p.ex + ' exames' : 'um exame'} hoje. `, h('a', { class: 'link-add', href: 'https://clinicacsiia.github.io/webchat/minha-vez/' }, 'Fazer check-in'));
-  }
   function atualizarAcessoUI(semForm) {
     let b = $('#blocoAcesso');
     if (!b) { b = h('div', { id: 'blocoAcesso', class: 'volta' }); $('#formInicio').prepend(b); }
@@ -3652,9 +3643,8 @@
         b.replaceChildren(h('p', { class: 'volta-dados' }, '⚡ Crie seu PIN: seus dados já estão salvos e, daqui para a frente, você entra só com o celular e o PIN.'),
           h('span', { class: 'acoes-acesso' }, h('a', { class: 'link-add', id: 'acessoHerdar', href: 'acesso/?voltar=chat&antiga=1' }, 'Criar meu PIN')));
       } else if (acessoPerfil) {
-        // Já logado: "Meus dados" e "Sair" ficam na linha do "Olá, nome!"; a caixa só aparece se há aviso de presença na clínica.
-        const pres = acessoPresenca();
-        b.replaceChildren(...(pres ? [pres] : [])); b.hidden = !pres;
+        // Já logado: "Meus dados" e "Sair" ficam na linha do "Olá, nome!"; a caixa fica vazia.
+        b.replaceChildren(); b.hidden = true;
         el.acoesSaudacao.replaceChildren(h('a', { class: 'link-add', id: 'acessoMeusDados', href: 'acesso/?ir=dados' }, 'Meus dados'), h('button', { type: 'button', class: 'link-add', id: 'acessoSair', onclick: acessoSair }, 'Sair'));
         el.acoesSaudacao.hidden = false;
       } else if (acessoDev() && acessoTrava) {
@@ -3687,9 +3677,9 @@
   }
   function acessoDesenharBalao() {
     const dev = acessoDev(), mostrar = acessoAtivo && !!dev && (!!acessoPerfil || acessoTrava);
-    const a = $('#linkAcompanhar'), m = $('#btnAcompanhar'); if (!a || !m) return;
-    a.hidden = !mostrar || !!conv; m.hidden = !mostrar;   // no chat aberto o acesso é pelo menu; na tela principal, o botão grande
-    for (const [id] of [['balaoAcompanhar'], ['balaoMenu']]) {
+    const m = $('#btnAcompanhar'); if (!m) return;
+    m.hidden = !mostrar;   // na tela principal, o botão "Acompanhe suas solicitações" vem de marcacao.js
+    for (const [id] of [['balaoMenu']]) {
       const b = $('#' + id); if (!b) continue;
       b.hidden = !(mostrar && acessoNovidades > 0); b.textContent = acessoNovidades > 99 ? '99+' : String(acessoNovidades);
       b.setAttribute('aria-label', acessoNovidades === 1 ? '1 novidade' : acessoNovidades + ' novidades');

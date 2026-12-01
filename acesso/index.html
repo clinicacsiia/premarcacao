@@ -158,7 +158,7 @@ const VOLTAR_PARAM=new URLSearchParams(location.search).get('voltar');
 const VOLTAR_CHAT=VOLTAR_PARAM==='chat'||VOLTAR_PARAM==='acompanhar';
 /* ?ir=dados (botão "Meus dados" do chat): se o PIN dos últimos 30 minutos ainda vale, abre direto em Meus dados, sem pedir o PIN de novo. */
 const IR_DADOS=new URLSearchParams(location.search).get('ir')==='dados';
-/* voltar=chat leva ao chat; voltar=acompanhar leva ao "Acompanhe seus pedidos" (check-in), já logado */
+/* voltar=chat (ou voltar=acompanhar) leva de volta à tela principal, já logado */
 /* Depois de entrar (PIN certo): com o PIN obrigatório, o cadastro tem de estar completo (CPF dela e dos filhos) antes de seguir; depois registra o acesso e vai ao destino. */
 /* Tela grande de boas-vindas: aparece NA HORA em que o PIN é aceito e cobre o teclado, para a pessoa não achar que o PIN não entrou e digitar de novo. */
 function bemVindo(){
@@ -195,7 +195,6 @@ async function exigirCompleto(){
 async function concluirEntrada(){
   if(S.evento){const ev=S.evento;S.evento=null;await registrarAcesso(ev)}
   if(S.soHome){S.soHome=false;bemVindoOcultar();go('dados');return}
-  if(VOLTAR_PARAM==='acompanhar'){location.replace('https://clinicacsiia.github.io/webchat/minha-vez/?acompanhar=1');return}
   if(VOLTAR_CHAT){location.replace('../');return}
   go('home');
 }
