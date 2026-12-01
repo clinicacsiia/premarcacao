@@ -376,7 +376,9 @@
   }
   function marcarVisto() { const l = solicitacoes(); if (l.some((x) => x.novo)) { l.forEach((x) => { delete x.novo; }); gravar(K_SOL, l); } }
 
+  // Apaga UM pedido já encerrado só da lista deste aparelho (não mexe no Klingo nem no painel da equipe).
+  function solicitacaoRemover(proto) { const l = solicitacoes(), n = l.filter((x) => x.protocolo !== proto); if (n.length !== l.length) solicitacoesSalvar(n); return n.length !== l.length; }
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { modo, modoReal: real, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { modo, modoReal: real, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();
