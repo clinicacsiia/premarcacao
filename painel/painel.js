@@ -1,0 +1,480 @@
+/* Painel da equipe (TESTE) — controle das pré-marcações e agendamento sem sair da tela.
+   FLUXOGRAMA: entrada (login da equipe; cliques) -> validação (o banco confere o papel admin/atendente em TODA chamada; aqui só se evita enviar o que é inválido)
+   -> processamento (lista; busca horários livres no Klingo, SÓ LEITURA, pela função teste-agenda-klingo; monta mensagens de WhatsApp)
+   -> persistência (funções do banco pre_marcacao_atender / pre_marcacao_agendar / pre_marcacao_desagendar; NADA é lançado no Klingo)
+   -> saída (lista, ficha, avisos). Dados de pacientes ficam só na memória da página; no navegador guarda-se apenas a sessão de login e a opção "Som".
+   Sem innerHTML: todo texto vindo do banco entra por textContent. */
+(function () {
+  'use strict';
+  const SB = 'https://nrvuynjwcgwpjdptkiay.supabase.co', KEY = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
+  const K_SESSAO = 'painel_sessao_v1', K_SOM = 'painel_som_v1';
+  const INATIVO_MS = 60 * 60e3, POLL_MS = 20e3, JANELA_MAX = 12;
+  const CONSULTAS = [['c-1132', 'Consulta com pediatra'], ['c-1003', 'Consulta de Cirurgia Pediátrica'], ['c-1474', 'Consulta com ortopediatra'], ['c-1470', 'Consulta com endocrinopediatra'], ['c-1471', 'Consulta com gastropediatra'], ['c-1472', 'Consulta com neuropediatra'], ['c-2100', 'Consulta pediátrica pré-natal']];
+
+  const $ = (s) => document.querySelector(s);
+  const h = (tag, attrs, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [n, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (n === 'class') e.className = v; else if (n === 'value') e.value = v; else if (n.startsWith('on')) e.addEventListener(n.slice(2), v); else e.setAttribute(n, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) { if (c === null || c === undefined || c === false) continue; e.append(c && c.nodeType ? c : document.createTextNode(String(c))); }
+    return e;
+  };
+  const lerLS = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const gravarLS = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento: segue sem lembrar */ } };
+
+  /* ---------- datas (tudo no horário da Bahia) ---------- */
+  const DOW = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const semAcento = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const norm = (s) => semAcento(s).toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const hojeBahia = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Bahia' }).slice(0, 10);
+  const dowDe = (iso) => new Date(iso + 'T12:00:00Z').getUTCDay();
+  const dataCurta = (iso) => { const [, m, d] = iso.split('-'); return `${DOW[dowDe(iso)]}, ${d}/${m}`; };
+  const dataLonga = (iso) => { const [y, m, d] = iso.split('-'); return `${DOW[dowDe(iso)]}, ${d}/${m}/${y}`; };
+  const horaDe = (ts) => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Bahia' });
+  const dataHoraDe = (ts) => new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Bahia' }).replace(',', '');
+  const diaDe = (ts) => new Date(ts).toLocaleString('sv-SE', { timeZone: 'America/Bahia' }).slice(0, 10);
+  const periodoDe = (hora) => { const H = Number(String(hora).slice(0, 2)); return H < 12 ? 'manha' : H < 18 ? 'tarde' : 'noite'; };
+  const periodoPref = (p) => { const s = semAcento(p).toLowerCase(); return s.includes('manh') ? 'manha' : s.includes('tard') ? 'tarde' : s.includes('noit') ? 'noite' : ''; };
+  const diaPref = (d) => semAcento(String(d)).toLowerCase().slice(0, 3);
+  const dur = (ms) => { const m = Math.max(Math.round(Math.abs(ms) / 60000), 0), hh = Math.floor(m / 60), mm = m % 60; return hh >= 24 ? `${Math.floor(hh / 24)} d ${hh % 24} h` : hh ? `${hh} h ${String(mm).padStart(2, '0')} min` : `${mm} min`; };
+  const NOME_MIN = ['de', 'da', 'do', 'dos', 'das', 'e'];
+  const bonito = (n) => String(n || '').toLowerCase().split(' ').filter(Boolean).map((w, i) => (i && NOME_MIN.includes(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+  const primeiro = (n) => bonito(String(n || '').trim().split(/\s+/)[0] || '');
+  const soDigitos = (s) => String(s || '').replace(/\D/g, '');
+  const tel55 = (t) => { const d = soDigitos(t); return d.startsWith('55') && d.length >= 12 ? d : d.length === 10 || d.length === 11 ? '55' + d : d; };
+  const telBonito = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(t || ''); };
+
+  /* ---------- estado (só em memória) ---------- */
+  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, atividade: Date.now(), opcoes: null, novosNaoVistos: 0 };
+  const ROT_FILA = { novo: 'Nova', em_contato: 'Em contato', resolvido: 'Resolvida', descartado: 'Descartada' };
+  const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado pelo paciente', vencido: 'Prazo encerrado' };
+
+  /* ---------- sessão e chamadas ao banco ---------- */
+  function msgErro(e) {
+    const t = String((e && e.message) || '');
+    if (e && e.code === '42501') return 'Sua conta não tem acesso à equipe.';
+    if (/pedido_cancelado_pelo_paciente/.test(t)) return 'O paciente cancelou este pedido: não dá para agendar.';
+    if (/data_fora_do_prazo/.test(t)) return 'A data está fora do prazo permitido.';
+    if (/dados_invalidos/.test(t)) return 'Data ou hora inválida.';
+    if (/sem_agendamento_da_equipe/.test(t)) return 'Este pedido não tem agendamento feito pela equipe.';
+    if (e && e.status === 0) return 'Sem conexão com a internet. Tente de novo.';
+    return 'Não foi possível concluir agora. Tente de novo.';
+  }
+  async function http(url, init) { try { return await fetch(url, init); } catch { const e = new Error('rede'); e.status = 0; throw e; } }
+  async function entrar(email, senha) {
+    const r = await http(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha }) });
+    if (!r.ok) { const e = new Error('login'); e.status = r.status; throw e; }
+    guardarSessao(await r.json(), email);
+  }
+  function guardarSessao(d, email) {
+    S.sessao = { access: d.access_token, refresh: d.refresh_token, exp: Date.now() + (Number(d.expires_in) || 3600) * 1000, email: email || (S.sessao && S.sessao.email) || (d.user && d.user.email) || '' };
+    gravarLS(K_SESSAO, S.sessao);
+  }
+  let renovando = null;
+  function renovar() {
+    if (!S.sessao || !S.sessao.refresh) return Promise.reject(Object.assign(new Error('sem sessão'), { status: 401 }));
+    if (renovando) return renovando;
+    renovando = (async () => {
+      const r = await http(`${SB}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: S.sessao.refresh }) });
+      if (!r.ok) { const e = new Error('sessão expirou'); e.status = 401; throw e; }
+      guardarSessao(await r.json());
+    })().finally(() => { renovando = null; });
+    return renovando;
+  }
+  async function rpc(nome, args, tentou) {
+    if (!S.sessao) throw Object.assign(new Error('sem sessão'), { status: 401 });
+    if (Date.now() > S.sessao.exp - 60e3) await renovar();
+    const r = await http(`${SB}/rest/v1/rpc/${nome}`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + S.sessao.access, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) });
+    if (r.status === 401 && !tentou) { await renovar(); return rpc(nome, args, true); }
+    const txt = await r.text(); let d = null; try { d = JSON.parse(txt); } catch { /* corpo vazio */ }
+    if (!r.ok) throw Object.assign(new Error((d && (d.message || d.hint)) || 'HTTP ' + r.status), { status: r.status, code: d && d.code });
+    return d;
+  }
+  function sair(motivo) {
+    S.sessao = null; gravarLS(K_SESSAO, null); S.linhas = []; S.vistos = null; S.sel = null; S.ag = null; S.rascunho = {};
+    $('#app').hidden = true; $('#ficha').hidden = true; $('#fundoFicha').hidden = true; $('#modal').hidden = true; document.title = 'Painel da equipe · Pré-marcação (TESTE)';
+    mostrarLogin(motivo);
+  }
+  function mostrarLogin(motivo) {
+    $('#telaLogin').hidden = false; $('#app').hidden = true; $('#lgSenha').value = '';
+    const e = $('#lgErro'); e.hidden = !motivo; e.textContent = motivo || '';
+    setTimeout(() => $('#lgEmail').focus(), 0);
+  }
+
+  /* ---------- avisos ---------- */
+  function toast(txt, tipo) { const t = h('div', { class: 'toast ' + (tipo || '') }, txt); $('#toasts').append(t); setTimeout(() => t.remove(), tipo === 'ruim' ? 7000 : 4500); }
+  function beep() {
+    try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = 0.06; o.start(); o.stop(c.currentTime + 0.18); setTimeout(() => c.close(), 400); } catch { /* sem som */ }
+  }
+
+  /* ---------- classificação ---------- */
+  const aberta = (r) => (r.situacao === 'aguardando_equipe' || r.situacao === 'aviso_equipe') && (r.fila === 'novo' || r.fila === 'em_contato');
+  const restante = (r) => (r.vence_em ? Date.parse(r.vence_em) - Date.now() : null);
+  const vencendo = (r) => aberta(r) && r.vence_em && restante(r) < 3 * 3600e3;
+  const agendadaEquipe = (r) => r.situacao === 'marcado' && !!r.agendado_em;
+  const nomePedido = (r) => r.nome_paciente || 'Sem nome';
+  const respNome = (r) => r.responsavel || r.nome_paciente || '';
+  const consultaDe = (r) => r.consulta || 'Consulta';
+  const pagtoDe = (r) => (r.pagamento === 'convenio' ? ['Convênio', r.convenio, r.plano].filter(Boolean).join(' · ') : r.pagamento === 'particular' ? 'Particular' : (r.pagamento || 'Pagamento a confirmar'));
+  const prefDe = (r) => { const d = (r.dias || []).map((x) => diaPref(x)), p = periodoPref(r.periodo); return { dias: d, periodo: p, txt: [d.length ? d.join(', ') : '', p ? { manha: 'manhã', tarde: 'tarde', noite: 'noite' }[p] : ''].filter(Boolean).join(' · ') }; };
+  const FILTROS = {
+    abertas: (r) => aberta(r), novas: (r) => aberta(r) && r.fila === 'novo', contato: (r) => aberta(r) && r.fila === 'em_contato', vencendo: (r) => vencendo(r),
+    agendadas: (r) => r.situacao === 'marcado', hoje: (r) => r.situacao === 'marcado' && r.horario_data === hojeBahia(), agendadashoje: (r) => agendadaEquipe(r) && diaDe(r.agendado_em) === hojeBahia(),
+    encerradas: (r) => !aberta(r) && r.situacao !== 'marcado', todas: () => true
+  };
+  const ABAS = [['abertas', 'Abertas'], ['agendadas', 'Agendadas'], ['encerradas', 'Encerradas'], ['todas', 'Todas']];
+  function ordenar(l, filtro) {
+    const c = l.slice();
+    if (['abertas', 'novas', 'contato', 'vencendo'].includes(filtro)) c.sort((a, b) => (a.vence_em ? Date.parse(a.vence_em) : 9e15) - (b.vence_em ? Date.parse(b.vence_em) : 9e15) || Date.parse(a.criado_em) - Date.parse(b.criado_em));
+    else if (filtro === 'agendadas' || filtro === 'hoje') c.sort((a, b) => String(a.horario_data || '9') + String(a.horario_hora || '').padStart(5, '0') < String(b.horario_data || '9') + String(b.horario_hora || '').padStart(5, '0') ? -1 : 1);
+    else c.sort((a, b) => Date.parse(b.atualizado_em) - Date.parse(a.atualizado_em));
+    return c;
+  }
+
+  /* ---------- carregar a lista ---------- */
+  async function carregar(silencioso) {
+    if (S.carregando || !S.sessao) return; S.carregando = true;
+    try {
+      const l = await rpc('pre_marcacao_listar', { p: { dias: 30 } });
+      if (!Array.isArray(l)) throw new Error('resposta');
+      const novas = [];
+      if (S.vistos) for (const r of l) if (!S.vistos.has(r.id) && aberta(r) && r.fila === 'novo') novas.push(r);
+      S.vistos = new Set(l.map((r) => r.id)); S.linhas = l; S.ultimoOk = Date.now();
+      if (novas.length) { S.novosNaoVistos += novas.length; toast(novas.length === 1 ? `Nova pré-marcação: ${nomePedido(novas[0])}` : `${novas.length} novas pré-marcações`, 'ok'); if ($('#chkSom').checked) beep(); }
+      $('#aviso').hidden = true; desenharTudo();
+    } catch (e) {
+      if (e && e.code === '42501') { sair('Esta conta não tem acesso à equipe. Entre com outra conta.'); }
+      else if (e && e.status === 401) { sair('A sessão expirou. Entre de novo.'); }
+      else { const a = $('#aviso'); a.hidden = false; a.textContent = S.ultimoOk ? `Sem atualizar desde as ${horaDe(S.ultimoOk)}. ${msgErro(e)}` : msgErro(e); if (!silencioso) toast(msgErro(e), 'ruim'); }
+    } finally { S.carregando = false; }
+  }
+
+  /* ---------- desenho: resumo, abas, lista ---------- */
+  function desenharTudo() {
+    $('#atualizadoEm').textContent = S.ultimoOk ? 'Atualizado às ' + horaDe(S.ultimoOk) : '';
+    $('#quem').textContent = S.sessao ? S.sessao.email : '';
+    const nNovas = S.linhas.filter(FILTROS.novas).length;
+    document.title = (nNovas ? `(${nNovas}) ` : '') + 'Painel da equipe · Pré-marcação (TESTE)';
+    desenharResumo(); desenharAbas(); desenharLista(); atualizarFichaSePreciso();
+  }
+  function desenharResumo() {
+    const c = (f) => S.linhas.filter(FILTROS[f]).length;
+    const card = (f, rot, alerta) => h('button', { class: 'num' + (alerta && c(f) ? ' alerta' : '') + (S.filtro === f ? ' sel' : ''), type: 'button', 'aria-pressed': String(S.filtro === f), onclick: () => { S.filtro = f; desenharTudo(); } }, h('b', {}, c(f)), h('span', {}, rot));
+    $('#resumo').replaceChildren(card('novas', 'Novas (ninguém atendeu)', false), card('contato', 'Em contato'), card('vencendo', 'Vencendo em 3 h', true), card('agendadashoje', 'Agendadas por vocês hoje'), card('hoje', 'Consultas hoje'));
+  }
+  function desenharAbas() {
+    $('#abas').replaceChildren(...ABAS.map(([f, rot]) => h('button', { class: 'aba', type: 'button', role: 'tab', 'aria-selected': String(S.filtro === f), onclick: () => { S.filtro = f; desenharTudo(); } }, rot, h('small', {}, S.linhas.filter(FILTROS[f]).length))));
+  }
+  function casaBusca(r) {
+    const q = norm(S.busca); if (!q) return true; const dq = soDigitos(S.busca);
+    return norm([r.nome_paciente, r.responsavel, r.protocolo, r.consulta, r.convenio, r.medico].join(' ')).includes(q) || (dq.length >= 4 && soDigitos(r.telefone).includes(dq));
+  }
+  function desenharLista() {
+    const l = ordenar(S.linhas.filter(FILTROS[S.filtro] || FILTROS.todas).filter(casaBusca), S.filtro);
+    $('#vazio').hidden = l.length > 0;
+    $('#lista').replaceChildren(...l.map((r) => h('li', {}, itemLista(r))));
+  }
+  function tagPrazo(r) {
+    if (!aberta(r) || !r.vence_em) return null; const ms = restante(r);
+    return h('span', { class: 'tag ' + (ms <= 0 ? 'vm' : ms < 3 * 3600e3 ? 'am' : '') }, ms <= 0 ? `Prazo vencido há ${dur(ms)}` : `Vence em ${dur(ms)}`);
+  }
+  function itemLista(r) {
+    const urg = vencendo(r), cls = ['item', urg ? 'urgente' : aberta(r) && r.fila === 'novo' ? 'novo' : aberta(r) ? 'contato' : r.situacao === 'marcado' ? 'marcado' : 'fechado', S.sel === r.id ? 'sel-item' : ''].join(' ');
+    const p = prefDe(r), quando = r.horario_data ? `${dataCurta(r.horario_data)} às ${r.horario_hora}` : '';
+    return h('button', { class: cls, type: 'button', onclick: () => abrirFicha(r.id), 'data-id': r.id },
+      h('div', { class: 'l1' }, h('span', { class: 'nome' }, nomePedido(r), r.responsavel ? h('small', { class: 'mudo' }, ` (resp.: ${primeiro(r.responsavel)})`) : null), h('span', { class: 'proto' }, r.protocolo)),
+      h('div', { class: 'l2' }, [consultaDe(r), pagtoDe(r), p.txt ? 'prefere ' + p.txt : '', r.medico ? 'médico(a): ' + r.medico : ''].filter(Boolean).join(' · ')),
+      h('div', { class: 'l3' },
+        h('span', { class: 'tag ' + (r.fila === 'novo' ? 'az' : r.fila === 'em_contato' ? 'am' : r.fila === 'resolvido' ? 'vd' : '') }, ROT_FILA[r.fila] || r.fila),
+        h('span', { class: 'tag ' + (r.situacao === 'marcado' ? 'vd' : r.situacao === 'cancelado' || r.situacao === 'vencido' ? 'vm' : '') }, ROT_SIT[r.situacao] || r.situacao || '—'),
+        tagPrazo(r), (r.pendencias || []).length && aberta(r) ? h('span', { class: 'tag am' }, `${r.pendencias.length} pendência(s)`) : null,
+        r.situacao === 'marcado' && quando ? h('span', { class: 'tag vd' }, `${agendadaEquipe(r) ? 'Agendado pela equipe' : 'Horário'}: ${quando}`) : null,
+        aberta(r) && quando ? h('span', { class: 'tag' }, `Pediu ${quando}`) : null,
+        h('span', { class: 'tag' }, 'Chegou ' + dataHoraDe(r.criado_em))));
+  }
+
+  /* ---------- ficha do pedido ---------- */
+  const achar = (id) => S.linhas.find((r) => r.id === id);
+  let ultimoFoco = null;
+  function abrirFicha(id) {
+    ultimoFoco = document.activeElement; S.sel = id; S.ag = null; S.rascunho = {}; S.novosNaoVistos = 0;
+    $('#ficha').hidden = false; $('#fundoFicha').hidden = false; document.body.style.overflow = 'hidden';
+    desenharFicha(); desenharLista();
+    const f = $('#ficha').querySelector('[data-foco]'); if (f) f.focus();
+  }
+  function fecharFicha() {
+    S.sel = null; S.ag = null; $('#ficha').hidden = true; $('#fundoFicha').hidden = true; document.body.style.overflow = '';
+    desenharLista(); if (ultimoFoco && document.contains(ultimoFoco)) ultimoFoco.focus();
+  }
+  let versaoFicha = null;
+  function atualizarFichaSePreciso() {
+    if (!S.sel) return; const r = achar(S.sel);
+    if (!r) { fecharFicha(); toast('Este pedido saiu da lista.', ''); return; }
+    if (versaoFicha && r.atualizado_em !== versaoFicha) {
+      const sujo = S.rascunho.obs !== undefined && S.rascunho.obs !== (r.obs || '');   // há anotação digitada e não salva: não apaga, só avisa
+      if (!sujo) desenharFicha();
+      else { const b = $('#ficha').querySelector('#bannerMudou'); if (b) b.hidden = false; }
+    }
+  }
+  const dlLinha = (rot, val) => (val === null || val === undefined || val === '' ? null : [h('dt', {}, rot), h('dd', {}, val)]);
+  function desenharFicha() {
+    const r = achar(S.sel); if (!r) return; const el = $('#ficha'), topo = el.scrollTop; versaoFicha = r.atualizado_em;
+    const p = prefDe(r), tel = tel55(r.telefone);
+    el.replaceChildren(
+      h('div', { class: 'ficha-topo' }, h('h2', { id: 'fichaTit' }, nomePedido(r)), h('button', { class: 'bt sec', type: 'button', 'data-foco': '', onclick: fecharFicha, 'aria-label': 'Fechar a ficha' }, 'Fechar ✕')),
+      h('div', { id: 'bannerMudou', class: 'box-aviso', style: 'margin:12px 14px 0', hidden: true }, 'Este pedido foi atualizado por outra pessoa. ', h('button', { class: 'bt peq', type: 'button', onclick: () => { delete S.rascunho.obs; desenharFicha(); } }, 'Recarregar a ficha (perde a anotação não salva)')),
+      h('div', { class: 'atalhos' }, h('button', { class: 'chip', type: 'button', onclick: () => irPara('blocoAgenda') }, '📅 Agendar ↓'), h('button', { class: 'chip', type: 'button', onclick: () => irPara('blocoWhats') }, '💬 WhatsApp ↓'), h('button', { class: 'chip', type: 'button', onclick: () => irPara('obs') }, '📝 Anotações ↓')),
+      h('div', { class: 'bloco' }, h('h3', {}, 'Quem pediu'), h('dl', { class: 'dl' },
+        dlLinha('Paciente', nomePedido(r) + (r.tipo_ident === 'filho' ? ' (criança)' : '')), dlLinha('Responsável', r.responsavel),
+        dlLinha('WhatsApp / telefone', r.telefone ? h('span', {}, telBonito(r.telefone), ' ', h('button', { class: 'bt peq', type: 'button', onclick: () => copiar(tel, 'Telefone copiado') }, 'Copiar')) : 'Não informado'),
+        dlLinha('E-mail', r.email), dlLinha('Nascimento', r.nascimento), dlLinha('Protocolo', r.protocolo), dlLinha('Chegou em', dataHoraDe(r.criado_em)))),
+      h('div', { class: 'bloco' }, h('h3', {}, 'O que pediu'), h('dl', { class: 'dl' },
+        dlLinha('Consulta', consultaDe(r)), dlLinha('Pagamento', pagtoDe(r)), dlLinha('Carteirinha', r.pagamento === 'convenio' ? (r.carteirinha ? 'Enviou a foto' : 'Ainda não enviou') : null),
+        dlLinha('Médico(a) de interesse', r.medico), dlLinha('Preferência', p.txt ? 'Dias: ' + (p.dias.join(', ') || 'qualquer') + ' · Período: ' + (p.periodo || 'qualquer') : null),
+        dlLinha('Horário que escolheu', r.horario_data && !agendadaEquipe(r) ? `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.horario_local ? ' · ' + r.horario_local : ''}` : null),
+        dlLinha('O que falta confirmar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', r.motivo),
+        dlLinha('Prazo', aberta(r) && r.vence_em ? (restante(r) <= 0 ? `Venceu há ${dur(restante(r))}` : `Vence em ${dur(restante(r))} (${dataHoraDe(r.vence_em)})`) : null))),
+      blocoAtendimento(r), blocoAgenda(r), blocoWhats(r), blocoHistorico(r));
+    el.scrollTop = topo;
+  }
+  const irPara = (id) => { const e = document.getElementById(id); if (e) e.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  function copiar(txt, aviso) {
+    const ok = () => toast(aviso || 'Copiado', 'ok');
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, () => toast('Não consegui copiar. Selecione o texto e copie.', 'ruim'));
+    else { const t = h('textarea', {}, txt); document.body.append(t); t.select(); try { document.execCommand('copy'); ok(); } catch { toast('Não consegui copiar.', 'ruim'); } t.remove(); }
+  }
+
+  /* ---------- atendimento (fila + anotações) ---------- */
+  async function mudarFila(r, fila, obs) {
+    try { await rpc('pre_marcacao_atender', { p_id: r.id, p_fila: fila, p_obs: obs === undefined ? null : obs }); delete S.rascunho.obs; toast(obs !== undefined && fila === r.fila ? 'Anotação salva' : 'Situação: ' + ROT_FILA[fila], 'ok'); await carregar(); }
+    catch (e) { toast(msgErro(e), 'ruim'); }
+  }
+  function blocoAtendimento(r) {
+    const ta = h('textarea', { id: 'obs', 'aria-label': 'Anotações internas', maxlength: '2000', oninput: (e) => { S.rascunho.obs = e.target.value; } });
+    ta.value = S.rascunho.obs !== undefined ? S.rascunho.obs : (r.obs || '');
+    const filas = ['novo', 'em_contato', 'resolvido', 'descartado'];
+    return h('div', { class: 'bloco' }, h('h3', {}, 'Atendimento'),
+      r.atendido_por_nome && r.fila !== 'novo' ? h('p', { class: 'mudo peq', style: 'margin:0 0 8px' }, `${ROT_FILA[r.fila]} por ${r.atendido_por_nome}${r.atendido_em ? ' às ' + dataHoraDe(r.atendido_em) : ''}`) : null,
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'Situação do atendimento' }, filas.map((f) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(r.fila === f), onclick: () => mudarFila(r, f, S.rascunho.obs !== undefined && S.rascunho.obs !== (r.obs || '') ? S.rascunho.obs : undefined) }, ROT_FILA[f]))),
+      h('p', { class: 'mudo peq', style: 'margin:0 0 6px' }, '"Resolvida" ou "Descartada" avisam o paciente na tela dele ("Atendido pela equipe" / "Encerrado pela equipe"). Para confirmar um horário, use "Agendar" logo abaixo.'),
+      h('label', { for: 'obs' }, 'Anotações internas (o paciente não vê)'), ta,
+      h('div', { class: 'acoes' }, h('button', { class: 'bt', type: 'button', onclick: () => mudarFila(r, r.fila, ta.value) }, 'Salvar anotação')));
+  }
+
+  /* ---------- agenda: horários livres e agendamento ---------- */
+  const pid = (procId) => Number(String(procId || '').replace(/^c-/, ''));
+  async function carregarOpcoes() {
+    if (S.opcoes && Date.now() - S.opcoes.t < 300e3) return S.opcoes.r;
+    let r = { ok: false, convenios: [], consultasNaApi: null };
+    try { const resp = await fetch(SB + '/functions/v1/teste-opcoes-klingo', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY }, body: '{}' }), d = await resp.json(); if (d && d.ok) r = { ok: true, convenios: d.convenios || [], consultasNaApi: d.consultasNaApi || null }; } catch { /* segue sem a lista */ }
+    if (r.ok) S.opcoes = { t: Date.now(), r }; return r;
+  }
+  function iniciarAg(r) {
+    const p = prefDe(r);
+    S.ag = { id: r.id, procId: r.proc_id || '', pagador: r.pagador || 'Particular', janelas: 0, slots: [], estado: '', motivo: '', carregando: false, erro: '', medico: '', periodo: '', dias: new Set(), escolhidos: [], busca: 0, pref: p, manual: { data: '', hora: '', medico: r.medico || '', local: '' } };
+  }
+  const chaveSlot = (s) => `${s.data}|${s.hora}|${norm(s.medico)}`;
+  const mapaOcupados = (idAtual) => { const m = new Map(); for (const x of S.linhas) if (x.id !== idAtual && agendadaEquipe(x) && x.horario_data) m.set(`${x.horario_data}|${String(x.horario_hora).slice(0, 5)}|${norm(x.medico)}`, x); return m; };
+  async function buscarAgenda(r, mais) {
+    const ag = S.ag; if (!ag || ag.carregando) return;
+    if (!ag.procId) { ag.estado = 'fora_do_escopo'; ag.motivo = 'Este pedido não tem uma consulta escolhida. Escolha a consulta acima ou registre o horário à mão.'; desenharAgenda(r); return; }
+    ag.carregando = true; ag.erro = ''; desenharAgenda(r);
+    try {
+      const op = await carregarOpcoes();
+      if (op.consultasNaApi && !op.consultasNaApi.includes(pid(ag.procId))) { ag.estado = 'fora_do_escopo'; ag.motivo = 'A agenda online não oferece esta consulta: só a equipe agenda. Registre o horário à mão (abaixo) depois de marcar no Klingo.'; ag.slots = []; return; }
+      const ini = mais ? ag.janelas : 0, fim = Math.min(ini + 1, JANELA_MAX);
+      if (!mais) { ag.slots = []; ag.janelas = 0; }
+      const rs = await Promise.all(Array.from({ length: fim - ini + 1 }, (_, i) => fetch(SB + '/functions/v1/teste-agenda-klingo', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY }, body: JSON.stringify({ consulta: pid(ag.procId), pagador: ag.pagador, janela: ini + i, semFiltro: true }) }).then((x) => x.json())));
+      const ruim = rs.find((x) => !x || !x.ok);
+      if (ruim) { ag.estado = ruim && ruim.estado === 'limite' ? 'limite' : 'indisponivel'; ag.motivo = ''; return; }
+      const sem = rs.find((x) => x.estado === 'fora_do_escopo' || x.estado === 'sem_plano');
+      if (sem) { ag.estado = sem.estado; ag.motivo = sem.motivo || ''; ag.slots = []; return; }
+      const vistos = new Set(ag.slots.map(chaveSlot));
+      for (const x of rs) for (const hh of x.horarios || []) {
+        const s = { data: hh.data, hora: hh.hora, medico: bonito(hh.profissional || 'Médico(a)'), medicoId: String(hh.profissionalId || ''), unidade: hh.unidade ? bonito(hh.unidade) : '' };
+        if (!vistos.has(chaveSlot(s))) { vistos.add(chaveSlot(s)); ag.slots.push(s); }
+      }
+      ag.slots.sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora)); ag.janelas = fim + 1;
+      ag.estado = ag.slots.length ? 'com_horarios' : 'sem_horarios'; ag.motivo = '';
+      if (!mais && !ag.medico && r.medico) { const m = ag.slots.find((s) => norm(s.medico) === norm(r.medico)); if (m) ag.medico = m.medico; }
+    } catch { ag.estado = 'indisponivel'; }
+    finally { ag.carregando = false; if (S.ag === ag && S.sel === r.id) desenharAgenda(r); }
+  }
+  function slotsFiltrados(ag) {
+    return ag.slots.filter((s) => (!ag.medico || s.medico === ag.medico) && (!ag.periodo || periodoDe(s.hora) === ag.periodo) && (!ag.dias.size || ag.dias.has(dowDe(s.data))));
+  }
+  const combina = (ag, s) => { const p = ag.pref; return (!p.dias.length || p.dias.includes(DOW_ASCII[dowDe(s.data)])) && (!p.periodo || p.periodo === periodoDe(s.hora)) && (p.dias.length || p.periodo); };
+  const DOW_ASCII = DOW.map((d) => semAcento(d));
+  function blocoAgenda(r) {
+    if (!S.ag || S.ag.id !== r.id) { iniciarAg(r); }
+    const caixa = h('div', { class: 'bloco', id: 'blocoAgenda' }); desenharAgendaEm(caixa, r);
+    if (S.ag && S.ag.estado === '' && !S.ag.carregando && S.ag.procId && r.situacao !== 'cancelado') setTimeout(() => { if (S.ag && S.ag.id === r.id && S.ag.estado === '' && !S.ag.carregando) buscarAgenda(r); }, 0);
+    return caixa;
+  }
+  function desenharAgenda(r) { const c = $('#blocoAgenda'); if (c) desenharAgendaEm(c, achar(r.id) || r); }
+  function textoAgendado(r) { return `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.medico ? ' · ' + r.medico : ''}${r.horario_local ? ' · ' + r.horario_local : ''}`; }
+  function desenharAgendaEm(caixa, r) {
+    const ag = S.ag, filhos = [h('h3', {}, 'Agendar sem sair do painel')];
+    if (r.situacao === 'cancelado') { filhos.push(h('div', { class: 'box-ruim' }, 'O paciente cancelou este pedido. Não dá para agendar.')); caixa.replaceChildren(...filhos); return; }
+    if (agendadaEquipe(r)) {
+      filhos.push(h('div', { class: 'box-ok' }, '✅ Agendado pela equipe: ', h('b', {}, textoAgendado(r)), h('div', { class: 'peq' }, `por ${(r.historico || []).slice().reverse().find((x) => x.acao === 'agendou')?.por || 'equipe'} em ${dataHoraDe(r.agendado_em)}`)),
+        h('div', { class: 'acoes', style: 'margin:0 0 8px' }, h('button', { class: 'bt perigo peq', type: 'button', onclick: () => modalDesfazer(r) }, 'Desfazer agendamento'), h('span', { class: 'mudo peq', style: 'align-self:center' }, 'Para trocar o horário, escolha outro abaixo e confirme: ele substitui este.')));
+    } else if (r.situacao === 'marcado') filhos.push(h('div', { class: 'box-aviso' }, 'O paciente já marcou um horário pelo site. Agendar aqui substitui esse horário.'));
+    else if (r.situacao === 'vencido') filhos.push(h('div', { class: 'box-aviso' }, 'O prazo deste pedido já encerrou. Se agendar, o pedido volta a valer como marcado.'));
+    if (r.horario_data && !agendadaEquipe(r) && r.situacao !== 'marcado') filhos.push(h('div', { class: 'box-aviso' }, `O paciente pediu ${dataLonga(r.horario_data)} às ${r.horario_hora}${r.medico ? ' com ' + r.medico : ''}. `, h('button', { class: 'bt peq', type: 'button', onclick: () => { ag.escolhidos = [chaveSlot({ data: r.horario_data, hora: String(r.horario_hora).slice(0, 5), medico: r.medico || '' })]; ag.manual = { data: r.horario_data, hora: String(r.horario_hora).slice(0, 5), medico: r.medico || '', local: r.horario_local || '' }; desenharAgenda(r); toast('Preenchi o horário à mão, logo abaixo. Confira e registre.'); } }, 'Usar este horário')));
+    // filtros
+    const medicos = [...new Set(ag.slots.map((s) => s.medico))].sort();
+    const consOpts = CONSULTAS.slice(); if (ag.procId && !consOpts.some((c) => c[0] === ag.procId)) consOpts.unshift([ag.procId, 'Consulta ' + ag.procId]);
+    const convOpts = ['Particular', ...((S.opcoes && S.opcoes.r.convenios) || [])]; if (ag.pagador && !convOpts.some((c) => norm(c) === norm(ag.pagador))) convOpts.push(ag.pagador);
+    const sel = (id, val, opcoes, onch) => { const s = h('select', { id, onchange: (e) => onch(e.target.value) }, opcoes.map(([v, t]) => h('option', { value: v }, t))); s.value = val; return s; };
+    filhos.push(h('div', { class: 'filtros-ag' },
+      h('label', {}, 'Consulta', sel('agCons', ag.procId, [['', 'Escolher…'], ...consOpts], (v) => { ag.procId = v; ag.estado = ''; ag.slots = []; ag.medico = ''; ag.escolhidos = []; buscarAgenda(r); })),
+      h('label', {}, 'Convênio / pagador', sel('agPag', ag.pagador, convOpts.map((c) => [c, c]), (v) => { ag.pagador = v; ag.estado = ''; ag.slots = []; ag.medico = ''; ag.escolhidos = []; buscarAgenda(r); })),
+      h('label', {}, 'Médico(a)', sel('agMed', ag.medico, [['', 'Todos(as)'], ...medicos.map((m) => [m, m])], (v) => { ag.medico = v; desenharAgenda(r); })),
+      h('label', {}, 'Período', sel('agPer', ag.periodo, [['', 'Qualquer'], ['manha', 'Manhã'], ['tarde', 'Tarde'], ['noite', 'Noite']], (v) => { ag.periodo = v; desenharAgenda(r); }))));
+    filhos.push(h('div', { class: 'chips', role: 'group', 'aria-label': 'Dias da semana' }, DOW.map((d, i) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(ag.dias.has(i)), onclick: () => { ag.dias.has(i) ? ag.dias.delete(i) : ag.dias.add(i); desenharAgenda(r); } }, d)),
+      ag.pref.dias.length ? h('button', { class: 'chip', type: 'button', onclick: () => { ag.dias = new Set(DOW_ASCII.map((d, i) => (ag.pref.dias.includes(d) ? i : -1)).filter((i) => i >= 0)); if (ag.pref.periodo) ag.periodo = ag.pref.periodo; desenharAgenda(r); } }, '★ Só o que o paciente pediu') : null,
+      ag.dias.size || ag.periodo || ag.medico ? h('button', { class: 'chip', type: 'button', onclick: () => { ag.dias = new Set(); ag.periodo = ''; ag.medico = ''; desenharAgenda(r); } }, 'Limpar filtros') : null));
+    // resultado
+    const ocupados = mapaOcupados(r.id);
+    if (ag.carregando) filhos.push(h('p', { class: 'mudo' }, 'Consultando os horários livres no Klingo…'));
+    else if (ag.estado === 'com_horarios' || (ag.estado === 'sem_horarios' && ag.slots.length)) {
+      const lista = slotsFiltrados(ag);
+      if (!lista.length) filhos.push(h('p', { class: 'mudo' }, 'Nenhum horário com esses filtros. Tire algum filtro ou busque mais datas.'));
+      const porDia = new Map(); for (const s of lista) { if (!porDia.has(s.data)) porDia.set(s.data, []); porDia.get(s.data).push(s); }
+      for (const [data, hs] of porDia) filhos.push(h('div', { class: 'dia' }, dataLonga(data)), h('div', { class: 'horas' }, hs.map((s) => {
+        const k = chaveSlot(s), on = ag.escolhidos.includes(k), usado = ocupados.get(k);
+        return h('button', { class: 'hora' + (combina(ag, s) ? ' pref' : '') + (usado ? ' ocupado' : ''), type: 'button', 'aria-pressed': String(on), title: usado ? `Já agendado aqui para ${nomePedido(usado)}` : '', onclick: () => { if (on) ag.escolhidos = ag.escolhidos.filter((x) => x !== k); else if (ag.escolhidos.length < 3) ag.escolhidos.push(k); else toast('Escolha no máximo 3 horários.'); desenharAgenda(r); } }, h('b', {}, s.hora), h('small', {}, primeiro(s.medico)));
+      })));
+      filhos.push(h('p', { class: 'mudo peq' }, `Horários livres até ${dataCurta(ag.slots[ag.slots.length - 1].data)} · fonte: Klingo (só leitura). ★ combina = bate com o que o paciente pediu.`));
+    } else if (ag.estado) {
+      const MSG = { fora_do_escopo: ag.motivo || 'Esta consulta só a equipe agenda.', sem_plano: 'Não consegui traduzir este convênio/plano para a agenda. Tente "Particular" ou registre à mão.', sem_horarios: 'Sem horários livres nos próximos 30 dias para este pagador.', limite: 'A agenda está muito ocupada agora. Tente de novo em instantes.', indisponivel: 'A agenda do Klingo não respondeu agora. Tente de novo.' };
+      filhos.push(h('div', { class: ag.estado === 'sem_horarios' || ag.estado === 'fora_do_escopo' ? 'box-aviso' : 'box-ruim' }, MSG[ag.estado] || ag.motivo || 'Sem horários.'));
+    }
+    filhos.push(h('div', { class: 'acoes' },
+      h('button', { class: 'bt', type: 'button', disabled: ag.carregando || !ag.procId, onclick: () => buscarAgenda(r) }, 'Atualizar horários'),
+      ag.estado === 'com_horarios' && ag.janelas <= JANELA_MAX ? h('button', { class: 'bt', type: 'button', disabled: ag.carregando, onclick: () => buscarAgenda(r, true) }, 'Buscar mais 30 dias') : null));
+    // ações com o(s) horário(s) escolhido(s)
+    const escolhidos = ag.escolhidos.map((k) => ag.slots.find((s) => chaveSlot(s) === k)).filter(Boolean);
+    if (escolhidos.length) filhos.push(h('div', { class: 'box-info' }, h('b', {}, escolhidos.length === 1 ? 'Horário escolhido: ' : 'Horários escolhidos: '), escolhidos.map((s) => `${dataCurta(s.data)} ${s.hora} (${primeiro(s.medico)})`).join(' · ')),
+      h('div', { class: 'acoes' },
+        h('button', { class: 'bt prim', type: 'button', disabled: escolhidos.length !== 1, onclick: () => confirmarAgendar(r, escolhidos[0]) }, 'Agendar este horário'),
+        h('button', { class: 'bt', type: 'button', onclick: () => { S.rascunho.modelo = 'opcoes'; S.rascunho.slots = escolhidos; desenharFicha(); const w = $('#blocoWhats'); if (w) w.scrollIntoView({ block: 'center' }); } }, 'Mandar como opções no WhatsApp'),
+        escolhidos.length > 1 ? h('span', { class: 'mudo peq', style: 'align-self:center' }, 'Para agendar, deixe só 1 horário marcado.') : null));
+    // à mão
+    const m = ag.manual, campo = (rot, tipo, chave, extra) => h('label', {}, rot, h('input', Object.assign({ type: tipo, value: m[chave], oninput: (e) => { m[chave] = e.target.value; } }, extra || {})));
+    filhos.push(h('details', { class: 'manual-d', style: 'margin-top:10px', open: ag.estado === 'fora_do_escopo' || ag.estado === 'indisponivel' || ag.estado === 'sem_plano' || m.data ? true : null },
+      h('summary', { style: 'cursor:pointer;font-weight:650;min-height:36px' }, 'Registrar um horário à mão (consulta só da equipe, ou já marcada no Klingo)'),
+      h('div', { class: 'manual', style: 'margin-top:8px' }, campo('Data', 'date', 'data', { min: hojeBahia() }), campo('Hora', 'time', 'hora'), campo('Médico(a)', 'text', 'medico', { maxlength: '120', list: 'dlMedicos' }), campo('Local', 'text', 'local', { maxlength: '160', placeholder: 'ex.: Desenvoar' })),
+      h('datalist', { id: 'dlMedicos' }, medicos.map((x) => h('option', { value: x }))),
+      h('div', { class: 'acoes' }, h('button', { class: 'bt prim', type: 'button', onclick: () => { if (!/^\d{4}-\d{2}-\d{2}$/.test(m.data) || !/^\d{2}:\d{2}$/.test(m.hora)) { toast('Preencha a data e a hora.', 'ruim'); return; } confirmarAgendar(r, { data: m.data, hora: m.hora, medico: m.medico.trim(), unidade: m.local.trim(), manual: true }); } }, 'Registrar agendamento'))));
+    caixa.replaceChildren(...filhos);
+  }
+
+  /* ---------- confirmar e gravar o agendamento ---------- */
+  function abrirModal(titulo, corpo, botoes) {
+    const m = $('#modal'), c = $('#modalC'); c.replaceChildren(h('h3', { id: 'modalTit' }, titulo), corpo, h('div', { class: 'acoes', style: 'justify-content:flex-end;margin-top:14px' }, botoes)); m.hidden = false;
+    const b = c.querySelector('button'); if (b) b.focus();
+  }
+  const fecharModal = () => { $('#modal').hidden = true; };
+  let avisouMudanca = '';
+  async function confirmarAgendar(r, s) {
+    const ocupado = mapaOcupados(r.id).get(chaveSlot({ data: s.data, hora: s.hora, medico: s.medico || '' })), aviso = [];
+    if (ocupado) aviso.push(h('div', { class: 'box-ruim' }, `Atenção: este horário já foi agendado aqui para ${nomePedido(ocupado)}. Confirme só se for outra vaga.`));
+    if (agendadaEquipe(r)) aviso.push(h('div', { class: 'box-aviso' }, `Este pedido já está agendado (${textoAgendado(r)}). O novo horário substitui o anterior.`));
+    const corpo = h('div', {}, h('p', {}, h('b', {}, nomePedido(r)), ' — ', consultaDe(r)),
+      h('p', { style: 'font-size:18px;margin:6px 0' }, h('b', {}, `${dataLonga(s.data)} às ${s.hora}`), s.medico ? ` · ${s.medico}` : '', s.unidade ? ` · ${s.unidade}` : ''), aviso,
+      h('p', { class: 'mudo peq' }, 'O paciente passa a ver este horário em "Acompanhar pedido" e o pedido sai da fila (resolvida).'),
+      h('p', { class: 'box-aviso' }, 'Este painel registra o agendamento no sistema de pré-marcação. A vaga no Klingo continua sendo lançada pela equipe.'));
+    const ok = h('button', { class: 'bt prim', type: 'button', onclick: async () => {
+      ok.disabled = true; ok.textContent = 'Agendando…';
+      try {
+        const nova = await rpc('pre_marcacao_listar', { p: { dias: 30 } }), atual = (nova || []).find((x) => x.id === r.id);
+        if (atual && atual.atualizado_em !== r.atualizado_em && avisouMudanca !== r.id + atual.atualizado_em) {
+          avisouMudanca = r.id + atual.atualizado_em; S.linhas = nova; fecharModal(); desenharTudo();
+          toast(`Este pedido mudou enquanto você olhava${atual.atendido_por_nome ? ' (' + atual.atendido_por_nome + ')' : ''}. Confira a ficha e confirme de novo.`, 'ruim'); return;
+        }
+        await rpc('pre_marcacao_agendar', { p_id: r.id, p: { data: s.data, hora: s.hora, medico: s.medico || '', local: s.unidade || '' } });
+        fecharModal(); toast('Agendado! O paciente já pode ver o horário.', 'ok');
+        S.ag = null; S.rascunho.modelo = 'confirmacao'; delete S.rascunho.slots; await carregar();
+      } catch (e) { ok.disabled = false; ok.textContent = 'Confirmar agendamento'; fecharModal(); toast(msgErro(e), 'ruim'); }
+    } }, 'Confirmar agendamento');
+    abrirModal('Confirmar agendamento', corpo, [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
+  }
+  function modalDesfazer(r) {
+    const motivo = h('input', { type: 'text', maxlength: '200', placeholder: 'ex.: paciente pediu outro dia', 'aria-label': 'Motivo', style: 'width:100%' });
+    const ok = h('button', { class: 'bt perigo', type: 'button', onclick: async () => {
+      ok.disabled = true;
+      try { await rpc('pre_marcacao_desagendar', { p_id: r.id, p_motivo: motivo.value }); fecharModal(); toast('Agendamento desfeito. O pedido voltou para "Em contato".', 'ok'); S.ag = null; await carregar(); }
+      catch (e) { ok.disabled = false; fecharModal(); toast(msgErro(e), 'ruim'); }
+    } }, 'Desfazer agendamento');
+    abrirModal('Desfazer o agendamento?', h('div', {}, h('p', {}, textoAgendado(r)), h('p', { class: 'mudo peq' }, 'O paciente deixa de ver este horário e o pedido volta para "Em contato", com mais 24 h de prazo.'), h('label', {}, 'Motivo (opcional)', motivo)), [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
+  }
+
+  /* ---------- WhatsApp ---------- */
+  function mensagem(r, modelo, slots) {
+    const resp = primeiro(respNome(r)) || 'tudo bem', crianca = r.tipo_ident === 'filho' ? ` para ${primeiro(r.nome_paciente)}` : '', ab = 'CSI – Clínica de Saúde e Imagem';
+    const hr = (s) => `• ${dataLonga(s.data)} às ${s.hora}${s.medico ? ' – ' + s.medico : ''}`;
+    if (modelo === 'confirmacao') {
+      const base = r.horario_data ? `${dataLonga(r.horario_data)} às ${r.horario_hora}` : '(data e hora)';
+      return `Olá, ${resp}! Aqui é da ${ab}. Seu atendimento${crianca} está agendado:\n📅 ${base}\n🩺 ${consultaDe(r)}${r.medico ? ' com ' + r.medico : ''}${r.horario_local ? '\n📍 ' + r.horario_local : ''}\n\nChegue com 15 minutos de antecedência${r.pagamento === 'convenio' ? ' e traga documento com foto e a carteirinha do convênio' : ' e traga um documento com foto'}. Se não puder comparecer, avise com pelo menos 24 horas de antecedência, por favor.`;
+    }
+    if (modelo === 'opcoes') {
+      const l = (slots || []).map(hr).join('\n') || '• (escolha horários na agenda acima)';
+      return `Olá, ${resp}! Aqui é da ${ab}. Recebemos o seu pedido de ${consultaDe(r)}${crianca}. Temos estes horários:\n${l}\n\nQual você prefere? É só responder com o dia e a hora que eu já confirmo.`;
+    }
+    if (modelo === 'faltam') {
+      const f = (r.pendencias || []).map((x) => '• ' + x).join('\n') || '• (confirmar os dados do pedido)';
+      return `Olá, ${resp}! Aqui é da ${ab}. Para concluir o agendamento${crianca} (${consultaDe(r)}), precisamos de:\n${f}\n\nPode nos enviar por aqui?`;
+    }
+    return `Olá, ${resp}! Aqui é da ${ab}. Recebemos o seu pedido ${r.protocolo} de ${consultaDe(r)}${crianca}. Vamos ajudar a concluir o agendamento. Podemos falar agora?`;
+  }
+  function blocoWhats(r) {
+    const modelo = S.rascunho.modelo || (agendadaEquipe(r) ? 'confirmacao' : 'primeiro'), tel = tel55(r.telefone);
+    const area = h('textarea', { id: 'msgWhats', 'aria-label': 'Mensagem', style: 'min-height:150px' }); area.value = mensagem(r, modelo, S.rascunho.slots);
+    const modelos = [['primeiro', 'Primeiro contato'], ['opcoes', 'Oferecer horários'], ['confirmacao', 'Confirmar agendamento'], ['faltam', 'Pedir o que falta']];
+    const s = h('select', { id: 'modWhats', 'aria-label': 'Modelo da mensagem', onchange: (e) => { S.rascunho.modelo = e.target.value; area.value = mensagem(r, e.target.value, S.rascunho.slots); } }, modelos.map(([v, t]) => h('option', { value: v }, t))); s.value = modelo;
+    return h('div', { class: 'bloco', id: 'blocoWhats' }, h('h3', {}, 'Mensagem de WhatsApp'),
+      tel.length < 12 ? h('div', { class: 'box-aviso' }, 'Este pedido não tem um telefone válido. Copie a mensagem e envie por outro canal.') : null,
+      h('div', { class: 'filtros-ag' }, h('label', {}, 'Modelo', s)), area,
+      h('div', { class: 'acoes' },
+        h('button', { class: 'bt prim', type: 'button', disabled: tel.length < 12, onclick: async () => { window.open(`https://wa.me/${tel}?text=${encodeURIComponent(area.value)}`, '_blank', 'noopener'); if (aberta(r) && r.fila === 'novo') await mudarFila(r, 'em_contato'); } }, 'Abrir no WhatsApp'),
+        h('button', { class: 'bt', type: 'button', onclick: () => copiar(area.value, 'Mensagem copiada') }, 'Copiar mensagem')),
+      h('p', { class: 'mudo peq' }, 'Ao abrir o WhatsApp, o pedido novo passa sozinho para "Em contato".'));
+  }
+  function blocoHistorico(r) {
+    const hs = Array.isArray(r.historico) ? r.historico.slice().reverse() : [];
+    return h('div', { class: 'bloco' }, h('h3', {}, 'Histórico do painel'), hs.length ? h('ul', { class: 'hist' }, hs.map((x) => h('li', {}, h('small', {}, `${dataHoraDe(x.em)} · ${x.por || 'equipe'}: `), x.texto))) : h('p', { class: 'mudo peq', style: 'margin:0' }, 'Nenhum agendamento feito por aqui ainda.'));
+  }
+
+  /* ---------- inicialização ---------- */
+  function mostrarApp() {
+    $('#telaLogin').hidden = true; $('#app').hidden = false; S.atividade = Date.now();
+    carregar();
+  }
+  $('#formLogin').addEventListener('submit', async (e) => {
+    e.preventDefault(); const b = $('#lgEntrar'), er = $('#lgErro'); er.hidden = true; b.disabled = true; b.textContent = 'Entrando…';
+    try { await entrar($('#lgEmail').value.trim(), $('#lgSenha').value); mostrarApp(); }
+    catch (x) { er.hidden = false; er.textContent = x.status === 429 ? 'Muitas tentativas. Espere um pouco e tente de novo.' : x.status === 0 ? 'Sem conexão com a internet.' : 'E-mail ou senha incorretos.'; }
+    finally { b.disabled = false; b.textContent = 'Entrar'; $('#lgSenha').value = ''; }
+  });
+  $('#btSair').addEventListener('click', () => sair(''));
+  $('#btAtualizar').addEventListener('click', () => carregar());
+  $('#fundoFicha').addEventListener('click', fecharFicha);
+  $('#busca').addEventListener('input', (e) => { S.busca = e.target.value; desenharLista(); });
+  $('#chkSom').checked = lerLS(K_SOM) === true;
+  $('#chkSom').addEventListener('change', (e) => { gravarLS(K_SOM, e.target.checked); if (e.target.checked) beep(); });
+  document.addEventListener('keydown', (e) => { S.atividade = Date.now(); if (e.key === 'Escape') { if (!$('#modal').hidden) fecharModal(); else if (S.sel) fecharFicha(); } });
+  for (const ev of ['click', 'pointerdown', 'touchstart']) document.addEventListener(ev, () => { S.atividade = Date.now(); }, { passive: true });
+  $('#modal').addEventListener('click', (e) => { if (e.target === $('#modal')) fecharModal(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sessao) carregar(true); });
+  window.addEventListener('online', () => { if (S.sessao) carregar(true); });
+  setInterval(() => {
+    if (!S.sessao) return;
+    if (Date.now() - S.atividade > INATIVO_MS) { sair('Sessão encerrada por 60 minutos sem uso. Entre de novo.'); return; }
+    if (!document.hidden) carregar(true);
+  }, POLL_MS);
+  if (S.sessao) { mostrarApp(); } else mostrarLogin('');
+})();
