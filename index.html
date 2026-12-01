@@ -151,18 +151,18 @@
   .inicio > form { margin-bottom: 14px; }
   .inicio > .link-add { align-self: flex-start; margin-bottom: 16px; }
   /* Dados da clínica (somente leitura) */
-  .inst-clinica { margin-top: auto; background: var(--csi-surface); border: 1px solid var(--csi-border); border-top: 4px solid var(--csi-primary); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 12px 16px; font-size: calc(15px * var(--esc)); line-height: 1.5; }
-  .inicio > * { flex-shrink: 0; }   /* a coluna rola (overflow-y:auto): nada é espremido nem cortado */
-  .inst-clinica { scroll-margin-bottom: 16px; }
-  .inst-clinica summary { cursor: pointer; font-weight: 650; color: var(--csi-sidebar-bg); list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
+  .inst-clinica { margin-top: auto; background: var(--csi-surface); border: 2px solid var(--csi-primary-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 0; overflow: hidden; flex: none; min-height: min-content; font-size: calc(15px * var(--esc)); line-height: 1.5; scroll-margin-bottom: 16px; }
+  /* o título é um botão: toque para abrir/recolher */
+  .inst-clinica summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; padding: 12px 16px; background: var(--csi-primary-strong); color: #fff; font-weight: 800; font-size: calc(17px * var(--esc)); text-align: center; -webkit-tap-highlight-color: transparent; user-select: none; }
+  .inst-clinica summary:active { filter: brightness(.92); }
+  .inst-clinica summary:focus-visible { outline: 3px solid var(--csi-primary); outline-offset: -5px; }
+  .inst-clinica summary::-webkit-details-marker { display: none; }
   .inst-clinica summary::after { content: '▾'; flex: none; font-size: 1.1em; transition: transform .2s; }
   .inst-clinica[open] summary::after { transform: rotate(180deg); }
-  .inst-clinica summary::-webkit-details-marker { display: none; }
-  .inst-clinica[open] summary { margin-bottom: 10px; }
   .inst-clinica p { margin: 0 0 8px; color: var(--texto-suave); overflow-wrap: anywhere; }
   .inst-clinica p:last-child { margin-bottom: 0; }
   .inst-clinica a { color: var(--verde); font-weight: 650; }
-  .inst-lista { display: flex; flex-direction: column; gap: 14px; }
+  .inst-lista { display: flex; flex-direction: column; gap: 14px; padding: 16px 16px 0; }
   .inst-item { display: flex; gap: 12px; align-items: flex-start; }
   .inst-ico { flex: none; width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; background: color-mix(in srgb, var(--csi-primary) 11%, transparent); }
   .inst-corpo { flex: 1; min-width: 0; }
@@ -178,7 +178,7 @@
   .inst-horarios dt { color: var(--texto-suave); }
   .inst-horarios dd { margin: 0; font-weight: 650; color: var(--texto); font-variant-numeric: tabular-nums; }
   .inst-rt-nome { font-weight: 650; color: var(--texto) !important; }
-  .inst-legal { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--csi-border); display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .9em; }
+  .inst-legal { margin: 14px 16px 16px; padding-top: 12px; border-top: 1px solid var(--csi-border); display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .9em; }
   .inst-legal a { font-weight: 600; }
   .campo { margin-bottom: 14px; }
   .campo label { display: block; font-weight: 600; font-size: calc(15.5px * var(--esc)); margin-bottom: 5px; }
