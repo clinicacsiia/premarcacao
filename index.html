@@ -152,7 +152,11 @@
   .inicio > .link-add { align-self: flex-start; margin-bottom: 16px; }
   /* Dados da clínica (somente leitura) */
   .inst-clinica { margin-top: auto; background: var(--csi-surface); border: 1px solid var(--csi-border); border-top: 4px solid var(--csi-primary); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); padding: 12px 16px; font-size: calc(15px * var(--esc)); line-height: 1.5; }
-  .inst-clinica summary { cursor: pointer; font-weight: 650; color: var(--csi-sidebar-bg); list-style: none; }
+  .inicio > * { flex-shrink: 0; }   /* a coluna rola (overflow-y:auto): nada é espremido nem cortado */
+  .inst-clinica { scroll-margin-bottom: 16px; }
+  .inst-clinica summary { cursor: pointer; font-weight: 650; color: var(--csi-sidebar-bg); list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; }
+  .inst-clinica summary::after { content: '▾'; flex: none; font-size: 1.1em; transition: transform .2s; }
+  .inst-clinica[open] summary::after { transform: rotate(180deg); }
   .inst-clinica summary::-webkit-details-marker { display: none; }
   .inst-clinica[open] summary { margin-bottom: 10px; }
   .inst-clinica p { margin: 0 0 8px; color: var(--texto-suave); overflow-wrap: anywhere; }
@@ -732,7 +736,7 @@
       <button class="btn-primario" id="btnIniciar" type="submit">Começar</button>
     </form>
     <button type="button" class="acompanhar-grande" id="btnHistoricoForm" hidden><span class="ac-icone" aria-hidden="true">💬</span><span class="ac-txt">Ver conversas anteriores<small>Continue de onde parou</small></span><span class="ac-seta" aria-hidden="true">›</span></button>
-    <details class="inst-clinica" open>
+    <details class="inst-clinica" id="instClinica">
       <summary id="instNome">Sobre a clínica · endereço e horários</summary>
       <div class="inst-lista">
         <div class="inst-item">
@@ -774,6 +778,19 @@
       </div>
       <div class="inst-legal"><a href="privacidade.html">Política de Privacidade</a><a href="termos.html">Termos de Serviço</a></div>
     </details>
+    <script>
+      (function () {
+        var d = document.getElementById('instClinica');
+        if (!d) return;
+        d.addEventListener('toggle', function () {
+          if (!d.open) return;
+          // espera o layout e rola a coluna para o card caber inteiro na tela
+          requestAnimationFrame(function () {
+            try { d.scrollIntoView({ behavior: 'smooth', block: 'end' }); } catch (e) { d.scrollIntoView(false); }
+          });
+        });
+      })();
+    </script>
   </section>
 
   <!-- Tela 2: conversa -->
