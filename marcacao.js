@@ -527,7 +527,7 @@
     }
   };
   function redesenhar() { const y = corpo ? corpo.scrollTop : 0; desenhar(); if (corpo) corpo.scrollTop = y; }   // para quem toca numa opção de lista longa: a tela não volta ao topo
-  function desenhar() { if (!st || !st.ident) { fechar(); return; } ajustarTopo(); btnVoltar.hidden = false; const f = TELAS[st.passo]; if (f) f(); else irPara('pagto', { empilhar: false }); }
+  function desenhar() { pararAcomp(); if (!st || !st.ident) { fechar(); return; } ajustarTopo(); btnVoltar.hidden = false; const f = TELAS[st.passo]; if (f) f(); else irPara('pagto', { empilhar: false }); }
 
   /* ---------- confirmação e resultado ---------- */
   async function confirmar() {
@@ -602,16 +602,36 @@
     st.passo = ORDEM.find((p) => alvos.includes(p) && aplica[p](st)) || ORDEM.find((p) => !completo[p](st) && aplica[p](st)) || 'resumo';
     salvar(); abrirCasca(); desenhar();
   }
-  const ROT = { marcado: ['Marcado', 'ok'], aguardando_equipe: ['Pré-marcado · aguardando equipe', 'pre'], confirmado_equipe: ['Confirmado pela equipe', 'ok'], recusado_equipe: ['Equipe não conseguiu confirmar', 'nao'], cancelado: ['Cancelado', 'cancel'], atendimento_humano: ['Enviado ao atendimento', 'nao'], aviso_equipe: ['Equipe avisada · vai chamar no WhatsApp', 'nao'] };
-  function acompanhar() {
+  const ROT = { marcado: ['Marcado', 'ok'], aguardando_equipe: ['Pré-marcado · aguardando equipe', 'pre'], confirmado_equipe: ['Confirmado pela equipe', 'ok'], recusado_equipe: ['Equipe não conseguiu confirmar', 'nao'], cancelado: ['Cancelado', 'cancel'], atendimento_humano: ['Enviado ao atendimento', 'nao'], aviso_equipe: ['Equipe avisada · vai chamar no WhatsApp', 'nao'], vencido: ['Prazo encerrado', 'nao'], resolvido_equipe: ['Atendido pela equipe', 'ok'], encerrado_equipe: ['Encerrado pela equipe', 'cancel'] };
+
+  /* ---------- status que se atualiza sozinho (lê do banco; ver S.atualizarStatus) ----------
+     Com a tela "Suas solicitações" aberta: consulta ao abrir, a cada 15 s (só com a tela à vista), ao voltar para o app e ao voltar a internet. */
+  let telaAcomp = false, tAcomp = null, infoAtual = { em: null, falhou: false };
+  const txtAtual = () => infoAtual.falhou ? 'Sem conexão. Mostrando o último estado conhecido.' : infoAtual.em ? 'Atualizado às ' + infoAtual.em.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '. Esta tela se atualiza sozinha.' : 'Buscando o estado mais recente…';
+  async function atualizarAcomp() {
+    const r = await S.atualizarStatus();
+    infoAtual = { em: r.ok ? new Date() : infoAtual.em, falhou: !r.ok };
+    if (!telaAcomp || !raiz || raiz.hidden) return;
+    if (r.mudou) acompanhar({ silencioso: true }); else { const e = document.getElementById('marcAtual'); if (e) e.textContent = txtAtual(); }
+  }
+  function iniciarAcomp() { telaAcomp = true; clearInterval(tAcomp); tAcomp = setInterval(() => { if (telaAcomp && !document.hidden) atualizarAcomp(); }, 15000); atualizarAcomp(); }
+  function pararAcomp() { telaAcomp = false; clearInterval(tAcomp); tAcomp = null; }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && telaAcomp) atualizarAcomp(); });
+  addEventListener('online', () => { if (telaAcomp) atualizarAcomp(); });
+
+  function acompanhar(opts) {
+    const silencioso = !!opts && opts.silencioso === true;   // atualização automática: não volta ao topo nem tira o foco   (quando vem de um clique, opts é o evento)
+    const rolagem = silencioso && corpo ? corpo.scrollTop : 0;
     montar(); abrirCasca();
+    if (!silencioso) iniciarAcomp();
     const tel = ctx.ident && ctx.ident.telefone, l = S.solicitacoes().filter((x) => !tel || !x.dados || !x.dados.paciente || x.dados.paciente.telefone === tel);   // aparelho compartilhado: só as do paciente identificado
     document.getElementById('marcProg').hidden = true;
-    mostrar('Suas solicitações', 'Suas marcações e pré-marcações neste aparelho.', h('div', {}, ...(l.length ? l.map((s) => {
+    const novos = new Set(l.filter((x) => x.novo).map((x) => x.protocolo));
+    mostrar('Suas solicitações', 'Suas marcações e pré-marcações neste aparelho.', h('div', {}, h('p', { class: 'sub', style: 'font-size:13px;margin:0 0 10px' }, h('span', { id: 'marcAtual' }, txtAtual()), ' ', h('button', { class: 'marc-link', type: 'button', style: 'padding:0;min-height:0;font-size:13px', onclick: atualizarAcomp }, 'Atualizar agora')), ...(l.length ? l.map((s) => {
       const r = ROT[s.status] || [s.status, 'nao'], d = s.dados || {}, pode = s.status === 'marcado' || s.status === 'confirmado_equipe';
       const q = d.slot ? (s.status === 'aguardando_equipe' ? 'Horário desejado (provisório): ' : '') + `${dataBonita(d.slot.data)}, ${d.slot.hora}` : s.status === 'aviso_equipe' ? 'A equipe vai chamar você no WhatsApp ' + (d.paciente && d.paciente.telefone || '') : d.mensagem ? 'Mensagem enviada' : 'Horário a confirmar pela equipe';
       const pend = s.status === 'aguardando_equipe', venceu = pend && s.venceEm && Date.parse(s.venceEm) < Date.now();
-      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), s.status === 'aguardando_equipe' && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')),
+      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), s.status === 'aguardando_equipe' && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')),
         pend && s.venceEm ? h('p', { style: 'margin:6px 0;font-size:14px;color:' + (venceu ? '#8c1d18' : '#6e4700') }, venceu ? 'Prazo para completar encerrado (' + prazoTxt(s.venceEm) + ').' : 'Complete até ' + prazoTxt(s.venceEm) + ' (' + faltam(s.venceEm) + ').') : null,
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
           pend && !venceu && s.dados.estado ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => completar(s) }, 'Completar agora') : null,
@@ -621,7 +641,9 @@
           s.status === 'aguardando_equipe' ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'confirmado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe confirmou') : null,
           s.status === 'aguardando_equipe' ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'recusado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe não conseguiu') : null));
     }) : [h('div', { class: 'marc-info' }, 'Você ainda não tem solicitações. Faça uma marcação e ela aparece aqui.')])),
-      { progresso: false, botoes: [h('button', { class: 'marc-bt', type: 'button', onclick: () => { if (!ctx.ident) { fechar(); return; } if (!st) st = novo(ctx.ident); desenhar(); } }, ctx.ident ? 'Nova marcação' : 'Voltar e identificar-se')] });
+      { progresso: false, foco: !silencioso, botoes: [h('button', { class: 'marc-bt', type: 'button', onclick: () => { if (!ctx.ident) { fechar(); return; } if (!st) st = novo(ctx.ident); desenhar(); } }, ctx.ident ? 'Nova marcação' : 'Voltar e identificar-se')] });
+    if (silencioso && corpo) corpo.scrollTop = rolagem;
+    S.marcarVisto(); atualizarEntrada();
   }
   async function remarcar(s) {
     const d = s.dados || {}, proc = S.CATALOGO.find((p) => p.id === d.procId); if (!proc) return;
@@ -659,7 +681,7 @@
 
   /* ---------- abrir / fechar ---------- */
   function abrirCasca() { montar(); raiz.hidden = false; document.body.classList.add('marc-aberta'); ajustarTopo(); }
-  function fechar() { if (raiz) raiz.hidden = true; document.body.classList.remove('marc-aberta'); atualizarEntrada(); }
+  function fechar() { pararAcomp(); if (raiz) raiz.hidden = true; document.body.classList.remove('marc-aberta'); atualizarEntrada(); }
   function recomecar() { if (!confirm('Recomeçar do início? Os dados desta marcação serão apagados.')) return; limpar(); st = novo(ctx.ident); salvar(); desenhar(); }
   function abrir(ident) {
     ctx.ident = ident; montar();
@@ -671,7 +693,11 @@
 
   /* ---------- tela inicial: botões novos e retirada do "Previsão de marcação" ---------- */
   let btnAcomp;
-  function atualizarEntrada() { if (btnAcomp) { const n = S.solicitacoes().length; btnAcomp.querySelector('small').textContent = n ? `${pl(n, 'solicitação', 'solicitações')} neste aparelho` : 'Veja marcações e pré-marcações'; } }
+  function atualizarEntrada() { if (btnAcomp) { const l = S.solicitacoes(), n = l.length, nv = l.filter((x) => x.novo).length; btnAcomp.querySelector('small').textContent = nv ? `${pl(nv, 'novidade', 'novidades')} nos seus pedidos` : n ? `${pl(n, 'solicitação', 'solicitações')} neste aparelho` : 'Veja marcações e pré-marcações'; } }
+  // Na tela principal: confere o status ao abrir e a cada 1 min (com a página à vista), para mostrar "novidade" sem a pessoa abrir a lista.
+  async function atualizarFundo() { if (telaAcomp) return; const r = await S.atualizarStatus(); if (r.mudou) atualizarEntrada(); }
+  setTimeout(atualizarFundo, 2500); setInterval(() => { if (!document.hidden) atualizarFundo(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarFundo(); });
   function prepararEntrada() {
     const prev = document.getElementById('btnPrevisaoEntrada'); if (prev) prev.remove();
     const dica = document.getElementById('dicaPrevisaoEntrada'); if (dica) dica.remove();
