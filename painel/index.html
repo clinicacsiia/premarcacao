@@ -16,18 +16,40 @@
 <a class="pular" href="#principal">Pular para o conteúdo</a>
 
 <section id="telaLogin" class="login" hidden>
-  <form id="formLogin" class="cartao-login" autocomplete="on">
+  <div class="cartao-login">
     <img src="../img/logo-csi-simbolo.svg" alt="" width="48" height="48">
     <h1>Painel da equipe</h1>
     <p class="mudo">Pré-marcações e agendamento · ambiente de <b>TESTE</b></p>
-    <label for="lgEmail">E-mail</label>
-    <input id="lgEmail" type="email" autocomplete="username" required>
-    <label for="lgSenha">Senha</label>
-    <input id="lgSenha" type="password" autocomplete="current-password" required>
+    <p id="lgInfo" class="info-ok" role="status" hidden></p>
     <p id="lgErro" class="erro" role="alert" hidden></p>
-    <button class="bt prim" id="lgEntrar" type="submit">Entrar</button>
-    <p class="mudo peq">Só entra quem tem acesso de atendente ou administrador. Por segurança, a sessão fecha sozinha depois de 60 minutos sem uso.</p>
-  </form>
+
+    <form id="formLogin" class="form-col" autocomplete="on">
+      <label for="lgEmail">E-mail</label>
+      <input id="lgEmail" type="email" autocomplete="username" required>
+      <label for="lgSenha">Senha</label>
+      <input id="lgSenha" type="password" autocomplete="current-password" required>
+      <button class="bt prim" id="lgEntrar" type="submit">Entrar</button>
+      <button class="link" id="btEsqueci" type="button">Esqueci a senha</button>
+      <p class="mudo peq">Só entra quem tem acesso de atendente ou administrador. Por segurança, a sessão fecha sozinha depois de 60 minutos sem uso.</p>
+    </form>
+
+    <form id="formEsqueci" class="form-col" autocomplete="on" hidden>
+      <p style="margin:0">Digite o e-mail da sua conta. Vamos enviar um link para você criar uma senha nova.</p>
+      <label for="esqEmail">E-mail</label>
+      <input id="esqEmail" type="email" autocomplete="username" required>
+      <button class="bt prim" id="esqEnviar" type="submit">Enviar o link</button>
+      <button class="link" id="esqVoltar" type="button">Voltar para o login</button>
+    </form>
+
+    <form id="formNova" class="form-col" autocomplete="off" hidden>
+      <p style="margin:0">Crie a sua senha nova. Use pelo menos 8 caracteres, com letras e números.</p>
+      <label for="novaSenha">Senha nova</label>
+      <input id="novaSenha" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="novaSenha2">Repita a senha nova</label>
+      <input id="novaSenha2" type="password" autocomplete="new-password" minlength="8" required>
+      <button class="bt prim" id="novaSalvar" type="submit">Salvar a senha nova</button>
+    </form>
+  </div>
 </section>
 
 <div id="app" hidden>

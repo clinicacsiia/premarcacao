@@ -99,9 +99,47 @@
   }
   function mostrarLogin(motivo) {
     $('#telaLogin').hidden = false; $('#app').hidden = true; $('#lgSenha').value = '';
-    const e = $('#lgErro'); e.hidden = !motivo; e.textContent = motivo || '';
-    setTimeout(() => $('#lgEmail').focus(), 0);
+    modoLogin('entrar', '', motivo);
   }
+
+  /* ---------- esqueci a senha (e-mail com link; a senha nova é gravada pelo próprio Supabase Auth) ---------- */
+  const urlDoPainel = () => { const u = new URL('./', location.href); u.hash = ''; u.search = ''; return u.toString(); };
+  function modoLogin(m, info, erro) {
+    $('#formLogin').hidden = m !== 'entrar'; $('#formEsqueci').hidden = m !== 'esqueci'; $('#formNova').hidden = m !== 'nova';
+    const i = $('#lgInfo'), e = $('#lgErro'); i.hidden = !info; i.textContent = info || ''; e.hidden = !erro; e.textContent = erro || '';
+    const alvo = m === 'entrar' ? '#lgEmail' : m === 'esqueci' ? '#esqEmail' : '#novaSenha'; setTimeout(() => { const f = $(alvo); if (f) f.focus(); }, 0);
+  }
+  async function pedirLink(email) {
+    // O Supabase responde igual exista ou não a conta (não revela quem tem cadastro). O link volta para esta página.
+    const r = await http(`${SB}/auth/v1/recover?redirect_to=${encodeURIComponent(urlDoPainel())}`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    if (!r.ok) { const e = new Error('recover'); e.status = r.status; throw e; }
+  }
+  async function gravarSenhaNova(token, senha) {
+    const r = await http(`${SB}/auth/v1/user`, { method: 'PUT', headers: { apikey: KEY, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: senha }) });
+    let d = null; try { d = await r.json(); } catch { /* sem corpo */ }
+    if (!r.ok) { const e = new Error((d && (d.msg || d.message)) || 'senha'); e.status = r.status; e.codigo = d && (d.error_code || d.code); throw e; }
+    return d || {};
+  }
+  const msgSenha = (e) => e.status === 0 ? 'Sem conexão com a internet.' : e.codigo === 'weak_password' ? 'Senha fraca. Use pelo menos 8 caracteres, com letras e números.' : e.codigo === 'same_password' ? 'A senha nova precisa ser diferente da anterior.' : e.status === 401 || e.status === 403 ? 'O link venceu ou já foi usado. Peça outro em "Esqueci a senha".' : 'Não foi possível salvar a senha. Tente de novo.';
+  let recup = null, cooldown = 0;
+  $('#btEsqueci').addEventListener('click', () => { $('#esqEmail').value = $('#lgEmail').value; modoLogin('esqueci'); });
+  $('#esqVoltar').addEventListener('click', () => modoLogin('entrar'));
+  $('#formEsqueci').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); const b = $('#esqEnviar'), email = $('#esqEmail').value.trim(); if (!email || Date.now() < cooldown) return;
+    b.disabled = true; b.textContent = 'Enviando…';
+    try { await pedirLink(email); cooldown = Date.now() + 60e3; $('#lgEmail').value = email; modoLogin('entrar', 'Se este e-mail tiver conta, enviamos um link para criar a senha nova. Confira a caixa de entrada e o spam. O link vale por pouco tempo.'); }
+    catch (x) { modoLogin('esqueci', '', x.status === 429 ? 'Muitos pedidos seguidos. Espere alguns minutos e tente de novo.' : x.status === 0 ? 'Sem conexão com a internet.' : 'Não foi possível enviar agora. Tente de novo em instantes.'); }
+    finally { b.disabled = false; b.textContent = 'Enviar o link'; }
+  });
+  $('#formNova').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); const a = $('#novaSenha').value, b2 = $('#novaSenha2').value, bt = $('#novaSalvar');
+    if (a.length < 8 || !/[A-Za-z]/.test(a) || !/\d/.test(a)) { modoLogin('nova', '', 'Use pelo menos 8 caracteres, com letras e números.'); return; }
+    if (a !== b2) { modoLogin('nova', '', 'As duas senhas não são iguais.'); return; }
+    bt.disabled = true; bt.textContent = 'Salvando…';
+    try { const u = await gravarSenhaNova(recup, a); recup = null; $('#novaSenha').value = ''; $('#novaSenha2').value = ''; if (u.email) $('#lgEmail').value = u.email; modoLogin('entrar', 'Senha alterada. Entre com a senha nova.'); }
+    catch (x) { modoLogin('nova', '', msgSenha(x)); }
+    finally { bt.disabled = false; bt.textContent = 'Salvar a senha nova'; }
+  });
 
   /* ---------- avisos ---------- */
   function toast(txt, tipo) { const t = h('div', { class: 'toast ' + (tipo || '') }, txt); $('#toasts').append(t); setTimeout(() => t.remove(), tipo === 'ruim' ? 7000 : 4500); }
@@ -455,7 +493,7 @@
     carregar();
   }
   $('#formLogin').addEventListener('submit', async (e) => {
-    e.preventDefault(); const b = $('#lgEntrar'), er = $('#lgErro'); er.hidden = true; b.disabled = true; b.textContent = 'Entrando…';
+    e.preventDefault(); const b = $('#lgEntrar'), er = $('#lgErro'); er.hidden = true; $('#lgInfo').hidden = true; b.disabled = true; b.textContent = 'Entrando…';
     try { await entrar($('#lgEmail').value.trim(), $('#lgSenha').value); mostrarApp(); }
     catch (x) { er.hidden = false; er.textContent = x.status === 429 ? 'Muitas tentativas. Espere um pouco e tente de novo.' : x.status === 0 ? 'Sem conexão com a internet.' : 'E-mail ou senha incorretos.'; }
     finally { b.disabled = false; b.textContent = 'Entrar'; $('#lgSenha').value = ''; }
@@ -476,5 +514,12 @@
     if (Date.now() - S.atividade > INATIVO_MS) { sair('Sessão encerrada por 60 minutos sem uso. Entre de novo.'); return; }
     if (!document.hidden) carregar(true);
   }, POLL_MS);
-  if (S.sessao) { mostrarApp(); } else mostrarLogin('');
+  const frag = new URLSearchParams(location.hash.replace(/^#/, ''));
+  if (frag.get('type') === 'recovery' && frag.get('access_token')) {   // veio do link do e-mail: pede a senha nova (o token sai da barra de endereço na hora)
+    recup = frag.get('access_token'); history.replaceState(null, '', location.pathname + location.search);
+    S.sessao = null; gravarLS(K_SESSAO, null); $('#telaLogin').hidden = false; modoLogin('nova');
+  } else if (frag.get('error')) {
+    history.replaceState(null, '', location.pathname + location.search);
+    mostrarLogin(frag.get('error_code') === 'otp_expired' ? 'O link venceu ou já foi usado. Peça outro em "Esqueci a senha".' : 'Não foi possível validar o link. Peça outro em "Esqueci a senha".');
+  } else if (S.sessao) { mostrarApp(); } else mostrarLogin('');
 })();

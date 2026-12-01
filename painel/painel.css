@@ -41,6 +41,9 @@ label { font-weight: 600; font-size: 14px; }
 .cartao-login { background: var(--cartao); border: 1px solid var(--borda); border-radius: 16px; box-shadow: var(--sombra); padding: 24px; width: min(420px, 100%); display: grid; gap: 8px; }
 .cartao-login h1 { margin: 4px 0 0; font-size: 22px; color: var(--marinho); }
 .cartao-login input { width: 100%; }
+.form-col { display: grid; gap: 8px; }
+.link { font: inherit; font-size: 15px; font-weight: 600; color: var(--azul-forte); background: none; border: 0; padding: 8px 0; min-height: 44px; cursor: pointer; text-decoration: underline; }
+.info-ok { background: var(--ok-fundo); color: var(--ok); border-radius: 10px; padding: 10px 12px; font-weight: 600; margin: 6px 0; }
 
 /* topo */
 .topo { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px; padding-top: max(8px, env(safe-area-inset-top)); background: var(--cartao); border-bottom: 1px solid var(--borda); }
