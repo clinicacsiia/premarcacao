@@ -3,8 +3,8 @@
 const { JSDOM } = require('jsdom'), fs = require('fs'), assert = require('node:assert/strict');
 const R = __dirname + '/../';
 const SIM = fs.readFileSync(R + 'integracao-simulada.js', 'utf8'), MARC = fs.readFileSync(R + 'marcacao.js', 'utf8');
-const IDENT = { tipo: 'adulto', nome: 'Alisson Cruz', telefone: '(71) 99264-1845', email: 'a@x.com', irmaos: [], acesso: null };
-const ESTADO = (extra = {}) => ({ ident: IDENT, passo: 'medico', hist: ['proc'], tipo: 'consulta', procId: 'c-1474', procNome: 'Consulta com ortopediatra', procTipo: 'consulta', procAtivo: true, medico: '', medicoNome: '', preco: null, preparo: '', pagto: 'particular', convId: '', convNome: '', plano: '', planoId: '', cart: { anexada: false, semAgora: false, foto: '' }, slot: null, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: false, retorno: false, remarcando: '', ...extra });
+const IDENT = { tipo: 'filho', nome: 'Alisson Cruz', nomeCrianca: 'Bia Cruz', telefone: '(71) 99264-1845', email: 'a@x.com', irmaos: [], acesso: null };
+const ESTADO = (extra = {}) => ({ ident: IDENT, passo: 'medico', hist: ['proc'], tipo: 'consulta', procId: 'c-1474', procNome: 'Consulta com ortopediatra', procTipo: 'consulta', procAtivo: true, medico: '', medicoNome: '', preco: null, preparo: '', pagto: 'particular', convId: '', convNome: '', plano: '', planoId: '', cart: { anexada: false, semAgora: false, foto: '' }, slot: null, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: false, retorno: false, remarcando: '', salvoEm: Date.now(), ...extra });
 const diaFuturo = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 
 // `mundo`: { naApi: [ids], agenda: (corpo) => resposta, cadastro: [nomes] | 'erro' }
@@ -26,6 +26,8 @@ async function cenario(mundo, estadoExtra) {
   await w.CSI_SIM.modo(true);
   w.CSI_MARCACAO.abrir(IDENT);
   await espera(120);
+  const bc = w.document.getElementById('marcRascunhoContinuar'); if (bc) bc.click();
+  await espera(60);
   return { w, chamadas, texto: () => w.document.getElementById('marc').textContent.replace(/\s+/g, ' '), botao: (t) => [...w.document.querySelectorAll('#marc button')].find((b) => b.textContent.includes(t)) };
 }
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,7 +54,7 @@ const COM_HORARIO = (...profs) => () => ({ ok: true, estado: 'com_horarios', con
     const e = JSON.parse(c.w.localStorage.getItem('teste_marc_estado_v1')); assert.equal(e.medico, 'qualquer');
     // vai até o resumo: pre2 (aceita + ciência) → prefer → regras → resumo
     const ir = JSON.parse(c.w.localStorage.getItem('teste_marc_estado_v1')); ir.pre = { aceita: 'sim', periodo: 'tarde', dias: ['ter'], ciencia: { em: 'x', emTexto: 'x', fuso: '', aparelho: '' } }; ir.regras = true; ir.passo = 'resumo';
-    c.w.localStorage.setItem('teste_marc_estado_v1', JSON.stringify(ir)); c.w.CSI_MARCACAO.abrir(IDENT); await espera(120);
+    c.w.localStorage.setItem('teste_marc_estado_v1', JSON.stringify(ir)); c.w.CSI_MARCACAO.abrir(IDENT); await espera(120); { const bc = c.w.document.getElementById('marcRascunhoContinuar'); if (bc) bc.click(); await espera(120); }
     assert.match(c.texto(), /Médico\(a\) de interesse\s*Tanto faz · a equipe escolhe/);
   });
   await t('com horários: mostra quem tem horário e também quem só está no cadastro (sem horário, desativado)', async () => {

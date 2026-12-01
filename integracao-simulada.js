@@ -25,7 +25,8 @@
     { id: 'c-1470', tipo: 'consulta', nome: 'Consulta com endocrinopediatra', detalhe: '1 profissional', preco: null, preparo: '' },
     { id: 'c-1471', tipo: 'consulta', nome: 'Consulta com gastropediatra', detalhe: '1 profissional', preco: null, preparo: '' },
     { id: 'c-1472', tipo: 'consulta', nome: 'Consulta com neuropediatra', detalhe: '1 profissional', preco: null, preparo: '' },
-    { id: 'c-2100', tipo: 'consulta', nome: 'Consulta pediátrica pré-natal', detalhe: '7 profissionais', preco: null, preparo: '' }
+    // paraAdulto: a única consulta que um adulto ("Para mim") pode marcar por aqui: a gestante conversa com o pediatra antes do parto. As demais são só para criança.
+    { id: 'c-2100', tipo: 'consulta', nome: 'Consulta pediátrica pré-natal', detalhe: '7 profissionais', preco: null, preparo: '', paraAdulto: true }
   ];
   const POLITICA_PADRAO = [
     'Você pode cancelar ou remarcar sem custo até 24 horas antes do horário marcado.',
@@ -99,7 +100,20 @@
   }
   // Sem a lista (falha de rede) não se bloqueia a consulta: a função teste-agenda-klingo responde "fora_do_escopo" quando a API não oferece.
   const naApi = async (procId) => { const o = await opcoes(); return o.consultasNaApi ? o.consultasNaApi.includes(pid(procId)) : true; };
-  async function convenios_() { const o = await opcoes(); return o.convenios.map((n) => ({ id: n, nome: bonito(n) })).concat([{ id: 'OUTRO', nome: 'Outro convênio' }]); }
+  // Nome para o paciente: corrige acento e sigla dos nomes que vêm do cadastro ("Bradesco Saude" → "Bradesco Saúde", "Sus" → "SUS"). O id continua o original.
+  const PALAVRAS = { saude: 'Saúde', sulamerica: 'SulAmérica', sus: 'SUS', trt: 'TRT', pm: 'PM', solucao: 'Solução', solucoes: 'Soluções', opcao: 'Opção', opcoes: 'Opções', medica: 'Médica', medico: 'Médico', clinica: 'Clínica', camara: 'Câmara', servico: 'Serviço', servicos: 'Serviços' };
+  const comAcento = (txt) => String(txt || '').replace(/[A-Za-zÀ-ÿ]+/g, (w) => {
+    const v = PALAVRAS[w.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()];
+    if (!v) return w;
+    if (v === v.toUpperCase()) return v;                                    // sigla: SUS, TRT
+    return w.length > 1 && w === w.toUpperCase() ? v.toUpperCase() : v;     // "OPCOES" → "OPÇÕES"; "Saude" → "Saúde"
+  });
+  const nomeConvenio = (n) => comAcento(bonito(n));
+  async function convenios_() {
+    const o = await opcoes();
+    const lista = o.convenios.map((n) => ({ id: n, nome: nomeConvenio(n) })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
+    return lista.concat([{ id: 'OUTRO', nome: 'Outro convênio' }]);
+  }
   // Consulta ao vivo por janelas de 15 dias (janela 0 = hoje…+14, 1 = +15…+29…; a função aceita até a janela 12 ≈ 6 meses).
   // Cada janela tem cache de 60 s no navegador. Devolve { estado, motivo, slots, truncado, consultadoEm }.
   const JANELA_MAX = 12, vivo = new Map();
@@ -140,7 +154,9 @@
     try {
       const r = await fetch(FN_PLANOS, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ operadora, busca }) });
       const d = await r.json();
-      return d && d.ok ? { itens: d.itens || [], total: d.total || 0, exato: !!d.exato } : { itens: [], total: 0, erro: true };
+      // Ordem natural (1, 2, 10, 100, não 1, 100, 1000) e acento corrigido só no que o paciente lê; o valor enviado ao Klingo não muda.
+      const itens = (d && d.ok ? d.itens || [] : []).map((p) => Object.assign({}, p, { rotulo: comAcento(p.rotulo) })).sort((a, b) => String(a.rotulo).localeCompare(String(b.rotulo), 'pt-BR', { numeric: true, sensitivity: 'base' }));
+      return d && d.ok ? { itens, total: d.total || 0, exato: !!d.exato } : { itens: [], total: 0, erro: true };
     } catch { return { itens: [], total: 0, erro: true }; }
   }
   // Consultas oferecidas. As que a API do Klingo não oferece ficam marcadas (a equipe agenda → pré-marcação).
@@ -176,8 +192,15 @@
     return nomes;
   }
   // Horários reais do Klingo, filtrados pela(s) médica(s) escolhida(s) e pela regra de antecedência.
+  const semAcento = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // `medico`: 'qualquer', o id do profissional no Klingo, ou 'nome:<nome sem acento>' (quando só se sabe o nome, ex.: horário que a equipe confirmou).
+  const medicoServe = (x, medico) => {
+    if (!medico || medico === 'qualquer') return true;
+    if (medico.startsWith('nome:')) { const sem = (v) => semAcento(v).replace(/^(dr|dra|doutor|doutora)\.?\s+/, ''), k = sem(medico.slice(5)), a = sem(x.profissional); return !!k && (a === k || a.includes(k) || k.includes(a)); }
+    return x.profId === medico;
+  };
   function montarDias(r, medico) {
-    const todos = r.slots.filter((x) => !medico || medico === 'qualquer' || x.profId === medico), por = new Map(); let bloqueadosPelaRegra = 0;
+    const todos = r.slots.filter((x) => medicoServe(x, medico)), por = new Map(); let bloqueadosPelaRegra = 0;
     for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
     const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
     return { dias, bloqueadosPelaRegra, existentes: todos.length };
@@ -371,7 +394,8 @@
         if (ag && n.status === 'marcado' && /^\d{4}-\d{2}-\d{2}$/.test(String(ag.data)) && /^\d{2}:\d{2}/.test(String(ag.hora))) {
           const d = s.dados || (s.dados = {}), at = d.slot || {};
           if (at.data !== ag.data || at.hora !== String(ag.hora).slice(0, 5) || (ag.medico && at.profissional !== ag.medico)) {
-            d.slot = Object.assign({}, at, { data: ag.data, hora: String(ag.hora).slice(0, 5), profissional: ag.medico || at.profissional || '', local: ag.local || at.local || '', unidade: at.unidade || '' });
+            const outroMedico = !!(ag.medico && at.profissional && semAcento(ag.medico) !== semAcento(at.profissional));   // a equipe marcou com outro(a) médico(a): o id do Klingo guardado era do(a) anterior
+            d.slot = Object.assign({}, at, { data: ag.data, hora: String(ag.hora).slice(0, 5), profissional: ag.medico || at.profissional || '', profId: outroMedico ? '' : at.profId, local: ag.local || at.local || '', unidade: at.unidade || '' });
             d.pendencias = []; s.agendadoEquipe = true; alterou = true;
           }
         }
