@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1e3a5f">
+<title>Painel da equipe · Pré-marcação (TESTE)</title>
+<link rel="icon" href="../icon-192.png" sizes="192x192">
+<link rel="stylesheet" href="painel.css">
+</head>
+<body>
+<!-- FLUXOGRAMA: entrada (e-mail e senha da equipe) -> validação (login do banco; só admin/atendente ativo lê e grava)
+     -> processamento (lista os pedidos, busca horários livres no Klingo SÓ LEITURA, registra o agendamento no banco) -> persistência (função pre_marcacao_agendar; nada é lançado no Klingo)
+     -> saída (lista, ficha do pedido, mensagem de WhatsApp pronta). Os dados dos pacientes ficam só na memória desta página (não vão para o armazenamento do navegador). -->
+<a class="pular" href="#principal">Pular para o conteúdo</a>
+
+<section id="telaLogin" class="login" hidden>
+  <div class="cartao-login">
+    <img src="../img/logo-csi-simbolo.svg" alt="" width="48" height="48">
+    <h1>Painel da equipe</h1>
+    <p class="mudo">Pré-marcações e agendamento · ambiente de <b>TESTE</b></p>
+    <p id="lgInfo" class="info-ok" role="status" hidden></p>
+    <p id="lgErro" class="erro" role="alert" hidden></p>
+
+    <form id="formLogin" class="form-col" autocomplete="on">
+      <label for="lgEmail">E-mail</label>
+      <input id="lgEmail" type="email" autocomplete="username" required>
+      <label for="lgSenha">Senha</label>
+      <input id="lgSenha" type="password" autocomplete="current-password" required>
+      <button class="bt prim" id="lgEntrar" type="submit">Entrar</button>
+      <button class="link" id="btEsqueci" type="button">Esqueci a senha</button>
+      <p class="mudo peq">Só entra quem tem acesso de atendente ou administrador. Por segurança, a sessão fecha sozinha depois de 60 minutos sem uso.</p>
+    </form>
+
+    <form id="formEsqueci" class="form-col" autocomplete="on" hidden>
+      <p style="margin:0">Digite o e-mail da sua conta. Vamos enviar um link para você criar uma senha nova.</p>
+      <label for="esqEmail">E-mail</label>
+      <input id="esqEmail" type="email" autocomplete="username" required>
+      <button class="bt prim" id="esqEnviar" type="submit">Enviar o link</button>
+      <button class="link" id="esqVoltar" type="button">Voltar para o login</button>
+    </form>
+
+    <form id="formNova" class="form-col" autocomplete="off" hidden>
+      <p style="margin:0">Crie a sua senha nova. Use pelo menos 8 caracteres, com letras e números.</p>
+      <label for="novaSenha">Senha nova</label>
+      <input id="novaSenha" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="novaSenha2">Repita a senha nova</label>
+      <input id="novaSenha2" type="password" autocomplete="new-password" minlength="8" required>
+      <button class="bt prim" id="novaSalvar" type="submit">Salvar a senha nova</button>
+    </form>
+  </div>
+</section>
+
+<div id="app" hidden>
+  <header class="topo">
+    <img src="../img/logo-csi-simbolo.svg" alt="" width="32" height="32">
+    <div class="topo-tit"><b>Painel da equipe</b><small>Pré-marcação · TESTE</small></div>
+    <span class="esp"></span>
+    <span id="atualizadoEm" class="mudo peq" aria-live="polite"></span>
+    <label class="som" title="Tocar um aviso quando chegar pedido novo"><input id="chkSom" type="checkbox"> <span>Som</span></label>
+    <button class="bt sec" id="btAtualizar" type="button">Atualizar</button>
+    <span id="quem" class="mudo peq"></span>
+    <button class="bt sec" id="btSair" type="button">Sair</button>
+  </header>
+
+  <main id="principal">
+    <section class="resumo" id="resumo" aria-label="Resumo"></section>
+
+    <div class="barra-filtros">
+      <div class="abas" id="abas" role="tablist" aria-label="Filtro"></div>
+      <input id="busca" type="search" placeholder="Buscar por nome, telefone ou protocolo" aria-label="Buscar">
+    </div>
+
+    <p id="aviso" class="aviso" role="status" hidden></p>
+    <ul id="lista" class="lista" aria-live="polite"></ul>
+    <p id="vazio" class="vazio" hidden>Nenhum pedido neste filtro.</p>
+  </main>
+
+  <aside id="ficha" class="ficha" hidden aria-label="Ficha do pedido"></aside>
+  <div id="fundoFicha" class="fundo-ficha" hidden></div>
+</div>
+
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTit"><div class="modal-c" id="modalC"></div></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<script src="painel.js"></script>
+</body>
+</html>

@@ -267,7 +267,18 @@
         const r = porProto.get(s.protocolo); if (!r) continue;
         if (s.sinc !== true || (s.mudouEm && s.mudouEm > inicio)) continue;   // o paciente mexeu enquanto a consulta ia: a mudança dele vale mais
         const n = statusMostrado(r); if (!n) continue;
-        if (s.status !== n.status || !!s.equipe !== n.equipe) { s.status = n.status; s.equipe = n.equipe; s.novo = true; mudou++; }
+        let alterou = s.status !== n.status || !!s.equipe !== n.equipe;
+        if (alterou) { s.status = n.status; s.equipe = n.equipe; }
+        // A equipe agendou pelo painel: o horário escolhido por ela passa a ser o horário do pedido na tela do paciente.
+        const ag = r.agendado;
+        if (ag && n.status === 'marcado' && /^\d{4}-\d{2}-\d{2}$/.test(String(ag.data)) && /^\d{2}:\d{2}/.test(String(ag.hora))) {
+          const d = s.dados || (s.dados = {}), at = d.slot || {};
+          if (at.data !== ag.data || at.hora !== String(ag.hora).slice(0, 5) || (ag.medico && at.profissional !== ag.medico)) {
+            d.slot = Object.assign({}, at, { data: ag.data, hora: String(ag.hora).slice(0, 5), profissional: ag.medico || at.profissional || '', local: ag.local || at.local || '', unidade: at.unidade || '' });
+            d.pendencias = []; s.agendadoEquipe = true; alterou = true;
+          }
+        }
+        if (alterou) { s.novo = true; mudou++; }
       }
       if (mudou) gravar(K_SOL, l);   // não mexe em "sinc": o que veio do banco não precisa ser enviado de volta
       return { ok: true, mudou };
