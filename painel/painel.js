@@ -1,7 +1,7 @@
 /* Painel da equipe (TESTE) — controle das pré-marcações e agendamento sem sair da tela.
    FLUXOGRAMA: entrada (login da equipe; cliques) -> validação (o banco confere o papel admin/atendente em TODA chamada; aqui só se evita enviar o que é inválido)
    -> processamento (lista; busca horários livres no Klingo, SÓ LEITURA, pela função teste-agenda-klingo; monta mensagens de WhatsApp)
-   -> persistência (funções do banco pre_marcacao_atender / pre_marcacao_agendar / pre_marcacao_desagendar; NADA é lançado no Klingo)
+   -> persistência (funções do banco pre_marcacao_atender / pre_marcacao_agendar / pre_marcacao_desagendar / pre_marcacao_modo_definir; este painel NÃO lança agendamento no Klingo: só cancela, pela função pre-marcacao-klingo, o que o paciente marcou de verdade)
    -> saída (lista, ficha, avisos). Dados de pacientes ficam só na memória da página; no navegador guarda-se apenas a sessão de login e a opção "Som".
    Sem innerHTML: todo texto vindo do banco entra por textContent. */
 (function () {
@@ -47,9 +47,9 @@
   const telBonito = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(t || ''); };
 
   /* ---------- estado (só em memória) ---------- */
-  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, atividade: Date.now(), opcoes: null, novosNaoVistos: 0 };
+  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, atividade: Date.now(), opcoes: null, novosNaoVistos: 0, modo: null };
   const ROT_FILA = { novo: 'Nova', em_contato: 'Em contato', resolvido: 'Resolvida', descartado: 'Descartada' };
-  const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado pelo paciente', vencido: 'Prazo encerrado' };
+  const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado', vencido: 'Prazo encerrado' };
 
   /* ---------- sessão e chamadas ao banco ---------- */
   function msgErro(e) {
@@ -94,7 +94,7 @@
   }
   function sair(motivo) {
     S.sessao = null; gravarLS(K_SESSAO, null); S.linhas = []; S.vistos = null; S.sel = null; S.ag = null; S.rascunho = {};
-    $('#app').hidden = true; $('#ficha').hidden = true; $('#fundoFicha').hidden = true; $('#modal').hidden = true; document.title = 'Painel da equipe · Pré-marcação (TESTE)';
+    $('#app').hidden = true; $('#ficha').hidden = true; $('#fundoFicha').hidden = true; $('#modal').hidden = true; document.title = tituloBase();
     mostrarLogin(motivo);
   }
   function mostrarLogin(motivo) {
@@ -181,7 +181,7 @@
       if (S.vistos) for (const r of l) if (!S.vistos.has(r.id) && aberta(r) && r.fila === 'novo') novas.push(r);
       S.vistos = new Set(l.map((r) => r.id)); S.linhas = l; S.ultimoOk = Date.now();
       if (novas.length) { S.novosNaoVistos += novas.length; toast(novas.length === 1 ? `Nova pré-marcação: ${nomePedido(novas[0])}` : `${novas.length} novas pré-marcações`, 'ok'); if ($('#chkSom').checked) beep(); }
-      $('#aviso').hidden = true; desenharTudo();
+      $('#aviso').hidden = true; desenharTudo(); lerModo();
     } catch (e) {
       if (e && e.code === '42501') { sair('Esta conta não tem acesso à equipe. Entre com outra conta.'); }
       else if (e && e.status === 401) { sair('A sessão expirou. Entre de novo.'); }
@@ -194,7 +194,7 @@
     $('#atualizadoEm').textContent = S.ultimoOk ? 'Atualizado às ' + horaDe(S.ultimoOk) : '';
     $('#quem').textContent = S.sessao ? S.sessao.email : '';
     const nNovas = S.linhas.filter(FILTROS.novas).length;
-    document.title = (nNovas ? `(${nNovas}) ` : '') + 'Painel da equipe · Pré-marcação (TESTE)';
+    document.title = (nNovas ? `(${nNovas}) ` : '') + tituloBase();
     desenharResumo(); desenharAbas(); desenharLista(); atualizarFichaSePreciso();
   }
   function desenharResumo() {
@@ -228,7 +228,7 @@
         h('span', { class: 'tag ' + (r.fila === 'novo' ? 'az' : r.fila === 'em_contato' ? 'am' : r.fila === 'resolvido' ? 'vd' : '') }, ROT_FILA[r.fila] || r.fila),
         h('span', { class: 'tag ' + (r.situacao === 'marcado' ? 'vd' : r.situacao === 'cancelado' || r.situacao === 'vencido' ? 'vm' : '') }, ROT_SIT[r.situacao] || r.situacao || '—'),
         tagPrazo(r), (r.pendencias || []).length && aberta(r) ? h('span', { class: 'tag am' }, `${r.pendencias.length} pendência(s)`) : null,
-        r.situacao === 'marcado' && quando ? h('span', { class: 'tag vd' }, `${agendadaEquipe(r) ? 'Agendado pela equipe' : 'Horário'}: ${quando}`) : null,
+        r.situacao === 'marcado' && quando ? h('span', { class: 'tag vd' }, `${agendadaEquipe(r) ? 'Agendado pela equipe' : r.klingo ? 'Marcado no Klingo' : 'Horário'}: ${quando}`) : null,
         aberta(r) && quando ? h('span', { class: 'tag' }, `Pediu ${quando}`) : null,
         h('span', { class: 'tag' }, 'Chegou ' + dataHoraDe(r.criado_em))));
   }
@@ -355,7 +355,13 @@
   function textoAgendado(r) { return `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.medico ? ' · ' + r.medico : ''}${r.horario_local ? ' · ' + r.horario_local : ''}`; }
   function desenharAgendaEm(caixa, r) {
     const ag = S.ag, filhos = [h('h3', {}, 'Agendar sem sair do painel')];
-    if (r.situacao === 'cancelado') { filhos.push(h('div', { class: 'box-ruim' }, 'O paciente cancelou este pedido. Não dá para agendar.')); caixa.replaceChildren(...filhos); return; }
+    if (r.situacao === 'cancelado') { filhos.push(h('div', { class: 'box-ruim' }, r.klingo ? 'Esta marcação foi cancelada no Klingo. Não dá para agendar neste pedido.' : 'O paciente cancelou este pedido. Não dá para agendar.')); caixa.replaceChildren(...filhos); return; }
+    if (r.klingo && r.klingo.estado === 'marcado' && r.situacao === 'marcado') {   // o paciente marcou DIRETO no Klingo: trocar o horário aqui desencontraria o painel e a agenda
+      filhos.push(h('div', { class: 'box-ok' }, '✅ Marcado no Klingo pelo paciente: ', h('b', {}, textoAgendado(r)), h('div', { class: 'peq' }, `Voucher ${r.klingo.voucher}${r.klingo.remarcacoes ? ' · remarcado ' + r.klingo.remarcacoes + ' vez(es)' : ''}`)),
+        h('div', { class: 'acoes' }, h('button', { class: 'bt perigo peq', type: 'button', onclick: () => modalCancelarKlingo(r) }, 'Cancelar no Klingo')),
+        h('p', { class: 'mudo peq' }, 'O paciente marcou direto na agenda do Klingo. Para trocar o horário, cancele aqui (a vaga volta para a agenda e ele pode marcar outra) ou peça que remarque pelo site.'));
+      caixa.replaceChildren(...filhos); return;
+    }
     if (agendadaEquipe(r)) {
       filhos.push(h('div', { class: 'box-ok' }, '✅ Agendado pela equipe: ', h('b', {}, textoAgendado(r)), h('div', { class: 'peq' }, `por ${(r.historico || []).slice().reverse().find((x) => x.acao === 'agendou')?.por || 'equipe'} em ${dataHoraDe(r.agendado_em)}`)),
         h('div', { class: 'acoes', style: 'margin:0 0 8px' }, h('button', { class: 'bt perigo peq', type: 'button', onclick: () => modalDesfazer(r) }, 'Desfazer agendamento'), h('span', { class: 'mudo peq', style: 'align-self:center' }, 'Para trocar o horário, escolha outro abaixo e confirme: ele substitui este.')));
@@ -425,7 +431,7 @@
     const corpo = h('div', {}, h('p', {}, h('b', {}, nomePedido(r)), ' — ', consultaDe(r)),
       h('p', { style: 'font-size:18px;margin:6px 0' }, h('b', {}, `${dataLonga(s.data)} às ${s.hora}`), s.medico ? ` · ${s.medico}` : '', s.unidade ? ` · ${s.unidade}` : ''), aviso,
       h('p', { class: 'mudo peq' }, 'O paciente passa a ver este horário em "Acompanhar pedido" e o pedido sai da fila (resolvida).'),
-      h('p', { class: 'box-aviso' }, 'Este painel registra o agendamento no sistema de pré-marcação. A vaga no Klingo continua sendo lançada pela equipe.'));
+      ehProducao() ? h('p', { class: 'box-ruim' }, 'Atenção: o sistema está em PRODUÇÃO, mas este painel só registra o horário aqui. A vaga NÃO é lançada no Klingo: lance no Klingo antes de confirmar com o paciente.') : h('p', { class: 'box-aviso' }, 'Este painel registra o agendamento no sistema de pré-marcação. A vaga no Klingo continua sendo lançada pela equipe.'));
     const ok = h('button', { class: 'bt prim', type: 'button', onclick: async () => {
       ok.disabled = true; ok.textContent = 'Agendando…';
       try {
@@ -487,6 +493,79 @@
     return h('div', { class: 'bloco' }, h('h3', {}, 'Histórico do painel'), hs.length ? h('ul', { class: 'hist' }, hs.map((x) => h('li', {}, h('small', {}, `${dataHoraDe(x.em)} · ${x.por || 'equipe'}: `), x.texto))) : h('p', { class: 'mudo peq', style: 'margin:0' }, 'Nenhum agendamento feito por aqui ainda.'));
   }
 
+
+  /* ---------- ambiente de teste x produção (só o administrador muda) ---------- */
+  const ehProducao = () => !!S.modo && S.modo.teste === false;
+  const tituloBase = () => `Painel da equipe · Pré-marcação (${ehProducao() ? 'PRODUÇÃO' : 'TESTE'})`;
+  function aplicarModo() {
+    const prod = ehProducao(), sub = $('#topoSub'), lg = $('#lgSub'), fx = $('#faixaModo');
+    if (sub) sub.textContent = prod ? 'Pré-marcação · PRODUÇÃO' : 'Pré-marcação · TESTE';
+    if (lg) lg.replaceChildren('Pré-marcações e agendamento · ambiente de ', h('b', {}, prod ? 'PRODUÇÃO' : 'TESTE'));
+    if (fx) { fx.hidden = !prod; fx.textContent = prod ? 'PRODUÇÃO · quem entra com o acesso rápido marca, cancela e remarca de verdade na agenda do Klingo.' : ''; }
+    const nNovas = S.linhas.filter(FILTROS.novas).length; document.title = (nNovas ? `(${nNovas}) ` : '') + tituloBase();
+  }
+  async function lerModo() {
+    try {
+      const r = await http(`${SB}/rest/v1/rpc/pre_marcacao_modo`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: '{}' });
+      if (!r.ok) return; const d = await r.json();
+      if (d && typeof d.teste === 'boolean') { const mudou = !S.modo || S.modo.teste !== d.teste; S.modo = d; if (mudou) aplicarModo(); }
+    } catch { /* sem rede: fica como está */ }
+  }
+  async function mudarModo(teste, botao) {
+    try {
+      const d = await rpc('pre_marcacao_modo_definir', { p_teste: teste });
+      if (d && typeof d.teste === 'boolean') { S.modo = d; aplicarModo(); }
+      fecharModal(); toast(teste ? 'Ambiente de teste LIGADO. Nada mais é marcado no Klingo.' : 'Ambiente de teste DESLIGADO. Os pacientes já marcam de verdade no Klingo.', 'ok');
+    } catch (e) { if (botao) { botao.disabled = false; botao.textContent = teste ? 'Ligar o teste' : 'Desligar o teste agora'; } fecharModal(); toast(e && e.code === '42501' ? 'Só administradores podem mudar isso.' : msgErro(e), 'ruim'); }
+  }
+  function confirmarDesligarTeste() {
+    const chk = h('input', { type: 'checkbox', id: 'chkEntendi' });
+    const ok = h('button', { class: 'bt perigo', type: 'button', disabled: true, onclick: () => { ok.disabled = true; ok.textContent = 'Desligando…'; mudarModo(false, ok); } }, 'Desligar o teste agora');
+    chk.addEventListener('change', () => { ok.disabled = !chk.checked; });
+    abrirModal('Desligar o ambiente de teste?', h('div', {},
+      h('p', {}, 'A partir de agora, quem entrar com o acesso rápido (celular + PIN) vai marcar, cancelar e remarcar DE VERDADE na agenda do Klingo.'),
+      h('ul', { style: 'margin:6px 0 6px 18px;padding:0' }, h('li', {}, 'O CPF e o nascimento vêm do cadastro do acesso rápido.'), h('li', {}, 'Primeira consulta e retorno recente seguem as regras da clínica: nesses casos o pedido vira pré-marcação.'), h('li', {}, 'Quem não tem CPF ou cadastro na clínica faz pré-marcação para a equipe.'), h('li', {}, 'Ligar o teste de novo não apaga o que já foi marcado no Klingo.')),
+      h('label', { style: 'display:flex;gap:8px;align-items:flex-start;margin-top:10px' }, chk, 'Entendi: as marcações dos pacientes passam a valer de verdade no Klingo.')),
+      [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
+  }
+  function confirmarLigarTeste() {
+    const ok = h('button', { class: 'bt prim', type: 'button', onclick: () => { ok.disabled = true; ok.textContent = 'Ligando…'; mudarModo(true, ok); } }, 'Ligar o teste');
+    abrirModal('Ligar o ambiente de teste?', h('div', {}, h('p', {}, 'Os pacientes voltam a fazer só marcações de mentira (e pré-marcações). Nada mais é marcado no Klingo.'), h('p', { class: 'mudo peq' }, 'O que já foi marcado de verdade continua na agenda do Klingo e pode ser cancelado aqui na ficha do pedido.')), [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
+  }
+  async function abrirConfiguracoes() {
+    await lerModo(); let papel = ''; try { papel = String((await rpc('papel_atual', {})) || ''); } catch { /* segue sem saber: o banco confere de novo ao mudar */ }
+    const m = S.modo || { teste: true, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2 }, prod = m.teste === false, admin = papel === 'admin';
+    const estado = prod
+      ? h('div', { class: 'box-ruim' }, h('b', {}, 'PRODUÇÃO: o ambiente de teste está DESLIGADO.'), h('p', { style: 'margin:6px 0 0' }, 'Quem entra com o acesso rápido marca, cancela e remarca de verdade na agenda do Klingo. Se faltar algo (CPF, cadastro na clínica, convênio sem plano) ou a regra da clínica pedir a equipe, o pedido vira pré-marcação.'))
+      : h('div', { class: 'box-aviso' }, h('b', {}, 'TESTE: o ambiente de teste está LIGADO.'), h('p', { style: 'margin:6px 0 0' }, 'Os pacientes só fazem marcações de mentira (guardadas no aparelho deles) e pré-marcações. Nada é marcado nem cancelado no Klingo.'));
+    const acao = admin
+      ? h('div', { class: 'acoes', style: 'margin-top:10px' }, prod ? h('button', { class: 'bt prim', type: 'button', onclick: confirmarLigarTeste }, 'Ligar o ambiente de teste') : h('button', { class: 'bt perigo', type: 'button', onclick: confirmarDesligarTeste }, 'Desligar o ambiente de teste (marcar no Klingo)'))
+      : h('p', { class: 'mudo peq' }, papel ? 'Só administradores podem ligar ou desligar o ambiente de teste. A sua conta é de atendente.' : 'Não foi possível confirmar o seu papel agora. Só administradores podem mudar isso.');
+    abrirModal('Configurações', h('div', {}, estado,
+      h('p', { class: 'mudo peq' }, `Regras da marcação direta: antecedência mínima de ${m.antecedencia_horas} h; cancelar ou remarcar até ${m.cancelamento_horas} h antes; até ${m.max_remarcacoes} remarcações por pedido; as regras de "primeira consulta" e "retorno recente" da clínica valem.`), acao),
+      [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Fechar')]);
+  }
+
+  /* ---------- cancelar no Klingo o que o paciente marcou de verdade ---------- */
+  const MSG_KLINGO = { prazo_cancelamento: 'Não foi possível cancelar: o horário é muito próximo.', incerto: 'Não deu para confirmar o cancelamento. Confira no Klingo antes de tentar de novo.', sessao: 'Sua sessão expirou. Entre de novo.', sem_cpf: 'Falta o CPF no cadastro: cancele direto no Klingo.', voucher_nao_encontrado: 'Esta marcação não foi encontrada no Klingo. Confira lá.', indisponivel: 'O Klingo não respondeu agora. Tente de novo.', limite: 'O Klingo está muito ocupado. Tente de novo em instantes.', limite_servidor: 'Muitas tentativas. Aguarde um pouco.', desligado: 'A marcação direta está desligada no servidor.', nao_confere: 'O cadastro do paciente não confere no Klingo: cancele direto lá.', sem_cadastro_klingo: 'O paciente não foi achado no Klingo: cancele direto lá.' };
+  async function chamarKlingo(corpo) {
+    if (Date.now() > S.sessao.exp - 60e3) await renovar();
+    const r = await http(`${SB}/functions/v1/pre-marcacao-klingo`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + S.sessao.access, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    let d = null; try { d = await r.json(); } catch { /* corpo vazio */ }
+    return d || { ok: false, motivo: 'erro' };
+  }
+  function modalCancelarKlingo(r) {
+    const ok = h('button', { class: 'bt perigo', type: 'button', onclick: async () => {
+      ok.disabled = true; ok.textContent = 'Cancelando…';
+      try {
+        const d = await chamarKlingo({ acao: 'cancelar_equipe', protocolo: r.protocolo }); fecharModal();
+        if (d.ok) { toast(d.ja_estava ? 'A marcação já não estava ativa no Klingo. Registro acertado.' : 'Cancelado no Klingo. O horário voltou para a agenda.', 'ok'); S.ag = null; await carregar(); }
+        else toast(MSG_KLINGO[d.motivo] || 'Não foi possível cancelar agora. Tente de novo.', 'ruim');
+      } catch (e) { fecharModal(); toast(e && e.status === 401 ? 'Sua sessão expirou. Entre de novo.' : 'Sem conexão com a internet. Tente de novo.', 'ruim'); }
+    } }, 'Cancelar no Klingo');
+    abrirModal('Cancelar a marcação no Klingo?', h('div', {}, h('p', {}, h('b', {}, nomePedido(r)), ' — ', consultaDe(r)), h('p', {}, textoAgendado(r)), h('p', { class: 'mudo peq' }, 'A vaga é cancelada DE VERDADE no Klingo e volta para a agenda. O paciente passa a ver o pedido como cancelado.')), [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
+  }
+
   /* ---------- inicialização ---------- */
   function mostrarApp() {
     $('#telaLogin').hidden = true; $('#app').hidden = false; S.atividade = Date.now();
@@ -499,6 +578,7 @@
     finally { b.disabled = false; b.textContent = 'Entrar'; $('#lgSenha').value = ''; }
   });
   $('#btSair').addEventListener('click', () => sair(''));
+  $('#btConfig').addEventListener('click', abrirConfiguracoes);
   $('#btAtualizar').addEventListener('click', () => carregar());
   $('#fundoFicha').addEventListener('click', fecharFicha);
   $('#busca').addEventListener('input', (e) => { S.busca = e.target.value; desenharLista(); });
@@ -522,4 +602,5 @@
     history.replaceState(null, '', location.pathname + location.search);
     mostrarLogin(frag.get('error_code') === 'otp_expired' ? 'O link venceu ou já foi usado. Peça outro em "Esqueci a senha".' : 'Não foi possível validar o link. Peça outro em "Esqueci a senha".');
   } else if (S.sessao) { mostrarApp(); } else mostrarLogin('');
+  lerModo();
 })();

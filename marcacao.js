@@ -1,6 +1,6 @@
-/* CSI WebChat — TESTE: sistema de marcação por etapas (autoatendimento).
-   Fala só com window.CSI_SIM (integração simulada): nenhuma chamada real, nenhum dado real.
-   Pontos de integração futuros: CSI_SIM (dados e regras). */
+/* CSI WebChat — sistema de marcação por etapas (autoatendimento).
+   Fala só com window.CSI_SIM (integração): no modo TESTE a marcação é simulada; no modo REAL (interruptor do painel) marca, remarca e cancela de verdade no Klingo
+   pela função de servidor pre-marcacao-klingo. Quem decide o modo é o servidor (CSI_SIM.modo); a tela só pergunta e mostra. */
 (function () {
   'use strict';
   const S = window.CSI_SIM;
@@ -441,16 +441,17 @@
       if (st.passo !== 'horario') return;
       const semRegra = !r.dias.length;
       let avisoDesejado = null;
+      if (st.avisoHorario) { avisoDesejado = h('div', { class: 'marc-aviso' }, st.avisoHorario + ' Escolha outro horário.'); delete st.avisoHorario; salvar(); }
       if (st.slotDesejado) {
         const sd = st.slotDesejado, dd0 = r.dias.find((x) => x.data === sd.data), ach = dd0 && dd0.horarios.find((x) => x.hora === sd.hora && x.profissional === sd.profissional);
-        if (ach) { st.slot = { data: sd.data, hora: sd.hora, unidade: ach.unidade, profissional: ach.profissional, local: ach.local }; avisoDesejado = h('div', { class: 'marc-info' }, 'O horário que você escolheu continua disponível. Confirme abaixo.'); }
+        if (ach) { st.slot = { data: sd.data, hora: sd.hora, unidade: ach.unidade, profissional: ach.profissional, local: ach.local, profId: ach.profId }; avisoDesejado = h('div', { class: 'marc-info' }, 'O horário que você escolheu continua disponível. Confirme abaixo.'); }
         else avisoDesejado = h('div', { class: 'marc-aviso' }, `O horário que você escolheu (${dataBonita(sd.data)}, ${sd.hora}) não está mais disponível. Escolha outro.`);
         delete st.slotDesejado; salvar();
       }
       const proc0 = st.procId, med0 = st.medico, pag0 = pagador(st), porMes = S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null;
       const cal = semRegra ? null : calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregarMes: porMes, carregadoAte: r.carregadoAte, buscaAte: r.buscaAte,
         marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
-        aoEscolher: (data, hr) => { st.slot = { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local }; st.semHorario = ''; salvar(); erro(''); } });
+        aoEscolher: (data, hr) => { st.slot = { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; st.semHorario = ''; salvar(); erro(''); } });
       const regra0 = h('div', { class: 'marc-info' }, 'Horários de ' + (st.medico === 'qualquer' ? 'todos(as)' : st.medicoNome) + (r.consultadoEm ? ' · atualizados às ' + new Date(r.consultadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''));
       const cortada = r.truncado ? h('div', { class: 'marc-aviso' }, 'Há muitos horários: mostramos só os mais próximos. Para outra data, fale com a equipe.') : null;
       const regra = r.antecedenciaHoras ? h('div', { class: 'marc-aviso' }, `Pelo site, só marcamos com pelo menos ${r.antecedenciaHoras} horas de antecedência.`, r.bloqueadosPelaRegra ? ' Os horários mais próximos só a equipe pode confirmar.' : '') : null;
@@ -497,7 +498,7 @@
         const cal = calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregadoAte: r.carregadoAte, buscaAte: r.buscaAte,
           carregarMes: S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null,
           marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
-          aoEscolher: (data, hr) => { st.slot = st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional ? null : { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local }; salvar(); erro(''); } });
+          aoEscolher: (data, hr) => { st.slot = st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional ? null : { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; salvar(); erro(''); } });
         seletor = h('div', {}, h('p', { class: 'marc-info', style: 'font-size:15px;margin:0 0 8px' }, 'Escolha um dia em verde e um horário. É só o seu ', h('b', {}, 'pedido'), ': a equipe confirma com você e, se o horário for ocupado, você escolhe outro.', referencia ? ' Horários de referência: a equipe confere o seu convênio e o plano.' : ''),
           cal);
       }
@@ -530,23 +531,62 @@
   function desenhar() { pararAcomp(); if (!st || !st.ident) { fechar(); return; } ajustarTopo(); btnVoltar.hidden = false; const f = TELAS[st.passo]; if (f) f(); else irPara('pagto', { empilhar: false }); }
 
   /* ---------- confirmação e resultado ---------- */
+  /* ---------- marcação REAL: o que fazer quando o servidor não marcou ---------- */
+  const semEspaco = () => S.modoReal() ? 'Não coube neste aparelho. Libere espaço e tente de novo.' : 'Não coube neste aparelho. Libere espaço (⚙ Configurar teste > Apagar dados do teste) e tente de novo.';
+  const REAL_HORARIO = new Set(['horario_ocupado', 'antecedencia']);
+  const REAL_PIN = new Set(['bloqueado', 'sessao']);
+  const REAL_REPETIR = new Set(['rede', 'limite', 'limite_servidor', 'indisponivel', 'erro']);
+  const textoReal = (f) => f.mensagem || 'Não foi possível concluir agora. Tente de novo.';
+  function avisoPin(f, botao) {
+    if (botao) { botao.disabled = false; botao.textContent = 'Tentar de novo'; }
+    const e = document.getElementById('marcErro'); if (!e) return;
+    e.textContent = textoReal(f) + ' '; e.append(h('button', { class: 'marc-link', type: 'button', style: 'min-height:0;padding:0', onclick: () => location.reload() }, 'Digitar o PIN'));
+  }
+  // Não deu para marcar na hora (falta CPF, regra da clínica, convênio, etc.): oferece a pré-marcação. O horário escolhido vira "horário desejado (provisório)".
+  function virarPreMarcacao(f) {
+    st.semHorario = f.motivo === 'incerto' ? `A confirmação do horário não chegou. A equipe confere no Klingo se ele foi marcado${f.protocolo ? ' (código ' + f.protocolo + ')' : ''}.` : textoReal(f);
+    st.pre = Object.assign({ periodo: '', dias: [] }, st.pre, { aceita: '', ciencia: null }); st.retorno = true; salvar(); irPara('pre2');
+  }
+  function falhaReal(f, botao) {
+    if (REAL_PIN.has(f.motivo)) { avisoPin(f, botao); return; }
+    if (REAL_HORARIO.has(f.motivo)) { st.slot = null; st.avisoHorario = textoReal(f); st.retorno = true; salvar(); irPara('horario'); return; }
+    if (REAL_REPETIR.has(f.motivo)) { if (botao) { botao.disabled = false; botao.textContent = 'Tentar de novo'; } erro(textoReal(f)); return; }
+    virarPreMarcacao(f);   // sem_acesso, sem_cpf, sem_cadastro_klingo, regra_clinica, plano_nao_resolvido, incerto, ...: a equipe conclui
+  }
+  // Remarcar: o horário atual continua valendo se algo falhar (não vira pré-marcação).
+  function falhaRemarcar(f, botao) {
+    if (REAL_PIN.has(f.motivo)) { avisoPin(f, botao); return; }
+    if (REAL_HORARIO.has(f.motivo)) { st.slot = null; st.avisoHorario = textoReal(f); salvar(); irPara('horario'); return; }
+    if (botao) { botao.disabled = false; botao.textContent = 'Tentar de novo'; }
+    erro(textoReal(f) + (f.motivo === 'incerto' ? '' : ' O seu horário atual continua valendo.'));
+  }
+
   async function confirmar() {
     const b = document.getElementById('marcConfirmar'); if (b) { b.disabled = true; b.textContent = 'Enviando…'; }
-    const pre = !!motivoPre(st), dados = { paciente: st.ident, procId: st.procId, procNome: st.procNome, medico: st.medico, medicoNome: st.medicoNome, pagto: st.pagto, convenio: st.convNome, convId: st.convId, plano: st.plano, planoId: st.planoId, carteirinha: st.cart.anexada, fotoCart: st.cart.foto || '', slot: st.slot, preferencia: pre ? st.pre : null, pendencias: pre ? pendencias(st) : [], pendIds: pre ? pendIds(st).map((x) => x.id) : [], estado: pre ? (() => { const e = JSON.parse(JSON.stringify(st)); delete e.hist; delete e.completando; delete e.remarcando; e.cart.foto = ''; return e; /* a foto fica só em dados.fotoCart (não duplica) */ })() : null };
+    const { acesso: _acesso, ...identSemAcesso } = st.ident || {}, quemMarca = (st.ident && st.ident.acesso) || (ctx.ident && ctx.ident.acesso) || null;   // quem é a pessoa do acesso vai só à função de marcação; não vai nos dados do pedido
+    const pre = !!motivoPre(st), dados = { paciente: identSemAcesso, procId: st.procId, procNome: st.procNome, medico: st.medico, medicoNome: st.medicoNome, pagto: st.pagto, convenio: st.convNome, convId: st.convId, plano: st.plano, planoId: st.planoId, carteirinha: st.cart.anexada, fotoCart: st.cart.foto || '', slot: st.slot, preferencia: pre ? st.pre : null, pendencias: pre ? pendencias(st) : [], pendIds: pre ? pendIds(st).map((x) => x.id) : [], estado: pre ? (() => { const e = JSON.parse(JSON.stringify(st)); delete e.hist; delete e.completando; delete e.remarcando; e.cart.foto = ''; return e; /* a foto fica só em dados.fotoCart (não duplica) */ })() : null };
     try {
+      await S.modo(true);   // o administrador pode ter mudado o interruptor: vale o modo de AGORA
       if (st.remarcando) {
         if (!st.slot || pre) { if (b) { b.disabled = false; b.textContent = 'Confirmar marcação'; } erro('Escolha um novo horário para remarcar, ou volte e mantenha o horário atual.'); return; }
-        const s = S.solicitacaoAtualizar(st.remarcando, (x) => { x.dados.slot = st.slot; x.remarcacoes += 1; x.status = 'marcado'; });
+        const antigo = S.solicitacoes().find((x) => x.protocolo === st.remarcando);
+        const s = antigo && antigo.real ? await S.remarcarReal(st.remarcando, { slot: st.slot }) : S.solicitacaoAtualizar(st.remarcando, (x) => { x.dados.slot = st.slot; x.remarcacoes += 1; x.status = 'marcado'; });
         const proto = st.remarcando; limpar(); st = null; fimTela('ok', s || { protocolo: proto, dados }, true); return;
       }
       if (st.completando) {   // completar uma pré-marcação existente (dentro do prazo)
         const proto = st.completando, pronto = !pre;
+        if (pronto && S.modoReal()) {   // agora dá para marcar de verdade: o mesmo protocolo vira marcação no Klingo
+          const s = await S.marcar(dados, { preMarcacao: false, acesso: quemMarca, completando: proto });
+          limpar(); const id1 = st.ident; st = novo(id1); fimTela('ok', s, false, 'completada'); return;
+        }
         const s = S.solicitacaoAtualizar(proto, (x) => { x.dados = dados; x.motivo = pre ? motivoPre(st) : ''; if (pronto) { x.status = 'marcado'; x.tipo = 'marcacao'; x.completadaEm = new Date().toISOString(); } });
         limpar(); const id0 = st.ident; st = novo(id0); fimTela(pronto ? 'ok' : 'pre', s, false, pronto ? 'completada' : 'parcial'); return;
       }
-      const s = await S.marcar(dados, { preMarcacao: pre, motivo: pre ? motivoPre(st) : '' });
+      const s = await S.marcar(dados, { preMarcacao: pre, motivo: pre ? motivoPre(st) : '', acesso: quemMarca });
       limpar(); const id = st.ident; st = novo(id); fimTela(pre ? 'pre' : 'ok', s);
-    } catch (e) { if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } erro(e && e.codigo === 'armazenamento' ? 'Não coube neste aparelho. Libere espaço (⚙ Configurar teste > Apagar dados do teste) e tente de novo.' : 'Não foi possível concluir agora. Tente de novo.'); }
+    } catch (e) {
+      if (e && e.real) { if (st && st.remarcando) falhaRemarcar(e.real, b); else falhaReal(e.real, b); return; }
+      if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } erro(e && e.codigo === 'armazenamento' ? semEspaco() : 'Não foi possível concluir agora. Tente de novo.'); }
   }
   // "Não" na pré-marcação: encerra e avisa a equipe para chamar no WhatsApp (SIMULADO: nenhum aviso real sai deste ambiente).
   function fim(tipo) {
@@ -556,7 +596,7 @@
       try {
         sol = st.completando ? S.solicitacaoAtualizar(st.completando, (x) => { x.status = 'aviso_equipe'; x.tipo = 'contato_whatsapp'; x.venceEm = null; x.dados.pendencias = causas; }) : null;   // completando: não cria um segundo registro
         if (!sol) sol = S.avisoWhatsapp({ paciente: id, motivo: motivoPre(st), pendencias: causas });
-      } catch { erro('Não coube neste aparelho. Libere espaço (⚙ Configurar teste > Apagar dados do teste) e tente de novo.'); return; }
+      } catch { erro(semEspaco()); return; }
       limpar(); st = novo(id); fimTela('whats', sol); return;
     }
     limpar(); st = novo(id); fimTela('nao', null);
@@ -564,7 +604,7 @@
   function fimTela(tipo, s, remarc, completou) {
     document.getElementById('marcProg').hidden = true;
     const info = {
-      ok: ['✅', remarc ? 'Remarcado!' : completou === 'completada' ? 'Completado!' : 'Marcado!', completou === 'completada' ? 'Você completou a pré-marcação e agora ela é uma marcação.' : 'Seu horário está reservado.'],
+      ok: ['✅', remarc ? 'Remarcado!' : completou === 'completada' ? 'Completado!' : 'Marcado!', completou === 'completada' ? 'Você completou a pré-marcação e agora ela é uma marcação.' : s && s.real ? 'Seu horário foi marcado na agenda da clínica.' : 'Seu horário está reservado.'],
       pre: ['🕒', 'Pré-marcado', 'Ainda não é uma marcação confirmada. A equipe vai conferir e falar com você.'],
       nao: ['👍', 'Tudo bem, nada foi enviado', 'Você pode voltar quando quiser e fazer uma nova marcação.'],
       whats: ['💬', 'Vamos chamar você no WhatsApp', 'Tudo bem. Avisamos a equipe para entrar em contato com você pelo WhatsApp e ajudar a concluir o agendamento.']
@@ -631,19 +671,29 @@
       const r = ROT[s.status] || [s.status, 'nao'], d = s.dados || {}, pode = s.status === 'marcado' || s.status === 'confirmado_equipe';
       const q = d.slot ? (s.status === 'aguardando_equipe' ? 'Horário desejado (provisório): ' : '') + `${dataBonita(d.slot.data)}, ${d.slot.hora}` : s.status === 'aviso_equipe' ? 'A equipe vai chamar você no WhatsApp ' + (d.paciente && d.paciente.telefone || '') : d.mensagem ? 'Mensagem enviada' : 'Horário a confirmar pela equipe';
       const pend = s.status === 'aguardando_equipe', venceu = pend && s.venceEm && Date.parse(s.venceEm) < Date.now();
-      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), s.status === 'aguardando_equipe' && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')),
+      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), s.status === 'aguardando_equipe' && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')), S.modoReal() && s.tipo === 'marcacao' && !s.real && (s.status === 'marcado' || s.status === 'confirmado_equipe') ? h('p', { class: 'sub', style: 'margin:6px 0 0;color:#8c1d18' }, 'Marcação de teste: não vale na clínica.') : null,
         pend && s.venceEm ? h('p', { style: 'margin:6px 0;font-size:14px;color:' + (venceu ? '#8c1d18' : '#6e4700') }, venceu ? 'Prazo para completar encerrado (' + prazoTxt(s.venceEm) + ').' : 'Complete até ' + prazoTxt(s.venceEm) + ' (' + faltam(s.venceEm) + ').') : null,
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
           pend && !venceu && s.dados.estado ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => completar(s) }, 'Completar agora') : null,
           pode ? h('button', { class: 'marc-bt sec', type: 'button', style: 'flex:1 1 40%;min-height:44px;font-size:15px', disabled: s.remarcacoes >= 2, onclick: () => remarcar(s) }, s.remarcacoes >= 2 ? 'Limite de remarcações' : 'Remarcar') : null,
-          pode || s.status === 'aguardando_equipe' ? h('button', { class: 'marc-bt sec', type: 'button', style: 'flex:1 1 40%;min-height:44px;font-size:15px', onclick: () => { if (confirm('Cancelar esta solicitação?')) { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'cancelado'; }); acompanhar(); } } }, 'Cancelar') : null,
-          pend && !venceu ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.venceEm = new Date(Date.now() - 1000).toISOString(); }); acompanhar(); } }, '[Teste] simular: o prazo venceu') : null,
-          s.status === 'aguardando_equipe' ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'confirmado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe confirmou') : null,
-          s.status === 'aguardando_equipe' ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'recusado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe não conseguiu') : null));
+          pode || s.status === 'aguardando_equipe' ? h('button', { class: 'marc-bt sec', type: 'button', style: 'flex:1 1 40%;min-height:44px;font-size:15px', onclick: (ev) => cancelarSolicitacao(s, ev.currentTarget) }, 'Cancelar') : null,
+          pend && !venceu && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.venceEm = new Date(Date.now() - 1000).toISOString(); }); acompanhar(); } }, '[Teste] simular: o prazo venceu') : null,
+          s.status === 'aguardando_equipe' && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'confirmado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe confirmou') : null,
+          s.status === 'aguardando_equipe' && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'recusado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe não conseguiu') : null));
     }) : [h('div', { class: 'marc-info' }, 'Você ainda não tem solicitações. Faça uma marcação e ela aparece aqui.')])),
       { progresso: false, foco: !silencioso, botoes: [h('button', { class: 'marc-bt', type: 'button', onclick: () => { if (!ctx.ident) { fechar(); return; } if (!st) st = novo(ctx.ident); desenhar(); } }, ctx.ident ? 'Nova marcação' : 'Voltar e identificar-se')] });
     if (silencioso && corpo) corpo.scrollTop = rolagem;
     S.marcarVisto(); atualizarEntrada();
+  }
+  // Cancelar: se foi marcado de verdade no Klingo, cancela lá primeiro; só então muda aqui.
+  async function cancelarSolicitacao(s, botao) {
+    if (!confirm(s.real && s.status === 'marcado' ? 'Cancelar esta marcação? O horário será liberado na agenda da clínica.' : 'Cancelar esta solicitação?')) return;
+    if (s.real && s.status === 'marcado') {
+      botao.disabled = true; botao.textContent = 'Cancelando…';
+      try { await S.cancelarReal(s); }
+      catch (e) { botao.disabled = false; botao.textContent = 'Cancelar'; alert(e && e.real ? textoReal(e.real) + (REAL_PIN.has(e.real.motivo) ? ' Volte à tela inicial e entre de novo.' : '') : 'Não foi possível cancelar agora. Tente de novo.'); return; }
+    } else S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'cancelado'; });
+    acompanhar();
   }
   async function remarcar(s) {
     const d = s.dados || {}, proc = S.CATALOGO.find((p) => p.id === d.procId); if (!proc) return;
@@ -684,7 +734,7 @@
   function fechar() { pararAcomp(); if (raiz) raiz.hidden = true; document.body.classList.remove('marc-aberta'); atualizarEntrada(); }
   function recomecar() { if (!confirm('Recomeçar do início? Os dados desta marcação serão apagados.')) return; limpar(); st = novo(ctx.ident); salvar(); desenhar(); }
   function abrir(ident) {
-    ctx.ident = ident; montar();
+    S.modo(true); ctx.ident = ident; montar();
     let salvo = null; try { salvo = JSON.parse(localStorage.getItem(K_EST) || 'null'); } catch { /* ignora */ }
     if (salvo && (salvo.tipo === 'exame' || salvo.passo === 'tipo' || (salvo.procId && !S.CATALOGO.some((x) => x.id === salvo.procId)))) salvo = null;   // exame saiu do sistema
     st = salvo && salvo.ident && salvo.ident.nome === ident.nome && salvo.ident.nomeCrianca === ident.nomeCrianca ? salvo : novo(ident);
@@ -706,6 +756,17 @@
     form.after(h('div', { class: 'marc-entrada', id: 'marcEntrada' }, btnAcomp)); atualizarEntrada();
     const f = document.getElementById('faixaTeste'); if (f && !document.getElementById('marcCfgBt')) f.append(' ', h('button', { id: 'marcCfgBt', type: 'button', style: 'margin-left:8px;background:#fff;color:#8a4a00;border:0;border-radius:12px;padding:3px 10px;font-weight:700;cursor:pointer', onclick: configuracoes }, '⚙ Configurar teste'));
   }
+  // Em produção (teste desligado) some a faixa laranja e o título deixa de dizer TESTE.
+  function aplicarModoUI() {
+    const prod = S.modoReal(), f = document.getElementById('faixaTeste');
+    if (f) f.hidden = prod;
+    if (prod) document.title = 'CSI – Clínica de Saúde e Imagem';
+    if (raiz && !raiz.hidden) ajustarTopo();
+    if (st && raiz && !raiz.hidden && st.passo === 'resumo') desenhar();
+    atualizarEntrada();
+  }
+  document.addEventListener('csi-modo', aplicarModoUI);
+  S.modo().then(aplicarModoUI);
   window.CSI_MARCACAO = { abrir, acompanhar, configuracoes };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepararEntrada); else prepararEntrada();
 })();
