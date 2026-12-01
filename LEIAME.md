@@ -1,0 +1,155 @@
+# Pré-marcação — sistema de marcação por etapas (homologação)
+
+Endereço: https://clinicacsiia.github.io/webchat/premarcacao/ · **só homologação; nada aqui vai para a produção sem autorização do dono.**
+
+## O que o paciente vê
+Tela inicial e identificação de quem será atendido (como antes) → **Começar** abre o sistema de marcação, sem balões de conversa:
+
+| Etapa | O que acontece |
+|---|---|
+| (início) | Vai direto para a escolha da consulta: sem pergunta "O que você precisa?", sem Exame e sem "Outro assunto" (o atendente continua no botão do topo) |
+| Procedimento | Lista com busca; procedimento **desativado** (pela configuração) aparece marcado "agendado pela equipe" e segue como pré-marcação |
+| Pagamento | Particular (mostra valor), Convênio ou **Não sei** |
+| Convênio / Plano | Listas + **Não sei** |
+| Carteirinha | Dois botões (29/11/2026): **Tirar foto agora** (abre a câmera direto) e **Escolher da galeria**; ou "Não tenho agora" (vira pré-marcação). Antes era um botão só e alguns celulares abriam só a galeria. Só no teste: a tela do piloto (raiz) ainda tem o botão único. |
+| Horário | Dias e horários vindos da integração simulada; **regra de antecedência** (24 h, configurável) esconde o que é mais próximo. Abre com os próximos 45 dias; ao tocar **›** (próximo mês) o calendário **busca ao vivo no Klingo** os horários daquele mês (até ~6 meses), com aviso "Buscando ao vivo…" e "Tentar de novo" se falhar (29/11/2026) |
+| Pré-marcação | Só aparece quando não dá para concluir: **Sim/Não**, período e dias |
+| Condições | Cancelamento e remarcação, com aceite |
+| Resumo | Tudo com "Corrigir" em cada linha; diz se será **MARCAÇÃO** ou **PRÉ-MARCAÇÃO** |
+| Resultado | Selo verde "MARCAÇÃO confirmada" ou amarelo "PRÉ-MARCAÇÃO registrada", com protocolo |
+
+Barra de progresso, Voltar/Continuar sem perder dados (o estado fica guardado), **Acompanhar solicitações** (remarcar até 2 vezes, cancelar) e (Botão "Falar com atendente" retirado a pedido do dono em 24/11/2026.) O botão "Previsão de marcação" foi retirado.
+
+## Arquitetura (arquivos)
+- `index.html`: tela inicial/identificação (reaproveitada). O "Começar" chama `CSI_MARCACAO.abrir(...)` em vez de abrir a conversa.
+- `marcacao.js` / `marcacao.css`: interface das etapas, acompanhamento e atendimento humano (separados do chat antigo, que continua no arquivo mas não é usado neste ambiente).
+- `integracao-simulada.js`: **toda** a regra e os dados fictícios (catálogo, convênios, horários, regra de antecedência, ativação, política de cancelamento, solicitações). Sem rede. É o único ponto a trocar pela integração real; a tela não conhece regra de negócio.
+  - `catalogo` ~ `chat_exames_buscar`/`chat_consultas` · `disponibilidade` ~ `chat_horarios`/`chat-agenda-api` · `marcar` ~ `chat_horario_escolher` + `klingo-executar` · `solicitacoes` ~ "Acompanhe seus pedidos".
+
+## Segurança deste ambiente
+- Dados 100% fictícios, guardados só no navegador (`teste_*`); apagar em **⚙ Configurar teste > Apagar dados do teste**.
+- A rede para o Supabase é barrada na própria página: passam **`chat_config` (leitura)** e, desde 29/11/2026 (pedido do dono: o login do teste tem de ser o mesmo que faz o cadastro completo), **a porta do acesso rápido** (`app_porta`, `app_ativo`, `app_perfil`, `app_pendencias`, `app_desbloquear`, `app_sair`). Elas só identificam a pessoa (celular + PIN) e levam à página `acesso/` deste teste, que faz o cadastro completo (nome, nascimento, filhos, CPF, PIN) no cadastro real do acesso rápido, igual à produção. Não criam conversa, pedido nem marcação. **Única exceção (25/11/2026, pedido do dono):** `integracao-simulada.js` envia cada solicitação à função `pre_marcacao_registrar` (ver abaixo), sem foto da carteirinha. Sem RPC, sem login, sem Edge Function, sem push, sem service worker. Nada chega ao Klingo nem ao banco, e nenhum aviso real é disparado.
+- Faixa laranja "AMBIENTE DE TESTE" sempre visível.
+
+## Configurar o teste (faixa laranja > ⚙)
+Antecedência (sem regra, 24, 48, 72 h) · exigir carteirinha · simular agenda fora do ar · ativar/desativar cada procedimento.
+
+## Limites / próximos passos
+- Reaproveitar o motor de regras do banco (`fluxo_*`, `klingo_*`) exige trocar `integracao-simulada.js` por chamadas reais, o que só deve ocorrer com um banco de homologação (hoje só existe a produção).
+- Regras de negócio mostradas (lista de procedimentos, convênios, política de cancelamento) são exemplos para validação com a diretoria.
+
+## Lista de consultas
+Copiada da produção em 24/11/2026 (`consultas_da_unidade('DESENVOAR')`): pediatra, cirurgia pediátrica, ortopediatra, endocrinopediatra, gastropediatra, neuropediatra e pediátrica pré-natal. Sem valor particular (o chat real não mostra nesta etapa). Se a lista mudar em produção, atualizar `CATALOGO` em `integracao-simulada.js`.
+
+## Horários e médicas (24/11/2026)
+- Passo novo **Qual médica?** (ou "Tanto faz"), com as médicas reais de cada consulta.
+- Os horários agora vêm da **grade real de atendimento** das médicas (`agenda-real.js`: dia da semana, início, fim, duração da consulta, consultório e vigência), lida da produção em modo **somente leitura** (`catalogo_agenda`, unidade Desenvoar). Sem dado de paciente.
+- **Limite importante:** é a grade, não a disponibilidade ao vivo do Klingo: não desconta horários já ocupados. A tela avisa isso. A disponibilidade ao vivo (`chat-agenda-api`) exige abrir uma conversa no banco de produção e está bloqueada neste ambiente.
+- Para atualizar o snapshot, reler `catalogo_agenda` e regerar `agenda-real.js`.
+
+## Opções que vão diminuindo (24/11/2026)
+Ordem: **consulta → pagamento → convênio → plano → carteirinha → médica → horário**. A cada clique a lista seguinte encolhe:
+- As escolhas feitas aparecem como chips no topo (✎ = tocar para corrigir).
+- **Convênio:** os nomes vêm das restrições reais das agendas (`catalogo_agenda.operadoras`). A lista de **médicas** mostra só quem atende aquele convênio (ou Particular), com o número de horários de cada uma.
+- **Horário:** só os da(s) médica(s) restantes, com filtros **Manhã/Tarde** e **dias da semana** e um contador ("80 horários em 8 dias").
+- Sem médica ou sem horário que sirva: oferece a **pré-marcação** (Sim/Não).
+- Plano: texto livre ou "Não sei" (a lista real tem ~4.700 planos; não cabe neste teste).
+
+Suposições a confirmar com a clínica: agenda sem restrição de operadora (`operadoras` vazio) = **aceita qualquer convênio**; a tabela `medico_convenio_bloqueio` **não** é usada (ela contradiz a agenda para algumas médicas, ex.: Geanne e SulAmérica).
+
+## Regra "não sei" → pré-marcação (24/11/2026)
+Qualquer "Não sei" (pagamento, convênio ou plano) ou "Não tenho agora" (carteirinha) leva **direto** à pré-marcação: o sistema não pergunta mais nada (nem médica nem horário), mostra a lista **"A equipe precisa confirmar"** (pendências), pergunta Sim/Não e segue para condições e resumo. A lista aparece também no resumo, no resultado e em "Suas solicitações". Quem sabe tudo continua: médica → horário → marcação. A barra de progresso se ajusta (ex.: "Etapa 3 de 5").
+
+## Nova ordem (24/11/2026)
+**Pagamento (Particular / Convênio / Não sei) é a 1ª pergunta**, porque limita tudo: pagamento → convênio → plano → carteirinha → **consulta** → médica → horário. Com o pagamento conhecido, a lista de consultas mostra só as que têm médica para ele (com número de médicas e de horários); as sem médica ficam no fim, marcadas "pré-marcação". "Não sei" ainda pede a consulta e vai à pré-marcação com a lista de pendências.
+
+## Horários REAIS do Klingo (24/11/2026) — substitui a grade
+Os horários e as médicas agora vêm **ao vivo da API do Klingo** pela Edge Function nova **`teste-agenda-klingo`** (`supabase/functions/teste-agenda-klingo/index.ts`), publicada em 24/11/2026 a pedido do dono (opção B).
+- **Só leitura:** consulta `GET /agenda/horarios`; não marca, não reserva, **não grava nada no banco** (só lê `klingo_especialidade` e chama `klingo_plano_resolver`, que é `STABLE`); sem dado de paciente.
+- **Proteções:** só responde à origem `https://clinicacsiia.github.io`; limite de 20 consultas/min por IP; cache de 60 s; janela de 14 dias (a tela pede 3 janelas = 45 dias, como o chat real); não usa a cota global (que grava no banco). Usa o mesmo segredo `KLINGO_APP_TOKEN` das outras funções, então as consultas dividem a cota do Klingo com o chat real.
+- **O que a API oferece:** só Pediatria (inclui pré-natal), Neurologia (neuropediatra) e Radiologia (`klingo_especialidade.liberada_api`). Ortopediatra, endócrino, gastro e cirurgia pediátrica **não têm horário na API**: seguem como pré-marcação (equipe).
+- **Convênio:** a lista é a do `klingo_plano_map` (hoje 30 operadoras que a clínica atende, ao vivo). Seis delas (Amor Saúde, Bradesco x2, Central Nacional Unimed, SulAmérica, Unimed Seguros) precisam do **plano do cadastro do paciente** para consultar horário (`plano_do_cadastro_necessario`): neste teste, que não tem CPF/cadastro, caem na **pré-marcação**.
+- A marcação continua **simulada** (nada é reservado no Klingo) e os dados do paciente continuam fictícios.
+- ~~`agenda-real.js`~~ (lista fixa de convênios e consultas): **removido em 29/11/2026**, tudo vem ao vivo (ver a seção "Tudo ao vivo" no fim).
+
+## Planos reais do convênio (24/11/2026)
+Depois do convênio, a tela mostra a **lista real de planos** daquele convênio (do `klingo_convenio`, a mesma que o chat usa), com **busca**: ex.: SulAmérica 1.368 planos, Bradesco Saúde 199, Amil 281, Promédica 2. Função nova só de leitura **`teste-planos-klingo`** (`supabase/functions/teste-planos-klingo/index.ts`: só lê o banco, não chama o Klingo, não grava, origem conferida, 60/min por IP, no máximo 40 resultados por busca).
+O plano escolhido volta como `OPERADORA#idDoPlano` (regra do chat: "plano exato"). Isso resolve os convênios que exigiam o plano do cadastro (SulAmérica, Bradesco, Central Nacional Unimed, Unimed Seguros, Amor Saúde): com o plano escolhido, o Klingo devolve os horários reais. "Outro convênio" e falha da lista usam texto livre.
+
+## Pesquisa de 45 dias (24/11/2026)
+A busca de horários cobre **45 dias** (3 janelas de 15 dias, a pedido do dono; o Klingo aceita no máximo 15 dias por consulta). Cada escolha de pagador/consulta faz 3 consultas ao Klingo (cache de 60 s; limite de 20/min por IP na função).
+
+## Pré-marcação com prazo para completar (24/11/2026)
+Regra da ideia original (itens 12 e 13): quem **não informa o plano** (ou o convênio, o pagamento, a carteirinha, a médica/horário) faz uma **pré-marcação** e tem **24 horas** (configurável: 12/24/48/72 h em ⚙ Configurar teste) para **completar o que falta**: plano, foto da carteirinha, médica e horário.
+- A tela da pré-marcação explica o prazo e lista o que falta.
+- Em **Acompanhar** a pré-marcação mostra "Complete até dd/mm hh:mm (faltam X h)" e o botão **Completar agora**, que reabre direto no primeiro item pendente, com tudo o que já foi preenchido. Se o paciente completa tudo, ela **vira marcação**; se faltar algo, continua pré-marcada (o prazo original não renova).
+- Passado o prazo, o botão some e o cartão mostra "Prazo para completar encerrado" (para testar: **[Teste] simular: o prazo venceu**).
+- Não confundir com a **antecedência mínima** (horários com menos de 24 h só pela equipe): são duas regras configuráveis diferentes.
+
+## Aviso da tela inicial retirado (24/11/2026)
+Saíram "Você é da nossa família…" e a caixa "Entendi: se o chat não conseguir marcar sozinho, o pedido só vale quando uma pessoa da equipe confirmar". O "Começar" não exige mais essa marcação.
+
+## Correções de 24/11/2026 (v20261124i)
+- **"Fazer pré-marcação" travava** ("Escolha a médica…"): a validação da etapa da médica não aceitava a decisão de ir para a pré-marcação; e a etapa de horário ainda aparecia depois. Corrigido: decidiu pela pré-marcação, pula médica/horário e vai direto à pré-marcação.
+- **Pré-natal e neuropediatra mostravam "sem horário"**: o Klingo marca **todos** os horários de uma especialidade com um só código (pediatria = 1132, inclusive pré-natal; neurologia = 1096, inclusive neuropediatra). O teste descartava o que não fosse o código exato da consulta. Agora não descarta (o chat real também não). Consequência: para **pré-natal** aparecem as 9–10 médicas de pediatria da API, não só as 7 que a grade `catalogo_agenda` associa ao pré-natal; a clínica deve confirmar se todas atendem pré-natal.
+- A função `teste-agenda-klingo` v2 devolve também `procedimentos` (quantos horários a API mandou por código) e aceita `semFiltro` (sem dado de paciente).
+
+## Ajustes do fluxo de pré-marcação (24/11/2026, v20261124j)
+- **Pagamento** só tem **Particular** e **Convênio** (saiu o "Não sei").
+- **"Não sei" no convênio ou no plano avança sozinho** (sem apertar Continuar) para a pergunta **"Quer deixar uma pré-marcação?"**, que agora vem **antes** de escolher a consulta.
+  - Essa tela mostra **só a causa** (ex.: "Qual é o plano") e o aviso de que há 24 h para preencher o que faltar; não fala de médica nem de horário, que ainda não foram perguntados.
+  - **Não** → encerra e **avisa a equipe para chamar no WhatsApp** do paciente (tela "Equipe avisada" + cartão em "Acompanhar"; **simulado**, nenhum aviso real sai).
+  - **Sim** → pergunta a **consulta**, a **médica de interesse** (lista real do Klingo, ou "Tanto faz"), o **melhor período e os dias** → condições → resumo (que mostra consulta, médica de interesse e preferência).
+- **Listas não voltam ao topo** ao escolher uma opção (convênios e planos), para o paciente ver que a escolha foi registrada; o plano marcado fica destacado no lugar.
+- Ordem de etapas: pagamento → convênio → plano → carteirinha → **pré-marcação (Sim/Não)** → consulta → médica → (horário) → preferências → condições → resumo. Se o paciente sabia tudo mas não achou horário, a pergunta da pré-marcação vem depois da busca de horário.
+
+## Pré-marcação com horário desejado (24/11/2026, v20261124k)
+Na pré-marcação, depois da consulta e da médica de interesse, a tela **"Qual horário você prefere?"** mostra os **dias e horários reais do Klingo** (45 dias) para o que a pessoa escolheu. O horário escolhido fica **reservado provisoriamente**: o paciente tem 24 h (configurável) para voltar em **Acompanhar**, conferir e confirmar. Alternativa: dizer só o melhor período e os dias da semana.
+- Se o plano é desconhecido, os horários são **de referência** (de Particular) e a tela avisa que a equipe confere o convênio.
+- O horário aparece como **"Horário desejado (provisório)"** no resumo, no resultado e no cartão de Acompanhar.
+- Em **Completar agora** o horário é **conferido de novo no Klingo**: se continua livre, vem marcado ("continua disponível"); se foi ocupado, avisa e o paciente escolhe outro. A **reserva é simulada**: nada é reservado no Klingo de verdade.
+
+## Revisão dos textos (24/11/2026, v20261124l)
+- **Português revisado** em todas as telas do fluxo e da tela inicial (frases mais curtas e diretas; plural correto "1 plano / 2 planos"; sem "(s)"; "Não foi possível…", "Pelo site, só marcamos com…", etc.).
+- **Linguagem do paciente:** a palavra "Klingo" saiu das telas (vira "agenda"); "procedimento" virou "consulta"; "médica" virou **"médico(a)"** (há médicos homens na lista).
+- **Menos poluído:** saíram os ícones/emojis das opções, os avisos de teste repetidos (a faixa laranja do topo já avisa), os textos explicativos redundantes e as etiquetas de escolhas no resumo e nas condições.
+- **Avisos importantes maiores, em destaque** (caixa amarela, letra grande): o que a equipe precisa confirmar, o **prazo de 24 horas**, "a pré-marcação **não garante o horário**", a **antecedência mínima** de 24 h, o horário guardado por 24 h, o selo **PRÉ-MARCAÇÃO · ainda não confirmada** no resumo e as condições de cancelamento e remarcação. O resto ficou menor e discreto.
+
+## Revisão de lógica (24/11/2026, v20261124m) — só teste
+Corrigido depois de uma leitura completa do código:
+- **Remarcar:** guarda o id do convênio e do plano (antes virava convênio "x" e ficava sem horários); não deixa apagar o horário (novo link "Manter o meu horário atual"; sem novo horário não confirma); aceita pedidos antigos procurando o convênio pelo nome.
+- **"Acompanhar" antes de se identificar** não dá mais erro: o botão vira "Voltar e identificar-se". Com o paciente identificado, só aparecem as solicitações dele (aparelho compartilhado). Na produção isso virá do PIN/CPF.
+- **Armazenamento cheio** agora avisa em vez de fingir que gravou; a foto da carteirinha é guardada uma vez só (`dados.fotoCart`) e, se não couber, a solicitação é gravada sem a foto.
+- **Agenda fora do ar na pré-marcação** não diz mais "consulta agendada pela equipe": mostra "Tentar de novo" e "Continuar sem escolher médico(a)".
+- **Antecedência de 24 h** calculada no horário da Bahia (não depende do fuso do aparelho); o cache de 60 s também considera a regra configurada.
+- Lista de médicos conta só quem tem horário livre; se só há horários dentro das 24 h, avisa com a antecedência configurada. Escolher de novo o mesmo médico depois de "sem horário" volta a mostrar os horários. Texto da pré-marcação certo na `pre2`. A foto da carteirinha não some ao trocar de plano. Ao completar, período/dias já informados são mantidos; escolher "Não" ao completar atualiza a mesma solicitação (sem registro duplicado).
+- Retirados: espera artificial do catálogo/convênios, código sem uso (`filtrado`, `completo.pre2` duplicado).
+- Médico é identificado pelo `id` do Klingo quando a função o devolver (senão, pelo nome).
+- **Funções (código v1.1, AINDA NÃO publicadas):** `teste-agenda-klingo`: 403 do Klingo só vira "sem horário" se o texto falar de médico credenciado (senão é falha); limite de horários 600→1500 com aviso `truncado`; devolve `profissionalId`; "sem_plano" em cache; caches com teto. As duas: IP do cliente não forjável (`cf-connecting-ip`/último item do `x-forwarded-for`). A tela funciona com a versão antiga e a nova.
+- Conferido e **não é problema**: o campo `exato` dos planos pode ser ignorado, pois `klingo_plano_resolver` usa o plano escolhido quando é válido e cai no padrão quando não.
+- Ainda existem (sem risco): parâmetro `icone` não desenhado em `opcao()`, caminhos "Não sei" de pagamento sem uso, lista de consultas da API duplicada do servidor (resolvido em 29/11/2026: vem do servidor). Limpar na migração para produção.
+
+## Ciência da pré-marcação (24/11/2026, v20261124n) — só teste
+Na tela "Quer deixar uma pré-marcação?", ao escolher **Sim** aparece o botão vermelho **"Estou ciente: é uma pré-marcação e não garante o horário"**. É obrigatório para continuar. Ao tocar, grava data/hora (com fuso) e o aparelho (ex.: Android 14 · modelo) e mostra o registro embaixo. Uma **cópia** vai junto da pré-marcação (`dados.preferencia.ciencia`) e aparece de novo na tela final. (IP, idioma e tela foram retirados a pedido do dono em 25/11/2026.)
+
+## Envio ao painel — aba "Pré-marcação" (25/11/2026)
+Cada pré-marcação, aviso "chamar no WhatsApp" ou marcação do teste (e cada mudança: completar, remarcar, cancelar) é enviada ao banco pela função `pre_marcacao_registrar` (`supabase/pre-marcacao-painel.sql`) e aparece na aba **Pré-marcação** do painel (`/painel/`), com botão **Chamar no WhatsApp** (mensagem pronta), fila (Nova / Em contato / Resolvida / Descartada) e anotação da equipe.
+- Anônimo só **grava**; não lê nada. Cada aparelho só atualiza o próprio protocolo (`chave_cliente`). Limite de 300 novos/hora. A foto da carteirinha **não** é enviada.
+- Falha de rede não atrapalha o paciente: a solicitação fica com `sinc=false` e é reenviada na próxima oportunidade.
+- Rollback: ver cabeçalho do SQL.
+
+### Organização e horários livres (25/11/2026)
+- Cada pedido cai em um grupo: **Com pendência** (falta plano, carteirinha, médico ou horário, ou a pessoa pediu para ser chamada no WhatsApp), **Completas** (tudo informado, falta a equipe confirmar) e **Encerradas** (já marcada, cancelada, resolvida ou descartada). Regra em `pmGrupo` (`painel/index.html`).
+- Botão **Ver horários livres** no cartão: consulta `teste-agenda-klingo` (só leitura, 45 dias, mínimo 24 h de antecedência) com o que a pessoa pediu (consulta, convênio/plano, médico, período e dias), diz se o horário que ela escolheu continua livre e coloca as sugestões na mensagem do WhatsApp. O teste agora envia `dados.busca` (consulta, pagador, médico).
+
+## Atualização de 27/11/2026 (mesma mudança do piloto)
+Calendário em verde com filtros, lista de médicos com reserva pelo Particular e pelo cadastro das agendas (`consulta_medicos`), pop-up de ciência com um toque e o texto "o pedido fica guardado por 24 horas". O prazo da pré-marcação agora é decidido pelo servidor (`pre_marcacao_registrar` + rotina `pre-marcacao-vigia`); o seletor de prazo da faixa laranja (12 a 72 h) continua valendo só aqui. Detalhes em `docs/integracao-teste-no-piloto.md`.
+
+## Tudo ao vivo: convênios e consultas (29/11/2026)
+A lista de convênios e a de consultas que a API oferece **não são mais uma foto fixa**: a tela pergunta ao banco a cada abertura (cache de 30 s) pela função nova **`teste-opcoes-klingo`** (`supabase/functions/teste-opcoes-klingo/index.ts`, só leitura, não chama o Klingo, não grava, origem conferida, 60/min por IP).
+- **Convênios aceitos:** `klingo_plano_map` sem os "não atende" e sem Particular/Teste, **só os que a gestão mantém ativos** (`convenio_ativo`, a mesma regra do chat real). Desativou ou suspendeu no painel Convênios, some do teste em até 30 s.
+- **Consultas na API:** `klingo_especialidade.liberada_api`. Antes eram 7 ids fixos; hoje são 10 (entraram 982, 1150 e 1476).
+- **Mudou na lista:** passam a aparecer **SUS** e **SUS CURSO** (o chat real também mostra); antes a foto fixa as deixava de fora.
+- `teste-planos-klingo` e `teste-agenda-klingo` também respeitam `convenio_ativo` (convênio desativado: sem planos e sem horários).
+- **Falha de rede:** a lista não é inventada: aparece só **"Outro convênio"** (texto livre) e as consultas não são bloqueadas (o servidor responde "fora do escopo" quando a API não oferece).
+- Teste: `testes/teste-opcoes-ao-vivo.navegador.mjs` (`npm run test:teste-opcoes-ao-vivo`).

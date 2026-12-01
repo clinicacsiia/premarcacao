@@ -1,0 +1,235 @@
+/* CSI WebChat — TESTE: camada de integração SIMULADA (homologação).
+   Nada aqui usa rede: catálogo, convênios, horários, marcação e solicitações são FICTÍCIOS e ficam só neste navegador (localStorage "teste_*").
+   O contrato (nomes e formatos) espelha as funções reais do motor, para a troca futura ser pontual:
+     catalogo()            ~ chat_exames_buscar / chat_consultas
+     convenios()           ~ convênios aceitos e ativos, AO VIVO do banco (função teste-opcoes-klingo, só leitura)
+     disponibilidade()     ~ chat_horarios / chat-agenda-api   (HOJE: horários REAIS do Klingo ao vivo, pela função teste-agenda-klingo, só leitura)
+     marcar()              ~ chat_horario_escolher + klingo-executar   (aqui NUNCA chama o Klingo)
+     solicitacoes*()       ~ app_pedidos / "Acompanhe seus pedidos"
+   Regras de negócio (antecedência, ativação de exames, exigência de carteirinha, política) ficam na CONFIG, não na tela. */
+(function () {
+  'use strict';
+  const K_CFG = 'teste_marc_config_v1', K_SOL = 'teste_marc_solicitacoes_v1';
+  const ler = (k, pad) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? pad : v; } catch { return pad; } };
+  const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };   // false = não coube / sem armazenamento (quem chama avisa o paciente)
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /* ---------- catálogo fictício ---------- */
+  // Lista oficial em produção (consultas_da_unidade, unidade DESENVOAR, 24/11/2026). Sem valor e sem médico: o chat real não os traz nesta etapa.
+  const CATALOGO = [
+    { id: 'c-1132', tipo: 'consulta', nome: 'Consulta com pediatra', detalhe: '9 profissionais', preco: null, preparo: '' },
+    { id: 'c-1003', tipo: 'consulta', nome: 'Consulta de Cirurgia Pediátrica', detalhe: '1 profissional', preco: null, preparo: '' },
+    { id: 'c-1474', tipo: 'consulta', nome: 'Consulta com ortopediatra', detalhe: '2 profissionais', preco: null, preparo: '' },
+    { id: 'c-1470', tipo: 'consulta', nome: 'Consulta com endocrinopediatra', detalhe: '1 profissional', preco: null, preparo: '' },
+    { id: 'c-1471', tipo: 'consulta', nome: 'Consulta com gastropediatra', detalhe: '1 profissional', preco: null, preparo: '' },
+    { id: 'c-1472', tipo: 'consulta', nome: 'Consulta com neuropediatra', detalhe: '1 profissional', preco: null, preparo: '' },
+    { id: 'c-2100', tipo: 'consulta', nome: 'Consulta pediátrica pré-natal', detalhe: '7 profissionais', preco: null, preparo: '' }
+  ];
+  const POLITICA_PADRAO = [
+    'Você pode cancelar ou remarcar sem custo até 24 horas antes do horário marcado.',
+    'Com menos de 24 horas, o cancelamento deve ser feito pelo telefone da clínica.',
+    'Cada solicitação pode ser remarcada até 2 vezes pelo site.',
+    'Se faltar sem avisar, o horário é liberado e uma nova marcação pode precisar de confirmação da equipe.',
+    'A pré-marcação não garante o horário. Ele só vale depois que a equipe confirmar com você.'
+  ];
+
+  /* ---------- configuração (o que a diretoria vai ajustar) ---------- */
+  const CFG_PADRAO = {
+    prazo_pre_horas: 24,             // regra configurável: quanto tempo o paciente tem para completar uma pré-marcação (plano, carteirinha, médica e horário)
+    antecedencia_horas: 24,          // regra configurável: horário com menos que isso só pela equipe (pré-marcação)
+    exames_inativos: [],   // ativação/desativação por procedimento: inativo = só pré-marcação
+    exigir_carteirinha: true,        // convênio exige foto da carteirinha para marcar
+    simular_falha: false,            // simula a integração fora do ar
+    politica: POLITICA_PADRAO
+  };
+  const config = () => Object.assign({}, CFG_PADRAO, ler(K_CFG, {}));
+  const configSalvar = (parcial) => { gravar(K_CFG, Object.assign(config(), parcial)); };
+  const configRestaurar = () => { try { localStorage.removeItem(K_CFG); } catch { /* ignora */ } };
+
+  /* ---------- consultas ---------- */
+  async function convenios() { return convenios_(); }
+
+  /* ---------- horários REAIS do Klingo (função teste-agenda-klingo: só leitura, não grava nada) ---------- */
+  const FN = 'https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/teste-agenda-klingo', CHAVE_PUB = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
+  const NOME_MIN = ['de', 'da', 'do', 'dos', 'das', 'e', 's/a'];
+  const bonito = (n) => String(n).toLowerCase().split(' ').map((w, i) => (i && NOME_MIN.includes(w) ? (w === 's/a' ? 'S/A' : w) : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+  const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const pid = (procId) => Number(String(procId).replace(/^c-/, ''));
+  // Convênios aceitos e consultas que a API oferece: AO VIVO do banco (função teste-opcoes-klingo, só leitura), com cache de 30 s no navegador.
+  // Convênio desativado ou suspenso no painel some da lista, como no chat real. Se a consulta falhar, NÃO se inventa lista: só "Outro convênio" (texto livre) e o servidor decide as consultas.
+  const FN_OPCOES = 'https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/teste-opcoes-klingo';
+  let opcoesCache = null;
+  async function opcoes() {
+    if (opcoesCache && Date.now() - opcoesCache.t < 30000) return opcoesCache.r;
+    let r = { ok: false, convenios: [], consultasNaApi: null };
+    try {
+      const resp = await fetch(FN_OPCOES, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: '{}' });
+      const d = await resp.json();
+      if (d && d.ok && Array.isArray(d.convenios) && Array.isArray(d.consultasNaApi)) r = { ok: true, convenios: d.convenios, consultasNaApi: d.consultasNaApi };
+    } catch { /* fica a lista vazia */ }
+    if (r.ok) opcoesCache = { t: Date.now(), r };
+    return r;
+  }
+  // Sem a lista (falha de rede) não se bloqueia a consulta: a função teste-agenda-klingo responde "fora_do_escopo" quando a API não oferece.
+  const naApi = async (procId) => { const o = await opcoes(); return o.consultasNaApi ? o.consultasNaApi.includes(pid(procId)) : true; };
+  async function convenios_() { const o = await opcoes(); return o.convenios.map((n) => ({ id: n, nome: bonito(n) })).concat([{ id: 'OUTRO', nome: 'Outro convênio' }]); }
+  // Consulta ao vivo por janelas de 15 dias (janela 0 = hoje…+14, 1 = +15…+29…; a função aceita até a janela 12 ≈ 6 meses).
+  // Cada janela tem cache de 60 s no navegador. Devolve { estado, motivo, slots, truncado, consultadoEm }.
+  const JANELA_MAX = 12, vivo = new Map();
+  async function buscarJanelas(procId, pagador, janelas) {
+    const c = config();
+    if (c.simular_falha) return { estado: 'indisponivel', motivo: 'simulado', slots: [] };
+    if (!(await naApi(procId))) return { estado: 'fora_do_escopo', motivo: 'Esta consulta é agendada apenas pela equipe.', slots: [] };
+    const chamar = async (janela) => {
+      const chave = pid(procId) + '|' + String(pagador).toLowerCase() + '|' + janela, c0 = vivo.get(chave);
+      if (c0 && Date.now() - c0.t < 60000) return c0.r;
+      const r = await (await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ consulta: pid(procId), pagador, janela, semFiltro: true }) })).json();
+      if (r && r.ok) vivo.set(chave, { t: Date.now(), r });
+      return r;
+    };
+    let rs;
+    try { rs = await Promise.all(janelas.map(chamar)); } catch { return { estado: 'indisponivel', motivo: 'rede', slots: [] }; }
+    const ruim = rs.find((x) => !x || !x.ok);
+    if (ruim) return { estado: ruim && ruim.estado === 'limite' ? 'limite' : 'indisponivel', motivo: (ruim && ruim.motivo) || 'erro', slots: [] };
+    const sem = rs.find((x) => x.estado === 'fora_do_escopo' || x.estado === 'sem_plano');
+    if (sem) return { estado: sem.estado, motivo: sem.motivo, slots: [] };
+    const limite = new Date(Date.now() + c.antecedencia_horas * 3600e3), slots = [], vistos = new Set();
+    for (const x of rs) for (const h of x.horarios || []) {
+      const k = h.data + '|' + h.hora + '|' + (h.profissionalId || h.profissional); if (vistos.has(k)) continue; vistos.add(k);
+      const [y, m, d] = h.data.split('-').map(Number), [H, M] = h.hora.split(':').map(Number), quando = new Date(Date.UTC(y, m - 1, d, H + 3, M));   // horário da Bahia (UTC-3, sem horário de verão): não depende do fuso do aparelho
+      slots.push({ data: h.data, hora: h.hora, profissional: bonito(h.profissional || 'Médico(a)'), profId: String(h.profissionalId || h.profissional || 'sem-nome'), local: '', unidade: h.unidade ? bonito(h.unidade) : 'Desenvoar', segurada: quando < limite, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), min: H * 60 + M });
+    }
+    return { estado: slots.length ? 'com_horarios' : 'sem_horarios', motivo: rs[0].motivo || '', slots, truncado: rs.some((x) => x.truncado), consultadoEm: rs.map((x) => x.consultadoEm).filter(Boolean).sort()[0] || new Date().toISOString() };
+  }
+  // Os primeiros 45 dias (3 janelas), como antes.
+  const buscarAoVivo = (procId, pagador) => buscarJanelas(procId, pagador, [0, 1, 2]);
+  // Dia de hoje na Bahia (a função conta as janelas a partir dele).
+  const hojeBahia = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Bahia' }).slice(0, 10);
+  const diasEntre = (a, b) => Math.round((Date.UTC(...b.split('-').map((n, i) => i === 1 ? n - 1 : +n)) - Date.UTC(...a.split('-').map((n, i) => i === 1 ? n - 1 : +n))) / 864e5);
+  const pagadorChave = (p) => (p || '').trim();
+  // Planos reais do convênio (função teste-planos-klingo, só leitura). Devolve { itens: [{valor, rotulo}], total } (no máximo 40, filtrados por `busca`).
+  const FN_PLANOS = 'https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/teste-planos-klingo';
+  async function planos(operadora, busca = '') {
+    try {
+      const r = await fetch(FN_PLANOS, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ operadora, busca }) });
+      const d = await r.json();
+      return d && d.ok ? { itens: d.itens || [], total: d.total || 0, exato: !!d.exato } : { itens: [], total: 0, erro: true };
+    } catch { return { itens: [], total: 0, erro: true }; }
+  }
+  // Consultas oferecidas. As que a API do Klingo não oferece ficam marcadas (a equipe agenda → pré-marcação).
+  async function catalogo() {
+    const c = config();
+    const o = await opcoes();
+    return CATALOGO.map((p) => Object.assign({}, p, { ativo: !c.exames_inativos.includes(p.id), naApi: o.consultasNaApi ? o.consultasNaApi.includes(pid(p.id)) : true }));
+  }
+  // Médicas com horário real para o pagador (e quantos horários passam na regra de antecedência).
+  async function medicos(procId, pagador = '') {
+    const r = await buscarAoVivo(procId, pagadorChave(pagador)), por = new Map();
+    for (const sl of r.slots) { const m = por.get(sl.profId) || { id: sl.profId, nome: sl.profissional, horarios: 0, segurados: 0 }; if (sl.segurada) m.segurados++; else m.horarios++; por.set(sl.profId, m); }
+    return { estado: r.estado, motivo: r.motivo, truncado: !!r.truncado, consultadoEm: r.consultadoEm, lista: [...por.values()].sort((a, b) => a.nome.localeCompare(b.nome)) };
+  }
+  // Médicos que atendem a consulta, pelo cadastro das agendas (função consulta_medicos, só leitura e só nomes): aparecem mesmo sem horário livre.
+  const cadastroMed = new Map();
+  async function medicosCadastro(procId) {
+    const id = pid(procId); if (cadastroMed.has(id)) return cadastroMed.get(id);
+    let nomes = [];
+    try {
+      const r = await fetch('https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/consulta_medicos', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ p_procedimento_id: id }) });
+      const d = r.ok ? await r.json() : []; nomes = (Array.isArray(d) ? d : []).filter((x) => typeof x === 'string' && x.trim()).map((n) => ({ nome: bonito(n) }));
+    } catch { nomes = []; }
+    if (nomes.length) cadastroMed.set(id, nomes);
+    return nomes;
+  }
+  // Horários reais do Klingo, filtrados pela(s) médica(s) escolhida(s) e pela regra de antecedência.
+  function montarDias(r, medico) {
+    const todos = r.slots.filter((x) => !medico || medico === 'qualquer' || x.profId === medico), por = new Map(); let bloqueadosPelaRegra = 0;
+    for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
+    const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
+    return { dias, bloqueadosPelaRegra, existentes: todos.length };
+  }
+  async function disponibilidade({ procId, medico = '', pagador = '' } = {}) {
+    const c = config(), r = await buscarAoVivo(procId, pagadorChave(pagador));
+    if (r.estado === 'indisponivel' || r.estado === 'limite') { const e = new Error('Klingo indisponível'); e.codigo = r.estado; throw e; }
+    const m = montarDias(r, medico);
+    // até onde os horários já vieram (o calendário busca ao vivo os meses depois disso) e até onde dá para buscar
+    const h0 = hojeBahia(), soma = (n) => { const d = new Date(h0 + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    return Object.assign(m, { truncado: !!r.truncado, antecedenciaHoras: c.antecedencia_horas, consultadoEm: r.consultadoEm, carregadoAte: soma(44), buscaAte: soma((JANELA_MAX + 1) * 15 - 1) });
+  }
+  // Horários de UM mês (ano, mes 1..12), ao vivo: busca só as janelas de 15 dias que caem nesse mês.
+  async function disponibilidadeMes({ procId, medico = '', pagador = '', ano, mes } = {}) {
+    const h0 = hojeBahia(), ini = ano + '-' + String(mes).padStart(2, '0') + '-01', fim = ano + '-' + String(mes).padStart(2, '0') + '-' + String(new Date(ano, mes, 0).getDate()).padStart(2, '0');
+    const j0 = Math.max(0, Math.floor(diasEntre(h0, ini) / 15)), j1 = Math.min(JANELA_MAX, Math.floor(diasEntre(h0, fim) / 15));
+    if (j1 < j0 || diasEntre(h0, fim) < 0) return { dias: [] };
+    const js = []; for (let j = j0; j <= j1; j++) js.push(j);
+    const r = await buscarJanelas(procId, pagadorChave(pagador), js);
+    if (r.estado === 'indisponivel' || r.estado === 'limite') { const e = new Error('Klingo indisponível'); e.codigo = r.estado; throw e; }
+    const m = montarDias(r, medico);
+    return { dias: m.dias.filter((d) => d.data >= ini && d.data <= fim), truncado: !!r.truncado };
+  }
+
+  /* ---------- solicitações (marcadas e pré-marcadas) ---------- */
+  const solicitacoes = () => ler(K_SOL, []);
+  const solicitacoesSalvar = (l) => { if (!gravar(K_SOL, l)) { const e = new Error('armazenamento'); e.codigo = 'armazenamento'; throw e; } };
+  const protocolo = () => 'TESTE-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + String(Math.floor(Math.random() * 9000) + 1000);
+  async function marcar(dados, { preMarcacao = false, motivo = '' } = {}) {
+    await espera(700);
+    // Simulação: NÃO chama Klingo, NÃO envia aviso/WhatsApp/e-mail/push. Só grava aqui.
+    const s = {
+      protocolo: protocolo(), criadoEm: new Date().toISOString(), status: preMarcacao ? 'aguardando_equipe' : 'marcado',
+      tipo: preMarcacao ? 'pre_marcacao' : 'marcacao', motivo, remarcacoes: 0, dados,
+      venceEm: preMarcacao ? new Date(Date.now() + config().prazo_pre_horas * 3600e3).toISOString() : null
+    };
+    const l = solicitacoes(); l.unshift(s);
+    try { solicitacoesSalvar(l); }
+    catch (e) {   // não coube (foto da carteirinha): tenta de novo sem a foto; se ainda não couber, avisa o paciente em vez de fingir que gravou
+      if (s.dados && s.dados.fotoCart) { delete s.dados.fotoCart; solicitacoesSalvar(l); s.semFoto = true; } else throw e;
+    }
+    sincronizar();
+    return s;
+  }
+  // "Não quero a pré-marcação": encerra e registra o aviso à equipe para chamar no WhatsApp. SIMULADO: nada é enviado a ninguém.
+  function avisoWhatsapp(dados) {
+    const sol = { protocolo: 'ZAP-TESTE-' + Math.floor(Math.random() * 9000 + 1000), criadoEm: new Date().toISOString(), status: 'aviso_equipe', tipo: 'contato_whatsapp', remarcacoes: 0, dados };
+    const l = solicitacoes(); l.unshift(sol); solicitacoesSalvar(l);
+    sincronizar();
+    return sol;
+  }
+  function solicitacaoAtualizar(proto, mudar) {
+    const l = solicitacoes(); const s = l.find((x) => x.protocolo === proto);
+    if (s) { mudar(s); s.sinc = false; solicitacoesSalvar(l); sincronizar(); }
+    return s;
+  }
+  /* ---------- envio ao painel da equipe (aba "Pré-marcação") ----------
+     Única escrita fora do navegador: chama SÓ a função pre_marcacao_registrar (grava o que o paciente escolheu; sem foto da carteirinha).
+     Não chama Klingo e não dispara aviso. Se a rede falhar, a solicitação fica marcada (sinc=false) e é reenviada na próxima oportunidade. */
+  const PAINEL_URL = 'https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/pre_marcacao_registrar';
+  const PAINEL_KEY = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
+  const chaveNova = () => { try { return crypto.randomUUID().replace(/-/g, '') + Math.random().toString(36).slice(2); } catch { return String(Date.now()) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); } };
+  async function enviarUma(s) {
+    if (!s.chave) s.chave = chaveNova();
+    const d = Object.assign({}, s.dados || {}), e = d.estado || {}; delete d.fotoCart; delete d.estado;
+    // "busca" = o que a pessoa pediu, para a equipe consultar os horários livres no painel (mesma regra de pagador do marcacao.js)
+    const pag = d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' && d.convId && d.convId !== 'nao_sei' && !/^n[aã]o/i.test(String(d.convId)) ? (d.planoId ? d.convId + '#' + d.planoId : d.convId) : '';
+    const med = e.medico && e.medico !== 'qualquer' ? { medicoId: String(e.medico), medicoNome: e.medicoNome || '' } : {};
+    if (d.procId) d.busca = Object.assign({ procId: d.procId, pagador: pag }, med);
+    const corpo = { protocolo: s.protocolo, chave: s.chave, tipo: s.tipo, status: s.status, motivo: s.motivo || d.motivo || '', venceEm: s.venceEm || null, dados: d };
+    const r = await fetch(PAINEL_URL, { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: corpo }) });
+    if (!r.ok) throw new Error('painel ' + r.status);
+  }
+  let enviando = false;
+  async function sincronizar() {
+    if (enviando) return; enviando = true;
+    try {
+      for (const x of solicitacoes().filter((y) => y.sinc !== true).slice(0, 20)) {
+        try { await enviarUma(x); } catch { continue; }
+        const l = solicitacoes(), a = l.find((y) => y.protocolo === x.protocolo);
+        if (a) { a.sinc = true; a.chave = x.chave; gravar(K_SOL, l); }
+      }
+    } finally { enviando = false; }
+  }
+  setTimeout(sincronizar, 1500);
+
+  const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
+
+  window.CSI_SIM = { catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacoesApagarTudo, CATALOGO, iso };
+})();
