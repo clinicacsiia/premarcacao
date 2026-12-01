@@ -1,5 +1,7 @@
-/* CSI WebChat — TESTE: camada de integração SIMULADA (homologação).
-   Nada aqui usa rede: catálogo, convênios, horários, marcação e solicitações são FICTÍCIOS e ficam só neste navegador (localStorage "teste_*").
+/* CSI WebChat — camada de integração (TESTE simulado OU marcação REAL no Klingo, conforme o interruptor do painel).
+   MODO TESTE (padrão): a marcação é SIMULADA: solicitações FICTÍCIAS que ficam só neste navegador (localStorage "teste_*") e vão ao painel como pré-marcações; nada é marcado no Klingo.
+   MODO REAL (o administrador desliga o "ambiente de teste" no painel): marcar / remarcar / cancelar passam pela função pre-marcacao-klingo, que marca DE VERDADE na agenda do Klingo.
+   O CPF e o nascimento nunca passam por aqui: a função de servidor os lê do cadastro do acesso rápido (código do aparelho + PIN destravado).
    O contrato (nomes e formatos) espelha as funções reais do motor, para a troca futura ser pontual:
      catalogo()            ~ chat_exames_buscar / chat_consultas
      convenios()           ~ convênios aceitos e ativos, AO VIVO do banco (função teste-opcoes-klingo, só leitura)
@@ -33,6 +35,27 @@
     'A pré-marcação não garante o horário. Ele só vale depois que a equipe confirmar com você.'
   ];
 
+  /* ---------- modo: teste ou marcação REAL (função pre_marcacao_modo, só leitura, sem dado pessoal) ---------- */
+  const SB_URL = 'https://nrvuynjwcgwpjdptkiay.supabase.co', PAINEL_KEY = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
+  let MODO = { teste: true, conhecido: false, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2, prazo_pre_horas: 24 }, modoP = null, modoEm = 0;
+  const real = () => MODO.conhecido && MODO.teste === false;   // na dúvida (sem rede, sem resposta) vale o TESTE: nada é marcado de verdade
+  function modo(forcar) {
+    if (!forcar && modoP && Date.now() - modoEm < 30000) return modoP;
+    modoEm = Date.now();
+    modoP = (async () => {
+      try {
+        const ac = new AbortController(), t = setTimeout(() => ac.abort(), 8000);
+        try {
+          const r = await fetch(SB_URL + '/rest/v1/rpc/pre_marcacao_modo', { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: '{}', signal: ac.signal });
+          const d = r.ok ? await r.json() : null;
+          if (d && typeof d.teste === 'boolean') { const mudou = !MODO.conhecido || MODO.teste !== d.teste; MODO = Object.assign({}, MODO, d, { conhecido: true }); if (mudou) document.dispatchEvent(new CustomEvent('csi-modo', { detail: MODO })); }
+        } finally { clearTimeout(t); }
+      } catch { /* sem rede: fica como estava (teste, se nunca soube) */ }
+      return MODO;
+    })();
+    return modoP;
+  }
+
   /* ---------- configuração (o que a diretoria vai ajustar) ---------- */
   const CFG_PADRAO = {
     prazo_pre_horas: 24,             // regra configurável: quanto tempo o paciente tem para completar uma pré-marcação (plano, carteirinha, médica e horário)
@@ -42,7 +65,11 @@
     simular_falha: false,            // simula a integração fora do ar
     politica: POLITICA_PADRAO
   };
-  const config = () => Object.assign({}, CFG_PADRAO, ler(K_CFG, {}));
+  const config = () => {
+    const c = Object.assign({}, CFG_PADRAO, ler(K_CFG, {}));
+    if (real()) { c.antecedencia_horas = MODO.antecedencia_horas; c.prazo_pre_horas = MODO.prazo_pre_horas; c.simular_falha = false; c.exames_inativos = []; }   // em produção valem as regras do servidor, não os ajustes de teste deste aparelho
+    return c;
+  };
   const configSalvar = (parcial) => { gravar(K_CFG, Object.assign(config(), parcial)); };
   const configRestaurar = () => { try { localStorage.removeItem(K_CFG); } catch { /* ignora */ } };
 
@@ -170,12 +197,14 @@
   /* ---------- solicitações (marcadas e pré-marcadas) ---------- */
   const solicitacoes = () => ler(K_SOL, []);
   const solicitacoesSalvar = (l) => { if (!gravar(K_SOL, l)) { const e = new Error('armazenamento'); e.codigo = 'armazenamento'; throw e; } };
-  const protocolo = () => 'TESTE-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + String(Math.floor(Math.random() * 9000) + 1000);
-  async function marcar(dados, { preMarcacao = false, motivo = '' } = {}) {
+  const protocolo = (prefixo = 'TESTE') => prefixo + '-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '-' + String(Math.floor(Math.random() * 9000) + 1000);
+  async function marcar(dados, { preMarcacao = false, motivo = '', acesso = null, completando = '' } = {}) {
+    await modo(true);   // confere o modo AGORA: o administrador pode ter mudado o interruptor
+    if (real() && !preMarcacao) return marcarReal(dados, acesso, completando);
     await espera(700);
     // Simulação: NÃO chama Klingo, NÃO envia aviso/WhatsApp/e-mail/push. Só grava aqui.
     const s = {
-      protocolo: protocolo(), criadoEm: new Date().toISOString(), status: preMarcacao ? 'aguardando_equipe' : 'marcado',
+      protocolo: protocolo(real() ? 'CSI' : 'TESTE'), criadoEm: new Date().toISOString(), status: preMarcacao ? 'aguardando_equipe' : 'marcado',
       tipo: preMarcacao ? 'pre_marcacao' : 'marcacao', motivo, remarcacoes: 0, dados,
       venceEm: preMarcacao ? new Date(Date.now() + config().prazo_pre_horas * 3600e3).toISOString() : null
     };
@@ -186,6 +215,59 @@
     }
     sincronizar();
     return s;
+  }
+
+  /* ---------- marcação REAL (só com o teste desligado) ---------- */
+  const aparelho = () => { try { const j = JSON.parse(localStorage.getItem('teste_csi_acesso_v2') || 'null'); return j && typeof j.dev === 'string' ? j.dev : ''; } catch { return ''; } };
+  const FN_KLINGO = SB_URL + '/functions/v1/pre-marcacao-klingo';
+  const erroReal = (motivo, mensagem, extra) => Object.assign(new Error('real'), { real: Object.assign({ motivo, mensagem }, extra || {}) });
+  // Chama a função de servidor. `incertoSeFalhar`: numa MARCAÇÃO, a resposta perdida pode ter marcado de verdade: nunca se diz "falhou", e a equipe confere.
+  async function chamarKlingo(corpo, incertoSeFalhar) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 55000);
+    try {
+      const r = await fetch(FN_KLINGO, { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: ac.signal });
+      let d = null; try { d = await r.json(); } catch { /* corpo vazio */ }
+      if (!d || typeof d !== 'object') return incertoSeFalhar ? { ok: false, motivo: 'incerto', mensagem: 'Não conseguimos confirmar se o horário foi marcado.' } : { ok: false, motivo: 'erro', mensagem: 'Não foi possível concluir agora. Tente de novo.' };
+      return d;
+    } catch {
+      return incertoSeFalhar ? { ok: false, motivo: 'incerto', mensagem: 'Não conseguimos confirmar se o horário foi marcado.' } : { ok: false, motivo: 'rede', mensagem: 'Sem conexão com a internet. Tente de novo.' };
+    } finally { clearTimeout(t); }
+  }
+  const slotServidor = (sl) => ({ data: sl && sl.data, hora: sl && sl.hora, profissionalId: String((sl && sl.profId) || ''), unidade: (sl && sl.unidade) || '' });
+  const pagadorDe = (d) => (d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' && d.convId && d.convId !== 'nao_sei' ? (d.planoId ? d.convId + '#' + d.planoId : d.convId) : '');
+  const slotConfirmado = (slot, d) => Object.assign({}, slot, { profissional: d.profissional ? bonito(d.profissional) : slot.profissional, unidade: d.unidade ? bonito(d.unidade) : slot.unidade });
+  async function marcarReal(dados, acesso, completando) {
+    const dev = aparelho();
+    if (!dev || !acesso) throw erroReal('sem_acesso', 'Para marcar na hora, entre com o seu acesso (celular e PIN).');
+    const antigo = completando ? solicitacoes().find((x) => x.protocolo === completando) : null;   // completar uma pré-marcação: o MESMO protocolo vira a marcação
+    const proto = antigo ? antigo.protocolo : protocolo('CSI'), chave = (antigo && antigo.chave) || chaveNova(), pessoa = acesso.pessoa || 'eu';
+    const d = await chamarKlingo({ acao: 'marcar', token: dev, pessoa, protocolo: proto, chave, consulta: pid(dados.procId), pagador: pagadorDe(dados), slot: slotServidor(dados.slot) }, true);
+    if (!d.ok) throw erroReal(d.motivo, d.mensagem, { protocolo: proto, chave, regra: d.regra });
+    if (antigo) {
+      return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher }; });
+    }
+    const sol = { protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: 0, venceEm: null, real: { pessoa, voucher: d.voucher },
+      dados: Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }) };
+    const l = solicitacoes(); l.unshift(sol);
+    try { solicitacoesSalvar(l); }
+    catch (e) { if (sol.dados.fotoCart) { delete sol.dados.fotoCart; try { solicitacoesSalvar(l); sol.semFoto = true; } catch { /* a marcação já existe no Klingo: segue mesmo sem guardar aqui */ } } }
+    sincronizar();
+    return sol;
+  }
+  async function remarcarReal(proto, dadosNovos) {
+    const s = solicitacoes().find((x) => x.protocolo === proto);
+    if (!s || !s.real || !s.chave) throw erroReal('sem_registro', 'Não foi possível remarcar este pedido por aqui. Fale com a clínica.');
+    const dev = aparelho(); if (!dev) throw erroReal('sem_acesso', 'Entre com o seu acesso (celular e PIN) para remarcar.');
+    const d = await chamarKlingo({ acao: 'remarcar', token: dev, pessoa: s.real.pessoa, protocolo: s.protocolo, chave: s.chave, consulta: pid(s.dados.procId), pagador: pagadorDe(s.dados), slot: slotServidor(dadosNovos.slot) }, true);
+    if (!d.ok) throw erroReal(d.motivo, d.mensagem);
+    return solicitacaoAtualizar(proto, (x) => { x.dados.slot = slotConfirmado(dadosNovos.slot, d); x.remarcacoes = Number.isInteger(d.remarcacoes) ? d.remarcacoes : x.remarcacoes + 1; x.status = 'marcado'; x.real.voucher = d.voucher; });
+  }
+  async function cancelarReal(s) {
+    const dev = aparelho(); if (!dev) throw erroReal('sem_acesso', 'Entre com o seu acesso (celular e PIN) para cancelar.');
+    const d = await chamarKlingo({ acao: 'cancelar', token: dev, pessoa: s.real.pessoa, protocolo: s.protocolo, chave: s.chave }, false);
+    if (!d.ok) throw erroReal(d.motivo, d.mensagem);
+    solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'cancelado'; });
+    return d;
   }
   // "Não quero a pré-marcação": encerra e registra o aviso à equipe para chamar no WhatsApp. SIMULADO: nada é enviado a ninguém.
   function avisoWhatsapp(dados) {
@@ -203,7 +285,6 @@
      Única escrita fora do navegador: chama SÓ a função pre_marcacao_registrar (grava o que o paciente escolheu; sem foto da carteirinha).
      Não chama Klingo e não dispara aviso. Se a rede falhar, a solicitação fica marcada (sinc=false) e é reenviada na próxima oportunidade. */
   const PAINEL_URL = 'https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/pre_marcacao_registrar';
-  const PAINEL_KEY = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
   const chaveNova = () => { try { return crypto.randomUUID().replace(/-/g, '') + Math.random().toString(36).slice(2); } catch { return String(Date.now()) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); } };
   async function enviarUma(s) {
     if (!s.chave) s.chave = chaveNova();
@@ -212,7 +293,7 @@
     const pag = d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' && d.convId && d.convId !== 'nao_sei' && !/^n[aã]o/i.test(String(d.convId)) ? (d.planoId ? d.convId + '#' + d.planoId : d.convId) : '';
     const med = e.medico && e.medico !== 'qualquer' ? { medicoId: String(e.medico), medicoNome: e.medicoNome || '' } : {};
     if (d.procId) d.busca = Object.assign({ procId: d.procId, pagador: pag }, med);
-    const corpo = { protocolo: s.protocolo, chave: s.chave, tipo: s.tipo, status: s.status, motivo: s.motivo || d.motivo || '', venceEm: s.venceEm || null, dados: d };
+    const corpo = { protocolo: s.protocolo, chave: s.chave, tipo: s.tipo, status: s.status, motivo: s.motivo || d.motivo || '', venceEm: s.venceEm || null, dados: d, ...(real() ? { origem: 'piloto' } : {}) };   // em produção o prazo da pré-marcação é decidido pelo servidor
     const r = await fetch(PAINEL_URL, { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: corpo }) });
     if (!r.ok) throw new Error('painel ' + r.status);
   }
@@ -228,6 +309,7 @@
     } finally { enviando = false; }
   }
   setTimeout(sincronizar, 1500);
+  setTimeout(() => modo(true), 100);
 
   /* ---------- status que vem do banco (SÓ LEITURA: função pre_marcacao_consultar) ----------
      O aparelho envia as chaves dos próprios pedidos e o banco devolve apenas o status de cada um (situação, fila da equipe, prazo).
@@ -289,5 +371,5 @@
 
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { modo, modoReal: real, marcarReal, remarcarReal, cancelarReal, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();

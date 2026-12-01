@@ -11,7 +11,7 @@
 </head>
 <body>
 <!-- FLUXOGRAMA: entrada (e-mail e senha da equipe) -> validação (login do banco; só admin/atendente ativo lê e grava)
-     -> processamento (lista os pedidos, busca horários livres no Klingo SÓ LEITURA, registra o agendamento no banco) -> persistência (função pre_marcacao_agendar; nada é lançado no Klingo)
+     -> processamento (lista os pedidos, busca horários livres no Klingo SÓ LEITURA, registra o agendamento no banco; o administrador liga/desliga o ambiente de teste; cancela no Klingo o que o paciente marcou de verdade) -> persistência (funções pre_marcacao_agendar / pre_marcacao_modo_definir; o painel NÃO lança agendamento no Klingo, só cancela o que o paciente marcou pela função pre-marcacao-klingo)
      -> saída (lista, ficha do pedido, mensagem de WhatsApp pronta). Os dados dos pacientes ficam só na memória desta página (não vão para o armazenamento do navegador). -->
 <a class="pular" href="#principal">Pular para o conteúdo</a>
 
@@ -19,7 +19,7 @@
   <div class="cartao-login">
     <img src="../img/logo-csi-simbolo.svg" alt="" width="48" height="48">
     <h1>Painel da equipe</h1>
-    <p class="mudo">Pré-marcações e agendamento · ambiente de <b>TESTE</b></p>
+    <p class="mudo" id="lgSub">Pré-marcações e agendamento · ambiente de <b>TESTE</b></p>
     <p id="lgInfo" class="info-ok" role="status" hidden></p>
     <p id="lgErro" class="erro" role="alert" hidden></p>
 
@@ -55,16 +55,18 @@
 <div id="app" hidden>
   <header class="topo">
     <img src="../img/logo-csi-simbolo.svg" alt="" width="32" height="32">
-    <div class="topo-tit"><b>Painel da equipe</b><small>Pré-marcação · TESTE</small></div>
+    <div class="topo-tit"><b>Painel da equipe</b><small id="topoSub">Pré-marcação · TESTE</small></div>
     <span class="esp"></span>
     <span id="atualizadoEm" class="mudo peq" aria-live="polite"></span>
     <label class="som" title="Tocar um aviso quando chegar pedido novo"><input id="chkSom" type="checkbox"> <span>Som</span></label>
     <button class="bt sec" id="btAtualizar" type="button">Atualizar</button>
     <span id="quem" class="mudo peq"></span>
+    <button class="bt sec" id="btConfig" type="button">⚙ Configurações</button>
     <button class="bt sec" id="btSair" type="button">Sair</button>
   </header>
 
   <main id="principal">
+    <p id="faixaModo" class="faixa-modo" role="status" hidden></p>
     <section class="resumo" id="resumo" aria-label="Resumo"></section>
 
     <div class="barra-filtros">
