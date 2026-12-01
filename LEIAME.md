@@ -153,3 +153,5 @@ A lista de convênios e a de consultas que a API oferece **não são mais uma fo
 - `teste-planos-klingo` e `teste-agenda-klingo` também respeitam `convenio_ativo` (convênio desativado: sem planos e sem horários).
 - **Falha de rede:** a lista não é inventada: aparece só **"Outro convênio"** (texto livre) e as consultas não são bloqueadas (o servidor responde "fora do escopo" quando a API não oferece).
 - Teste: `testes/teste-opcoes-ao-vivo.navegador.mjs` (`npm run test:teste-opcoes-ao-vivo`).
+
+Endereço publicado: https://clinicacsiia.github.io/premarcacao/
