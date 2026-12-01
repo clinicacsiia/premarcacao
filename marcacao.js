@@ -470,7 +470,7 @@
         h('p', { class: 'marc-forte' }, 'A pré-marcação ', h('b', {}, 'não garante o horário'), '. Ele só vale depois que a equipe confirmar.'),
         h('div', { class: 'marc-lista', role: 'radiogroup' },
           opcao({ icone: '✅', titulo: 'Sim, quero a pré-marcação', detalhe: st.passo === 'pre2' ? 'Você diz o melhor horário ou período' : 'Você escolhe consulta, médico(a) e horário preferido', sel: st.pre.aceita === 'sim', onclick: () => { st.pre.aceita = 'sim'; salvar(); if (st.pre.ciencia) redesenhar(); else { redesenhar(); abrirCiencia(); } } }),
-          opcao({ icone: '✖️', titulo: 'Não, obrigado(a)', detalhe: 'A equipe chama você no WhatsApp', sel: st.pre.aceita === 'nao', onclick: () => { st.pre.aceita = 'nao'; salvar(); redesenhar(); } })),
+          opcao({ icone: '✖️', titulo: 'Não, obrigado(a)', detalhe: st.completando ? 'A pré-marcação continua pendente até o prazo' : 'A equipe chama você no WhatsApp', sel: st.pre.aceita === 'nao', onclick: () => { st.pre.aceita = 'nao'; salvar(); redesenhar(); } })),
         st.pre.aceita === 'sim' ? h('div', { style: 'margin-top:14px' },
           st.pre.ciencia ? h('button', { class: 'marc-bt vermelho', type: 'button', id: 'marcCienteOk', disabled: true, style: 'width:100%' }, '✔ Ciência registrada') : h('button', { class: 'marc-bt vermelho', type: 'button', id: 'marcCienteAbrir', style: 'width:100%', onclick: abrirCiencia }, 'Ler as regras e dar ciência'),
           st.pre.ciencia ? h('div', { style: 'margin-top:12px' }, blocoCiencia(st.pre.ciencia)) : null) : null),
@@ -634,6 +634,12 @@
   // "Não" na pré-marcação: encerra e avisa a equipe para chamar no WhatsApp (SIMULADO: nenhum aviso real sai deste ambiente).
   function fim(tipo) {
     const id = st.ident, causas = pendIds(st).filter((x) => x.id !== 'medico_horario').map((x) => x.rotulo);
+    if (tipo === 'whats' && st.completando) {   // já existe uma pré-marcação com dados pendentes: continua PENDENTE (com o mesmo prazo); não vira "equipe avisada"
+      const s0 = S.solicitacoes().find((x) => x.protocolo === st.completando);
+      limpar(); st = novo(id); acompanhar();
+      alert('Tudo bem. Sua pré-marcação continua pendente' + (s0 && s0.venceEm ? ' até ' + prazoTxt(s0.venceEm) : '') + '. Você pode completar quando quiser.');
+      return;
+    }
     if (tipo === 'whats') {
       let sol;
       try {
@@ -686,6 +692,7 @@
     st.passo = ORDEM.find((p) => alvos.includes(p) && aplica[p](st)) || ORDEM.find((p) => !completo[p](st) && aplica[p](st)) || 'resumo';
     salvar(); abrirCasca(); desenhar();
   }
+  const ENCERRADAS = new Set(['cancelado', 'vencido', 'recusado_equipe', 'encerrado_equipe', 'resolvido_equipe']);   // pedidos que já acabaram: o paciente pode apagar da lista
   const ROT = { marcado: ['Marcado', 'ok'], aguardando_equipe: ['Pré-marcado · aguardando equipe', 'pre'], confirmado_equipe: ['Confirmado pela equipe', 'ok'], recusado_equipe: ['Equipe não conseguiu confirmar', 'nao'], cancelado: ['Cancelado', 'cancel'], atendimento_humano: ['Enviado ao atendimento', 'nao'], aviso_equipe: ['Equipe avisada · vai chamar no WhatsApp', 'nao'], vencido: ['Prazo encerrado', 'nao'], resolvido_equipe: ['Atendido pela equipe', 'ok'], encerrado_equipe: ['Encerrado pela equipe', 'cancel'] };
 
   /* ---------- status que se atualiza sozinho (lê do banco; ver S.atualizarStatus) ----------
@@ -712,10 +719,11 @@
     document.getElementById('marcProg').hidden = true;
     const novos = new Set(l.filter((x) => x.novo).map((x) => x.protocolo));
     mostrar('Suas solicitações', 'Suas marcações e pré-marcações neste aparelho.', h('div', {}, h('p', { class: 'sub', style: 'font-size:13px;margin:0 0 10px' }, h('span', { id: 'marcAtual' }, txtAtual()), ' ', h('button', { class: 'marc-link', type: 'button', style: 'padding:0;min-height:0;font-size:13px', onclick: atualizarAcomp }, 'Atualizar agora')), ...(l.length ? l.map((s) => {
-      const r = ROT[s.status] || [s.status, 'nao'], d = s.dados || {}, pode = s.status === 'marcado' || s.status === 'confirmado_equipe';
+      const r0 = ROT[s.status] || [s.status, 'nao'], d = s.dados || {}, faltaDado = s.status === 'aguardando_equipe' && !s.equipe && !!(d.pendencias && d.pendencias.length),
+        r = faltaDado ? ['Pendente · faltam dados', 'pre'] : r0, encerrada = ENCERRADAS.has(s.status), pode = s.status === 'marcado' || s.status === 'confirmado_equipe';
       const q = d.slot ? (s.status === 'aguardando_equipe' ? 'Horário desejado (provisório): ' : '') + `${dataBonita(d.slot.data)}, ${d.slot.hora}` : s.status === 'aviso_equipe' ? 'A equipe vai chamar você no WhatsApp ' + (d.paciente && d.paciente.telefone || '') : d.mensagem ? 'Mensagem enviada' : 'Horário a confirmar pela equipe';
       const pend = s.status === 'aguardando_equipe', venceu = pend && s.venceEm && Date.parse(s.venceEm) < Date.now();
-      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), s.status === 'aguardando_equipe' && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')), S.modoReal() && s.tipo === 'marcacao' && !s.real && (s.status === 'marcado' || s.status === 'confirmado_equipe') ? h('p', { class: 'sub', style: 'margin:6px 0 0;color:#8c1d18' }, 'Marcação de teste: não vale na clínica.') : null,
+      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), (s.status === 'aguardando_equipe' || s.status === 'aviso_equipe') && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, s.status === 'aviso_equipe' ? 'Faltou informar: ' : 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')), encerrada ? h('div', { style: 'margin-top:10px' }, h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: () => apagarSolicitacao(s) }, 'Apagar da lista')) : null, S.modoReal() && s.tipo === 'marcacao' && !s.real && (s.status === 'marcado' || s.status === 'confirmado_equipe') ? h('p', { class: 'sub', style: 'margin:6px 0 0;color:#8c1d18' }, 'Marcação de teste: não vale na clínica.') : null,
         pend && s.venceEm ? h('p', { style: 'margin:6px 0;font-size:14px;color:' + (venceu ? '#8c1d18' : '#6e4700') }, venceu ? 'Prazo para completar encerrado (' + prazoTxt(s.venceEm) + ').' : 'Complete até ' + prazoTxt(s.venceEm) + ' (' + faltam(s.venceEm) + ').') : null,
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
           pend && !venceu && s.dados.estado ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => completar(s) }, 'Completar agora') : null,
@@ -724,10 +732,21 @@
           pend && !venceu && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.venceEm = new Date(Date.now() - 1000).toISOString(); }); acompanhar(); } }, '[Teste] simular: o prazo venceu') : null,
           s.status === 'aguardando_equipe' && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'confirmado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe confirmou') : null,
           s.status === 'aguardando_equipe' && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'recusado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe não conseguiu') : null));
-    }) : [h('div', { class: 'marc-info' }, 'Você ainda não tem solicitações. Faça uma marcação e ela aparece aqui.')])),
+    }).concat(l.filter((x) => ENCERRADAS.has(x.status)).length > 1 ? [h('button', { class: 'marc-link', type: 'button', onclick: apagarEncerradas }, 'Apagar todas as encerradas (' + l.filter((x) => ENCERRADAS.has(x.status)).length + ')')] : []) : [h('div', { class: 'marc-info' }, 'Você ainda não tem solicitações. Faça uma marcação e ela aparece aqui.')])),
       { progresso: false, foco: !silencioso, botoes: [h('button', { class: 'marc-bt', type: 'button', onclick: () => { if (!ctx.ident) { fechar(); return; } if (!st) st = novo(ctx.ident); desenhar(); } }, ctx.ident ? 'Nova marcação' : 'Voltar e identificar-se')] });
     if (silencioso && corpo) corpo.scrollTop = rolagem;
     S.marcarVisto(); atualizarEntrada();
+  }
+  // Apagar da lista: só tira do aparelho (o registro na clínica continua). Só vale para o que já terminou.
+  function apagarSolicitacao(s) {
+    if (!ENCERRADAS.has(s.status) || !confirm('Apagar esta solicitação da lista? Ela só some deste aparelho.')) return;
+    try { S.solicitacaoRemover(s.protocolo); } catch { alert('Não foi possível apagar agora. Tente de novo.'); return; }
+    acompanhar();
+  }
+  function apagarEncerradas() {
+    const l = S.solicitacoes().filter((x) => ENCERRADAS.has(x.status)); if (!l.length || !confirm('Apagar da lista as ' + l.length + ' solicitações encerradas? Elas só somem deste aparelho.')) return;
+    try { l.forEach((x) => S.solicitacaoRemover(x.protocolo)); } catch { alert('Não foi possível apagar agora. Tente de novo.'); return; }
+    acompanhar();
   }
   // Cancelar: se foi marcado de verdade no Klingo, cancela lá primeiro; só então muda aqui.
   async function cancelarSolicitacao(s, botao) {
