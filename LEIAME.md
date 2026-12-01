@@ -216,3 +216,23 @@ Endereço publicado: https://clinicacsiia.github.io/premarcacao/
 - "Fazer pré-marcação" sem escolher médico grava "Tanto faz"; o resumo mostra "Tanto faz · a equipe escolhe". Nunca fica em branco.
 - Período e dia preferidos continuam sendo perguntados depois do médico e não filtram a lista.
 - Teste: `testes/marcacao-medico.test.cjs`.
+
+## Correções do relatório de testes de 01/12/2026 (v20261201h)
+Relatório: 3 altas, 8 médias, 10 baixas. O que mudou (e o que NÃO se resolve só com código está no fim):
+- **Adulto ("Para mim")**: só vê a *Consulta pediátrica pré-natal* (`paraAdulto` em `CATALOGO`) e um aviso com o WhatsApp da clínica para o resto. Antes via só consultas de criança e o pedido ia para a Desenvoar.
+- **Rascunho**: guarda a data (`salvoEm`); só vale para a **mesma pessoa** (tipo, nome, criança, celular) e por **12 h**; recente e da mesma pessoa → pergunta "Continuar de onde parou?" (Continuar / Começar de novo). Rascunho de remarcar/completar abandonado não volta; consulta que a pessoa não pode marcar derruba o rascunho.
+- **Cadastro de filho** (`acesso/`): recusa nascimento anterior ao do responsável e idade ≥ 18 anos (`IDADE_MAX_FILHO`, no topo de `lerFilho`; **confirmar com a clínica o limite**). Os botões "Para quem" mostram nome completo e idade.
+- **Meus dados**: faixa "AMBIENTE DE TESTE" (some com a marcação real ligada) e botão "← Voltar ao início".
+- **Indicador do topo**: "Online" / "Instável" (laranja) / "Offline" (só se o servidor confirmar) / "Status indisponível" (nosso servidor não respondeu, ex.: chamada bloqueada no teste) / "Sem internet".
+- **Etapas**: total estável (`etapasPrevistas`); sem total na 1ª etapa (caminho ainda desconhecido); barra não anda para trás; remarcar não mostra etapas nem "Recomeçar".
+- **Ciência**: o botão não fica mais desabilitado (parecia ativo): sem a caixa marcada mostra "Marque a caixa…". O pop-up não repete a lista e o prazo da tela de trás.
+- **Calendário**: o dia selecionado e a contagem são os do **mês exibido**; durante a busca ao vivo os dias ficam inativos; "dia anterior/próximo" partem do mês exibido.
+- **Preferências**: um só conjunto de filtros (os do calendário saíram) e só os dias da semana em que há horário.
+- **Remarcar**: começa pelo(a) mesmo(a) médico(a) (id do Klingo ou, se só houver o nome, `nome:<nome>`), com "Ver os horários de todos(as)"; a seta ← volta para "Suas solicitações".
+- **Janelas próprias** (`dialogo()` em `marcacao.js`, também em `window.CSI_MARCACAO.dialogo`) no lugar de `confirm`/`alert`: "Sim, cancelar" / "Manter marcação". Vale para cancelar, apagar, recomeçar, apagar dados do teste e Sair.
+- **Convênios**: acento e sigla corrigidos só na tela ("Bradesco Saúde", "SulAmérica", "SUS"), ordem alfabética, busca (lista longa), carregamento com texto e lista buscada enquanto a pessoa escolhe o pagamento. **Planos**: ordem natural e acento ("OPÇÕES"). Texto "Não sei agora" igual ao botão.
+- **Resumo/resultado/solicitações**: data com ano, linha "Unidade", "Corrigir" em Paciente e Contato, médico e unidade no card "Confirmado pela equipe". Comprovante: "Computador Windows · Chrome" em vez de "Win32".
+- **Layout**: faixa de teste em uma linha no celular; janelas ficam por cima da faixa (título e × aparecem); "Olá, Nome!" não quebra o "!"; rodapé da janela de configurações sempre visível; logos com texto alternativo; "CRM-BA 24778 · CBR" (**confirmar o texto com o responsável técnico**).
+- **Não resolvido só com código**: (1) o teste usa o mesmo Supabase da produção (precisa de um projeto/branch de homologação); (2) a lista de planos já vem **limitada a 40 e em ordem de texto** da função `teste-planos-klingo` (fora deste repositório): corrigir lá com ordem numérica; (3) nomes internos na lista de convênios ("Sus Curso", "Sin Solutions Solução", "Hospital Santa Izabel", "Bradesco Operadora") vêm do cadastro `klingo_plano_map`; (4) o **endereço da Desenvoar** não está neste repositório: "Sobre a clínica" mostra só o da CSI; (5) pagamento antes da consulta é decisão de produto (ver "Nova ordem").
+- Testes novos: `testes/marcacao-correcoes.test.cjs` (e casos em `acesso-cadastro.test.cjs`). Os testes antigos agora abrem o rascunho clicando em "Continuar" e fecham as janelas próprias em vez de `confirm`.
+

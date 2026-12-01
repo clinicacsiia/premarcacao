@@ -75,8 +75,8 @@ body.marc-aberta { overflow: hidden; }
 .marc-chip { min-height: 44px; padding: 0 16px; border-radius: 22px; border: 2px solid var(--csi-border-strong, #cfd6df); background: #fff; font: inherit; font-weight: 650; cursor: pointer; }
 .marc-chip[aria-checked="true"] { border-color: var(--csi-primary, #0088cc); background: var(--csi-primary-soft, #e6f4fb); }
 .marc-area { width: 100%; box-sizing: border-box; min-height: 110px; font: inherit; font-size: 16.5px; padding: 12px; border: 2px solid var(--csi-border-strong, #cfd6df); border-radius: 12px; }
-.marc-modal { position: fixed; inset: 0; z-index: 99998; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
-.marc-modal > div { background: #fff; width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px 24px; box-sizing: border-box; }
+.marc-modal { position: fixed; inset: 0; z-index: 100001; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+.marc-modal > div { background: #fff; width: 100%; max-width: 560px; max-height: 88vh; max-height: 88dvh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px 24px; box-sizing: border-box; }
 .marc-modal h2 { margin: 0 0 10px; font-size: 19px; }
 .marc-modal label.l { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--csi-border, #eaedf1); font-size: 15.5px; }
 .marc-modal select { font: inherit; padding: 8px; border-radius: 8px; }
@@ -123,6 +123,11 @@ body.marc-aberta { overflow: hidden; }
 
 /* pop-up de ciência (centralizado) */
 .marc-modal.marc-pop { align-items: center; padding: 16px; box-sizing: border-box; font-family: var(--font-family, system-ui, sans-serif); color: var(--csi-text-main, #333); }
-.marc-modal.marc-pop > div { border-radius: 18px; max-height: 92vh; }
+.marc-modal.marc-pop > div { border-radius: 18px; max-height: 92vh; max-height: 92dvh; }
 .marc-pop .marc-bt { width: 100%; margin: 4px 0 6px; flex: none; }
 .marc-pop h2 { font-size: 21px; outline: none; color: var(--csi-sidebar-bg, #1e3a5f); }
+
+/* janela de configurações: os botões ficam sempre visíveis no rodapé, mesmo em tela baixa (antes "Pronto" ficava cortado) */
+.marc-rodape-fixo { position: sticky; bottom: 0; display: flex; gap: 8px; flex-wrap: wrap; margin: 16px -16px -24px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--csi-border, #eaedf1); }
+.marc-rodape-fixo .marc-bt { flex: 1 1 140px; }
+.marc-dlg-bts { display: grid; gap: 8px; }

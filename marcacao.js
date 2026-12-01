@@ -16,13 +16,56 @@
   };
   const dinheiro = (n) => 'R$ ' + Number(n).toFixed(2).replace('.', ',');
   const dataBonita = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }); };
+  // Com o ano: resumo, resultado e "Suas solicitações" (uma data de janeiro de 2027 não pode parecer de 2026).
+  const dataComAno = (d) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
   const NAO_SEI = 'nao_sei';
   const pl = (n, um, varios) => n + ' ' + (n === 1 ? um : (varios || um + 's'));   // plural correto: 1 médica, 2 médicas
+  const WHATS_CLINICA = 'https://wa.me/5571999803806';
+
+  /* ---------- janelas próprias (no lugar de confirm/alert do navegador, que dizem "OK/Cancelar" e confundem) ----------
+     dialogo({ titulo, texto, sim, nao, perigo }) devolve uma Promise: true = botão "sim"; false = "nao", Esc ou toque fora.
+     Sem `nao` é só um aviso. O foco começa no botão seguro ("nao"). */
+  function dialogo({ titulo, texto, sim = 'OK', nao = '', perigo = false }) {
+    return new Promise((ok) => {
+      const antes = document.activeElement;
+      const bSim = h('button', { class: 'marc-bt' + (perigo ? ' vermelho' : ''), type: 'button', id: 'marcDlgSim' }, sim);
+      const bNao = nao ? h('button', { class: 'marc-bt sec', type: 'button', id: 'marcDlgNao' }, nao) : null;
+      const fundo = h('div', { class: 'marc-modal marc-pop', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'marcDlgTitulo', 'aria-describedby': texto ? 'marcDlgTexto' : null },
+        h('div', {}, h('h2', { id: 'marcDlgTitulo', tabindex: '-1' }, titulo), texto ? h('p', { class: 'marc-forte', id: 'marcDlgTexto' }, texto) : null, bNao, bSim));
+      const fim = (v) => { document.removeEventListener('keydown', tecla, true); fundo.remove(); try { if (antes && antes.focus) antes.focus(); } catch { /* ignora */ } ok(v); };
+      const tecla = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fim(false); return; }
+        if (e.key === 'Tab') { const f = [bNao, bSim].filter(Boolean), i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && (i === f.length - 1 || i < 0)) { e.preventDefault(); f[0].focus(); } }
+      };
+      bSim.addEventListener('click', () => fim(true));
+      if (bNao) bNao.addEventListener('click', () => fim(false));
+      fundo.addEventListener('click', (e) => { if (e.target === fundo) fim(false); });
+      document.addEventListener('keydown', tecla, true);
+      document.body.append(fundo);
+      setTimeout(() => (bNao || bSim).focus(), 30);
+    });
+  }
+
+  // "Computador Windows · Chrome", "Android 13 · SM-S901B · Chrome", "iPhone · Safari": o paciente entende; "Win32" não.
+  function descreverAparelho() {
+    const n = navigator, ua = n.userAgent || '', plat = (n.userAgentData && n.userAgentData.platform) || n.platform || '';
+    const am = ua.match(/Android\s([\d.]+)(?:;\s*([^)]+))?/), modelo = am && am[2] ? am[2].replace(/\sBuild.*$/, '').trim() : '';
+    let so = '', pc = false;
+    if (am) so = 'Android ' + am[1] + (modelo.length > 1 ? ' · ' + modelo : '');
+    else if (/iPhone/.test(ua)) so = 'iPhone'; else if (/iPad/.test(ua)) so = 'iPad';
+    else if (/Windows/i.test(ua) || /^Win/i.test(plat)) { so = 'Windows'; pc = true; }
+    else if (/CrOS/.test(ua)) { so = 'Chromebook'; pc = true; }
+    else if (/Mac/i.test(ua) || /^Mac/i.test(plat)) { so = 'Mac'; pc = true; }
+    else if (/Linux/i.test(ua) || /Linux/i.test(plat)) { so = 'Linux'; pc = true; }
+    const nav = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+    const txt = (pc ? 'Computador ' : '') + so + (nav ? (so ? ' · ' : '') + nav : '');
+    return txt || 'não identificado';
+  }
 
   /* ---------- estado (nada se perde ao avançar, voltar ou corrigir) ---------- */
   const novo = (ident) => ({ ident, passo: 'pagto', hist: [], tipo: 'consulta', procId: '', procNome: '', procTipo: '', procAtivo: true, medico: '', medicoNome: '', preco: null, preparo: '', pagto: '', convId: '', convNome: '', plano: '', planoId: '', cart: { anexada: false, semAgora: false, foto: '' }, slot: null, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: false, retorno: false, remarcando: '' });
   let st = null, ctx = { catalogo: null };
-  const salvar = () => { try { localStorage.setItem(K_EST, JSON.stringify(st)); } catch { try { const c = JSON.parse(JSON.stringify(st)); c.cart.foto = ''; localStorage.setItem(K_EST, JSON.stringify(c)); } catch { /* ignora */ } } };
+  const salvar = () => { if (st) st.salvoEm = Date.now(); try { localStorage.setItem(K_EST, JSON.stringify(st)); } catch { try { const c = JSON.parse(JSON.stringify(st)); c.cart.foto = ''; localStorage.setItem(K_EST, JSON.stringify(c)); } catch { /* ignora */ } } };
   const limpar = () => { try { localStorage.removeItem(K_EST); } catch { /* ignora */ } };
 
   /* ---------- regras (a tela só pergunta; quem decide é aqui + a configuração da integração) ---------- */
@@ -73,6 +116,21 @@
   const ORDEM = ['pagto', 'conv', 'plano', 'cart', 'pre', 'proc', 'medico', 'horario', 'pre2', 'prefer', 'regras', 'resumo'];
   const NOMES = { proc: 'Consulta', medico: 'Médico(a)', pagto: 'Pagamento', conv: 'Convênio', plano: 'Plano', cart: 'Carteirinha', horario: 'Horário', pre: 'Pré-marcação', pre2: 'Pré-marcação', prefer: 'Preferências', regras: 'Condições', resumo: 'Resumo' };
   const aplicaveis = () => ORDEM.filter((p) => aplica[p](st));
+  // Etapas "previstas" para o contador: o total só muda quando a própria pessoa troca de caminho (Convênio, "Não sei", sem horário),
+  // e não a cada resposta. Antes ele passava de 7 para 6, 8, 9, 10 e a barra chegava a andar para trás.
+  function etapasPrevistas() {
+    const s = st, cv = s.pagto === 'convenio', cfg = S.config(), l = ['pagto'];
+    if (cv) { l.push('conv'); if (s.convId !== NAO_SEI) { l.push('plano'); if (s.plano !== NAO_SEI && cfg.exigir_carteirinha) l.push('cart'); } }
+    // Caminho de pré-marcação = só quando a pessoa JÁ decidiu por ele ("Não sei", "Não tenho agora", consulta só da equipe). Carteirinha ainda não enviada não conta.
+    const pre = !s.procAtivo || s.pagto === NAO_SEI || (cv && (s.convId === NAO_SEI || s.plano === NAO_SEI || (cfg.exigir_carteirinha && s.cart.semAgora && !s.cart.anexada)));
+    if (pre) l.push('pre');
+    l.push('proc', 'medico');
+    if (pre) l.push('prefer'); else { l.push('horario'); if (s.semHorario) l.push('pre2', 'prefer'); }
+    l.push('regras', 'resumo');
+    return l;
+  }
+  // Consulta que esta pessoa pode marcar: criança, todas; adulto ("Para mim"), só a pré-natal. O resto é só para criança.
+  const consultaPermitida = (ident, procId) => { const p = S.CATALOGO.find((x) => x.id === procId); return !!p && (!ident || ident.tipo === 'filho' || !!p.paraAdulto); };
 
   /* ---------- casca da tela ---------- */
   let raiz, corpo, rodape, progTxt, progBarra, btnVoltar;
@@ -83,7 +141,7 @@
     corpo = h('main', { class: 'marc-corpo', id: 'marcCorpo', 'aria-live': 'polite' });
     rodape = h('footer', { class: 'marc-rodape' });
     raiz = h('div', { id: 'marc', hidden: true, role: 'region', 'aria-label': 'Sistema de marcação' },
-      h('header', { class: 'marc-topo' }, btnVoltar, h('img', { src: 'img/logo-csi-simbolo.svg', alt: 'CSI' }), h('span', { class: 'esp' })),
+      h('header', { class: 'marc-topo' }, btnVoltar, h('img', { src: 'img/logo-csi-simbolo.svg', alt: 'CSI – Clínica de Saúde e Imagem' }), h('span', { class: 'esp' })),
       h('div', { class: 'marc-prog', id: 'marcProg' }, h('div', { class: 'txt' }, progTxt, h('button', { class: 'marc-link', type: 'button', style: 'padding:0;min-height:0;font-size:13px', onclick: recomecar }, 'Recomeçar')), h('div', { class: 'barra', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100 }, progBarra)),
       corpo, rodape);
     document.body.append(raiz);
@@ -94,10 +152,14 @@
   function mostrar(titulo, sub, conteudo, { botoes, progresso = true, foco = true } = {}) {
     document.getElementById('marcProg').hidden = !progresso;
     if (progresso) {
-      const lista = aplicaveis(), i = Math.max(0, lista.indexOf(st.passo));
-      progTxt.textContent = `Etapa ${i + 1} de ${lista.length} · ${NOMES[st.passo] || ''}`;
-      progBarra.style.width = Math.round(((i + 1) / lista.length) * 100) + '%';
-      progBarra.parentNode.setAttribute('aria-valuenow', Math.round(((i + 1) / lista.length) * 100));
+      let lista = etapasPrevistas(), i = lista.indexOf(st.passo);
+      if (i < 0) { lista = aplicaveis(); i = Math.max(0, lista.indexOf(st.passo)); }
+      const frac = Math.max((i + 1) / lista.length, st.progMin || 0);   // a barra não anda para trás enquanto a pessoa avança (voltar zera)
+      st.progMin = frac;
+      // Na 1ª etapa o caminho ainda é desconhecido (Particular ou Convênio): sem total, para não dar um número que muda logo em seguida.
+      progTxt.textContent = st.pagto ? `Etapa ${i + 1} de ${lista.length} · ${NOMES[st.passo] || ''}` : `Etapa ${i + 1} · ${NOMES[st.passo] || ''}`;
+      progBarra.style.width = Math.round(frac * 100) + '%';
+      progBarra.parentNode.setAttribute('aria-valuenow', Math.round(frac * 100));
     }
     const sel = [];
     if (progresso && st) {
@@ -120,16 +182,17 @@
   /* ---------- navegação ---------- */
   function irPara(p, { empilhar = true } = {}) { if (empilhar && st.passo && st.passo !== p) st.hist.push(st.passo); st.passo = p; salvar(); desenhar(); }
   function voltar() {
+    if (st && !st.hist.length && (st.remarcando || st.completando)) { limpar(); st = null; acompanhar(); return; }   // remarcar/completar vêm de "Suas solicitações": a seta volta para lá, não para o início
     if (!st || !st.hist.length) { fechar(); return; }
-    st.retorno = false; st.passo = st.hist.pop(); salvar(); desenhar();
+    st.retorno = false; st.progMin = 0; st.passo = st.hist.pop(); salvar(); desenhar();
   }
   // Registro de ciência da pré-marcação: data/hora e aparelho.
   function registrarCiencia() {
-    const n = navigator, ua = n.userAgent || '', am = ua.match(/Android\s([\d.]+)(?:;\s*([^)]+))?/), agora = new Date();
+    const ua = navigator.userAgent || '', agora = new Date();
     let fuso = ''; try { fuso = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch {}
     return {
       em: agora.toISOString(), emTexto: agora.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' }), fuso,
-      aparelho: am ? `Android ${am[1]}${am[2] ? ' · ' + am[2].replace(/\sBuild.*$/, '') : ''}` : (n.platform || 'não identificado'),
+      aparelho: descreverAparelho(),
       navegador: ua.slice(0, 160)
     };
   }
@@ -149,10 +212,11 @@
   function validar() {
     const p = st.passo;
     if (p === 'proc' && !st.procId) return 'Escolha a consulta.';
+    if (p === 'proc' && !consultaPermitida(st.ident, st.procId)) return 'Esta consulta é só para criança. Para você, escolha a pediátrica pré-natal ou fale com a clínica pelo WhatsApp.';
     if (p === 'medico' && !st.medico && !st.semHorario) return 'Escolha o(a) médico(a) ou toque em "Tanto faz".';
     if (p === 'pagto' && !st.pagto) return 'Escolha Particular ou Convênio.';
     if (p === 'conv' && !st.convId) return 'Escolha o convênio, ou toque em "Não sei".';
-    if (p === 'plano' && !st.plano) return 'Escolha o plano, ou toque em "Não sei".';
+    if (p === 'plano' && !st.plano) return 'Escolha o plano, ou toque em "Não sei agora".';
     if (p === 'cart' && !completo.cart(st)) return 'Envie a foto da carteirinha ou toque em "Não tenho agora".';
     if (p === 'horario' && !completo.horario(st)) return 'Escolha um dia e um horário, ou toque em "Nenhum desses horários serve".';
     if ((p === 'pre' || p === 'pre2') && !st.pre.aceita) return 'Responda Sim ou Não.';
@@ -227,7 +291,7 @@
   const dataCurta = (iso) => { const p = parteData(iso); return new Date(p.y, p.m - 1, p.d).toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }); };
   // dias = [{ data: 'AAAA-MM-DD', horarios: [{ hora, min, profissional, ... }] }] (já filtrados pela regra de antecedência).
   // carregarMes(ano, mes 1..12) -> Promise<dias> (opcional): busca ao vivo os meses depois de `carregadoAte`, até `buscaAte`.
-  function calendario({ dias, marcado, aoEscolher, mostrarMedico, diaInicial, carregarMes, carregadoAte, buscaAte }) {
+  function calendario({ dias, marcado, aoEscolher, mostrarMedico, diaInicial, carregarMes, carregadoAte, buscaAte, semFiltros }) {
     dias = dias.slice();
     const F = { per: '', dow: [] }, agora = new Date(), hoje = isoDe(agora.getFullYear(), agora.getMonth() + 1, agora.getDate());
     let todos = dias.map((d) => d.data), dowTem = [];
@@ -257,23 +321,31 @@
     const trocarMes = (n) => { mes += n; manterMes = true; pintar(); garantirMes(mes); };
     function pintar() {
       const dv = filtrar(), livres = new Set(dv.map((d) => d.data));
-      if (!livres.has(diaSel)) { diaSel = dv[0] ? dv[0].data : ''; if (diaSel && !manterMes) mes = mesIdx(diaSel); }
-      manterMes = false;
-      const carregando = buscando === mes, erroMes = falhou.has(mes);
+      let carregando = buscando === mes, erroMes = falhou.has(mes);
+      // O dia escolhido tem de estar no mês que aparece na tela. Trocou de mês: vai para o 1º dia com horário DESSE mês (ou fica sem dia, nunca preso a outro mês).
+      if (!livres.has(diaSel) || (manterMes && mesIdx(diaSel) !== mes)) {
+        const doMes = carregando ? null : dv.find((d) => mesIdx(d.data) === mes);
+        if (doMes) diaSel = doMes.data;
+        else if (!manterMes && dv[0]) { diaSel = dv[0].data; mes = mesIdx(diaSel); }   // abriu num mês vazio: pula para o primeiro mês com horário
+        else diaSel = '';
+      }
+      manterMes = false; carregando = buscando === mes; erroMes = falhou.has(mes);
       const chip = (rot, on, fn) => h('button', { class: 'marc-chip', type: 'button', role: 'checkbox', 'aria-checked': String(on), style: 'min-height:40px;padding:0 14px', onclick: fn }, rot);
-      const filtros = h('div', { class: 'marc-chips', 'aria-label': 'Filtros' }, chip('Manhã', F.per === 'manha', () => { F.per = F.per === 'manha' ? '' : 'manha'; pintar(); }), chip('Tarde', F.per === 'tarde', () => { F.per = F.per === 'tarde' ? '' : 'tarde'; pintar(); }),
+      const filtros = semFiltros ? null : h('div', { class: 'marc-chips', 'aria-label': 'Filtros' }, chip('Manhã', F.per === 'manha', () => { F.per = F.per === 'manha' ? '' : 'manha'; pintar(); }), chip('Tarde', F.per === 'tarde', () => { F.per = F.per === 'tarde' ? '' : 'tarde'; pintar(); }),
         ...dowTem.map((w) => chip(SEM3[w], F.dow.includes(w), () => { F.dow = F.dow.includes(w) ? F.dow.filter((x) => x !== w) : F.dow.concat(w); pintar(); })));
-      const total = dv.reduce((n, x) => n + x.horarios.length, 0);
-      const y = Math.floor(mes / 12), m0 = mes % 12, vazios = new Date(y, m0, 1).getDay(), nDias = new Date(y, m0 + 1, 0).getDate(), cel = [];
+      const y = Math.floor(mes / 12), m0 = mes % 12;
+      const dvMes = dv.filter((d) => mesIdx(d.data) === mes), total = dvMes.reduce((n, x) => n + x.horarios.length, 0);   // a contagem é a do mês que está na tela
+      const vazios = new Date(y, m0, 1).getDay(), nDias = new Date(y, m0 + 1, 0).getDate(), cel = [];
       for (let i = 0; i < vazios; i++) cel.push(h('span', { class: 'marc-cal-vazio', 'aria-hidden': 'true' }));
       for (let d = 1; d <= nDias; d++) {
-        const iso = isoDe(y, m0 + 1, d), livre = livres.has(iso), rot = new Date(y, m0, d).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+        const iso = isoDe(y, m0 + 1, d), livre = livres.has(iso) && !carregando, rot = new Date(y, m0, d).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
         cel.push(h('button', { class: 'marc-cal-dia' + (livre ? ' livre' : '') + (iso === diaSel ? ' sel' : '') + (iso === hoje ? ' hoje' : ''), type: 'button', disabled: !livre, 'aria-pressed': livre ? String(iso === diaSel) : null,
           'aria-label': rot + (livre ? ', tem horário' : todos.includes(iso) ? ', fora dos filtros' : ', sem horário'), onclick: () => irDia(iso) }, String(d)));
       }
-      const i = dv.findIndex((d) => d.data === diaSel), ant = dv[i - 1], prox = dv[i + 1], d = dv.find((x) => x.data === diaSel);
+      const ref = diaSel || isoDe(y, m0 + 1, 1), ant = [...dv].reverse().find((x) => x.data < ref), prox = dv.find((x) => x.data > ref), d = dv.find((x) => x.data === diaSel);
+      const filtrosAtivos = !!(F.per || F.dow.length);
       caixa.replaceChildren(...[
-        h('p', { class: 'sub', style: 'margin:0 0 6px', id: 'marcContagem' }, dv.length ? `${pl(total, 'horário')} em ${pl(dv.length, 'dia')}. Toque num dia em verde.` : 'Nenhum horário com esses filtros. Toque num filtro para tirá-lo.'),
+        h('p', { class: 'sub', style: 'margin:0 0 6px', id: 'marcContagem' }, carregando ? 'Buscando os horários de ' + MESES[m0] + '…' : dvMes.length ? `${pl(total, 'horário')} em ${pl(dvMes.length, 'dia')} de ${MESES[m0]}. Toque num dia em verde.` : dv.length ? `Nenhum horário em ${MESES[m0]}${filtrosAtivos ? ' com esses filtros' : ''}.` : 'Nenhum horário com esses filtros. Toque num filtro para tirá-lo.'),
         filtros,
         dv[0] && diaSel !== dv[0].data ? h('button', { class: 'marc-bt sec', type: 'button', id: 'marcMaisProximo', style: 'width:100%;min-height:44px;font-size:15px;margin-bottom:10px', onclick: () => irDia(dv[0].data) }, '⚡ Ir para o dia mais próximo: ' + dataCurta(dv[0].data)) : null,
         h('div', { class: 'marc-cal-topo' }, h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Mês anterior', disabled: mes <= minM, onclick: () => trocarMes(-1) }, '‹'), h('b', { 'aria-live': 'polite' }, MESES[m0].charAt(0).toUpperCase() + MESES[m0].slice(1) + ' de ' + y), h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Próximo mês', disabled: mes >= maxM, onclick: () => trocarMes(1) }, '›')),
@@ -283,7 +355,7 @@
         erroMes ? h('div', { class: 'marc-aviso', id: 'marcMesErro', style: 'text-align:center' }, 'Não conseguimos buscar os horários de ' + MESES[m0] + '. ', h('button', { class: 'marc-link', type: 'button', onclick: () => garantirMes(mes) }, 'Tentar de novo')) : null,
         !carregando && !erroMes && !cel.some((c) => c.classList && c.classList.contains('livre')) ? h('p', { class: 'sub', id: 'marcMesVazio', style: 'margin:6px 0 0;text-align:center' }, 'Sem horário em ' + MESES[m0] + (mes < maxM ? '. Toque em › para ver o próximo mês.' : '.')) : null,
         h('p', { class: 'marc-cal-leg' }, h('i', { class: 'marc-cal-amostra', 'aria-hidden': 'true' }), ' Dia com horário disponível'),
-        h('div', { class: 'marc-cal-passo' }, h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Dia anterior com horário', disabled: !ant, onclick: () => irDia(ant.data) }, '‹'), h('b', { id: 'marcDiaSel' }, diaSel ? dataBonita(diaSel) : 'Nenhum dia'), h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Próximo dia com horário', disabled: !prox, onclick: () => irDia(prox.data) }, '›')),
+        h('div', { class: 'marc-cal-passo' }, h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Dia anterior com horário', disabled: !ant, onclick: () => irDia(ant.data) }, '‹'), h('b', { id: 'marcDiaSel' }, diaSel ? dataBonita(diaSel) : carregando ? 'Buscando…' : 'Escolha um dia em verde'), h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Próximo dia com horário', disabled: !prox, onclick: () => irDia(prox.data) }, '›')),
         h('div', { class: 'marc-horas', role: 'radiogroup', 'aria-label': 'Horários' }, ...(d ? d.horarios.map((hr) => h('button', { class: 'marc-hora', type: 'button', role: 'radio', 'aria-checked': String(!!marcado(d.data, hr)), onclick: () => { aoEscolher(d.data, hr); pintar(); } }, hr.hora, mostrarMedico ? h('small', { style: 'display:block;font-weight:500;font-size:12px' }, hr.profissional.split(' ')[0]) : null)) : []))].filter(Boolean));
     }
     pintar();
@@ -293,18 +365,22 @@
 
   /* ---------- pop-up de ciência da pré-marcação: regras, caixa "li e estou ciente" e um só toque para seguir ---------- */
   function abrirCiencia() {
-    const causas = pendIds(st).filter((x) => x.id !== 'medico_horario').map((x) => x.rotulo), horas = S.config().prazo_pre_horas;
+    const horas = S.config().prazo_pre_horas;
     const chk = h('input', { type: 'checkbox', id: 'marcCienteChk' });
-    const bt = h('button', { class: 'marc-bt vermelho', type: 'button', id: 'marcCiente', disabled: true, onclick: () => { st.pre.ciencia = registrarCiencia(); salvar(); fecharPop(false); continuar(); } }, 'Estou ciente e quero continuar');
-    chk.addEventListener('change', () => { bt.disabled = !chk.checked; });
+    const aviso = h('p', { class: 'marc-erro', id: 'marcCienteErro', role: 'alert', style: 'margin:0 0 6px' });
+    // O botão NÃO fica desabilitado: desabilitado parecia ativo e não explicava nada. Sem a caixa marcada, o clique mostra o que falta.
+    const bt = h('button', { class: 'marc-bt vermelho', type: 'button', id: 'marcCiente', onclick: () => {
+      if (!chk.checked) { aviso.textContent = 'Marque a caixa “Li as regras e estou ciente” para continuar.'; chk.focus(); return; }
+      st.pre.ciencia = registrarCiencia(); salvar(); fecharPop(false); continuar();
+    } }, 'Estou ciente e quero continuar');
+    chk.addEventListener('change', () => { if (chk.checked) aviso.textContent = ''; });
     const volta = h('button', { class: 'marc-link', type: 'button', id: 'marcCienteVoltar', onclick: () => fecharPop(true) }, 'Voltar');
+    // A lista do que a equipe confirma e o prazo já estão na tela de trás: aqui só o essencial, sem repetir o texto.
     const fundo = h('div', { class: 'marc-modal marc-pop', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'marcPopTitulo' },
       h('div', {}, h('h2', { id: 'marcPopTitulo', tabindex: '-1' }, 'Antes de continuar'),
-        h('div', { class: 'marc-aviso' }, 'O seu pedido fica guardado por ', h('b', {}, horas + ' horas'), '. Só seguimos com ele no sistema da clínica depois que você mandar todos os arquivos que faltam (fotos e documentos). Passado o prazo, o pedido vence e você faz um novo.'),
-        causas.length ? h('div', { class: 'marc-info', style: 'font-size:15px' }, h('b', {}, 'A equipe vai confirmar com você:'), h('ul', { class: 'marc-regras', style: 'margin:4px 0 0' }, ...causas.map((t) => h('li', { style: 'font-size:15px' }, t)))) : null,
-        h('p', { class: 'marc-forte' }, 'A pré-marcação ', h('b', {}, 'não garante o horário'), '. Ele só vale depois que a equipe confirmar com você.'),
+        h('p', { class: 'marc-forte' }, 'O seu pedido fica guardado por ', h('b', {}, horas + ' horas'), '. A pré-marcação ', h('b', {}, 'não garante o horário'), ': ele só vale depois que a equipe confirmar com você.'),
         h('label', { class: 'marc-chk' }, chk, h('span', {}, 'Li as regras e estou ciente.')),
-        bt, h('div', { style: 'text-align:center' }, volta)));
+        aviso, bt, h('div', { style: 'text-align:center' }, volta)));
     const tecla = (e) => {
       if (e.key === 'Escape') { fecharPop(true); return; }
       if (e.key === 'Tab') { const f = [chk, bt, volta].filter((x) => !x.disabled); const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && (i === f.length - 1 || i < 0)) { e.preventDefault(); f[0].focus(); } }
@@ -321,7 +397,8 @@
       mostrar('Qual consulta?', 'Carregando…', h('div', { class: 'marc-lista' }, h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }) });
       ctx.catalogo = await S.catalogo();
       if (st.passo !== 'proc') return;
-      const itens = ctx.catalogo.filter((p) => p.tipo === 'consulta').sort((a, b) => (b.naApi - a.naApi) || 0);
+      const adulto = st.ident.tipo !== 'filho';   // "Para mim": o site só agenda a pediátrica pré-natal para o adulto; as outras consultas são para criança
+      const itens = ctx.catalogo.filter((p) => p.tipo === 'consulta' && (!adulto || p.paraAdulto)).sort((a, b) => (b.naApi - a.naApi) || 0);
       const busca = h('input', { class: 'marc-busca', type: 'search', placeholder: 'Buscar pelo nome', 'aria-label': 'Buscar consulta', autocomplete: 'off' });
       const lista = h('div', { class: 'marc-lista', role: 'radiogroup' });
       const pintar = () => {
@@ -333,7 +410,9 @@
         })) : [h('p', { class: 'sub' }, 'Nada encontrado. Tente outra palavra.')]));
       };
       busca.addEventListener('input', pintar); pintar();
-      mostrar('Qual consulta?', `Atendimento ${st.ident.tipo === 'filho' ? 'para ' + (st.ident.nomeCrianca || 'a criança') : 'para você'}.`, h('div', {}, busca, lista), { botoes: botoesPadrao(), foco: false });
+      const avisoAdulto = adulto ? h('div', { class: 'marc-aviso', id: 'marcAvisoAdulto' }, 'Para você, marcamos por aqui só a consulta pediátrica pré-natal. Para outro atendimento, fale com a clínica pelo ',
+        h('a', { href: WHATS_CLINICA, target: '_blank', rel: 'noopener', style: 'color:inherit;font-weight:800' }, 'WhatsApp'), '.') : null;
+      mostrar('Qual consulta?', `Atendimento ${st.ident.tipo === 'filho' ? 'para ' + (st.ident.nomeCrianca || 'a criança') : 'para você'}.`, h('div', {}, avisoAdulto, itens.length > 4 ? busca : null, lista), { botoes: botoesPadrao(), foco: false });
     },
     async medico() {
       const pre = !!motivoAntesDoHorario(st);   // pré-marcação desde o início (pagamento/convênio/plano desconhecido)
@@ -390,18 +469,32 @@
         ...d.lista.map((x) => opcao({ icone: '👩‍⚕️', titulo: x.nome, detalhe: x.horarios ? pl(x.horarios, 'horário disponível', 'horários disponíveis') : 'Sem horário livre agora', off: !x.horarios, sel: st.medico === x.id, onclick: () => set(x.id, x.nome) }))), barraAtualizar(d)), { botoes: botoesPadrao(), foco: false });
     },
     pagto() {
+      if (!ctx.convenios && !ctx.convPre) { ctx.convPre = S.convenios().then((l) => { if (l.length > 1) ctx.convenios = l; }).catch(() => {}).then(() => { ctx.convPre = null; }); }   // a lista demora alguns segundos: já vai buscando
       const o = (v, ic, t, d) => opcao({ icone: ic, titulo: t, detalhe: d, sel: st.pagto === v, onclick: () => { st.pagto = v; if (v !== 'convenio') { st.convId = ''; st.convNome = ''; st.plano = ''; st.planoId = ''; st.cart = { anexada: false, semAgora: false, foto: '' }; } invalidarHorario(); st.medico = ''; st.medicoNome = ''; salvar(); redesenhar(); } });
       const part = st.pagto === 'particular' && st.preco != null ? h('div', { class: 'marc-info' }, `Valor particular de ${st.procNome}: `, h('b', {}, dinheiro(st.preco)), ' (valor fictício de teste).') : null;
       mostrar('Como será o pagamento?', `Atendimento ${st.ident.tipo === 'filho' ? 'para ' + (st.ident.nomeCrianca || 'a criança') : 'para você'}`, h('div', {}, h('div', { class: 'marc-lista', role: 'radiogroup' },
         o('particular', '💳', 'Particular', 'Pago direto à clínica'), o('convenio', '🏥', 'Convênio', 'Plano de saúde')), part), { botoes: botoesPadrao() });
     },
     async conv() {
-      if (!ctx.convenios) { mostrar('Qual é o seu convênio?', '', h('div', { class: 'marc-lista' }, h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }) }); ctx.convenios = await S.convenios(); }
+      let lista = ctx.convenios;
+      if (!lista) {
+        mostrar('Qual é o seu convênio?', 'Carregando os convênios…', h('div', { class: 'marc-lista', 'aria-busy': 'true' }, h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false });
+        try { if (ctx.convPre) await ctx.convPre; } catch { /* segue para a busca normal */ }
+        lista = ctx.convenios || await S.convenios();
+        if (lista.length > 1) ctx.convenios = lista;   // só guarda lista de verdade: se a busca falhou (só "Outro convênio"), tenta de novo na próxima vez
+      }
       if (st.passo !== 'conv') return;
-      const set = (id, nome) => { if (st.convId !== id) { st.plano = ''; st.planoId = ''; st.cart = { anexada: false, semAgora: false, foto: '' }; invalidarHorario(); st.medico = ''; st.medicoNome = ''; } st.convId = id; st.convNome = nome; salvar(); if (id === NAO_SEI) continuar(); else redesenhar(); };   // "Não sei" já segue para a pré-marcação
-      mostrar('Qual é o seu convênio?', '', h('div', { class: 'marc-lista', role: 'radiogroup' },
-        ...ctx.convenios.map((c) => opcao({ icone: '🏥', titulo: c.nome, sel: st.convId === c.id, onclick: () => set(c.id, c.nome) })),
-        opcao({ icone: '❓', titulo: 'Não sei', detalhe: 'Deixe uma pré-marcação e complete depois', sel: st.convId === NAO_SEI, onclick: () => set(NAO_SEI, 'Não sei') })), { botoes: botoesPadrao(), foco: false });
+      const semAcc = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      const busca = h('input', { class: 'marc-busca', type: 'search', id: 'marcConvBusca', placeholder: 'Buscar o convênio pelo nome', 'aria-label': 'Buscar convênio', autocomplete: 'off' });
+      const caixa = h('div', { class: 'marc-lista', role: 'radiogroup' });
+      const set = (id, nome) => { if (st.convId !== id) { st.plano = ''; st.planoId = ''; st.cart = { anexada: false, semAgora: false, foto: '' }; invalidarHorario(); st.medico = ''; st.medicoNome = ''; } st.convId = id; st.convNome = nome; salvar(); erro(''); if (id === NAO_SEI) continuar(); else pintar(); };   // "Não sei" já segue para a pré-marcação
+      const pintar = () => {
+        const q = semAcc(busca.value.trim()), vis = lista.filter((c) => !q || semAcc(c.nome).includes(q));
+        caixa.replaceChildren(...(vis.length ? vis.map((c) => opcao({ icone: '🏥', titulo: c.nome, sel: st.convId === c.id, onclick: () => set(c.id, c.nome) })) : [h('p', { class: 'sub' }, 'Nenhum convênio com esse nome. Tente outras letras ou toque em "Não sei".')]),
+          opcao({ icone: '❓', titulo: 'Não sei', detalhe: 'Deixe uma pré-marcação e complete depois', sel: st.convId === NAO_SEI, onclick: () => set(NAO_SEI, 'Não sei') }));
+      };
+      busca.addEventListener('input', pintar); pintar();
+      mostrar('Qual é o seu convênio?', lista.length > 8 ? `${pl(lista.length - 1, 'convênio')} na lista. Busque pelo nome ou role a lista.` : '', h('div', {}, lista.length > 8 ? busca : null, caixa), { botoes: botoesPadrao(), foco: false });
     },
     async plano() {
       const nomeConv = st.convNome, op = st.convId;
@@ -424,7 +517,7 @@
       const pintar = (r, texto) => {
         ultimo = r; ultimoTexto = texto;
         nota.textContent = r.total > r.itens.length ? `Mostrando ${r.itens.length} de ${r.total} planos${texto ? ' para "' + texto + '"' : ''}. Digite mais letras para achar o seu.` : `${pl(r.total, 'plano')} do ${nomeConv}.`;
-        lista.replaceChildren(...(r.itens.length ? r.itens.map((p) => opcao({ icone: '📄', titulo: p.rotulo, sel: st.planoId === p.valor, onclick: () => escolher(p.valor, p.rotulo) })) : [h('p', { class: 'sub' }, 'Nenhum plano com esse nome. Tente outras letras ou toque em "Não sei".')]));
+        lista.replaceChildren(...(r.itens.length ? r.itens.map((p) => opcao({ icone: '📄', titulo: p.rotulo, sel: st.planoId === p.valor, onclick: () => escolher(p.valor, p.rotulo) })) : [h('p', { class: 'sub' }, 'Nenhum plano com esse nome. Tente outras letras ou toque em "Não sei agora".')]));
       };
       busca.addEventListener('input', () => { clearTimeout(tempo); const q = busca.value.trim(), n = ++seq; tempo = setTimeout(async () => { const r = await S.planos(op, q); if (n === seq && st.passo === 'plano') pintar(r, q); }, 300); });
       refrescar = () => pintar(ultimo, ultimoTexto);
@@ -458,7 +551,7 @@
         st.cart.semAgora && !st.cart.anexada ? h('div', { class: 'marc-aviso' }, `Sem a foto, você faz uma pré-marcação e tem ${S.config().prazo_pre_horas} horas para enviá-la.`) : null), { botoes: botoesPadrao() });
     },
     async horario() {
-      const carregando = () => mostrar('Escolha o dia e o horário', `${st.procNome}`, h('div', { 'aria-busy': 'true' }, h('p', { class: 'sub' }, 'Consultando horários disponíveis…'), h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false });
+      const carregando = () => mostrar('Escolha o dia e o horário', `${st.procNome}`, h('div', { 'aria-busy': 'true' }, h('p', { class: 'sub' }, 'Consultando horários disponíveis…'), h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false, progresso: !st.remarcando });
       carregando();
       let r;
       try { r = await S.disponibilidade({ procId: st.procId, medico: st.medico, pagador: pagador(st) }); }
@@ -467,7 +560,7 @@
         mostrar('Não conseguimos consultar os horários', 'A agenda não respondeu agora.', h('div', {},
           h('div', { class: 'marc-aviso' }, st.remarcando ? 'Você pode tentar de novo. Enquanto isso, o seu horário atual continua valendo.' : 'Você pode tentar de novo ou deixar uma pré-marcação para a equipe confirmar com você.'),
           h('button', { class: 'marc-bt sec', type: 'button', onclick: () => desenhar() }, 'Tentar de novo')),
-          { botoes: [st.hist.length ? h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar, style: 'flex:0 0 34%' }, 'Voltar') : null, st.remarcando ? h('button', { class: 'marc-bt', type: 'button', onclick: () => { limpar(); st = null; acompanhar(); } }, 'Manter o meu horário') : h('button', { class: 'marc-bt', type: 'button', onclick: () => { st.slot = null; st.semHorario = 'A agenda não respondeu.'; salvar(); continuar(); } }, 'Fazer pré-marcação')] });
+          { botoes: [st.hist.length ? h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar, style: 'flex:0 0 34%' }, 'Voltar') : null, st.remarcando ? h('button', { class: 'marc-bt', type: 'button', onclick: () => { limpar(); st = null; acompanhar(); } }, 'Manter o meu horário') : h('button', { class: 'marc-bt', type: 'button', onclick: () => { st.slot = null; st.semHorario = 'A agenda não respondeu.'; salvar(); continuar(); } }, 'Fazer pré-marcação')], progresso: !st.remarcando });
         return;
       }
       if (st.passo !== 'horario') return;
@@ -489,10 +582,11 @@
       const regra = r.antecedenciaHoras ? h('div', { class: 'marc-aviso' }, `Pelo site, só marcamos com pelo menos ${r.antecedenciaHoras} horas de antecedência.`, r.bloqueadosPelaRegra ? ' Os horários mais próximos só a equipe pode confirmar.' : '') : null;
       mostrar(semRegra ? 'Sem horários pelo site' : 'Escolha o dia e o horário', st.procNome + (st.slot ? '' : ''), h('div', {}, avisoDesejado, regra0, regra, cortada,
         semRegra ? h('div', { class: 'marc-aviso' }, 'Não há horário livre com a antecedência mínima. Você pode deixar uma pré-marcação.') : cal,
+        st.remarcando && st.medico !== 'qualquer' ? h('button', { class: 'marc-link', type: 'button', id: 'marcVerTodos', onclick: () => { invalidarHorario(); st.medico = 'qualquer'; st.medicoNome = 'Tanto faz'; salvar(); desenhar(); } }, 'Ver os horários de todos(as) os médicos(as)') : null,
         st.remarcando
           ? h('button', { class: 'marc-link', type: 'button', onclick: () => { limpar(); st = null; acompanhar(); } }, 'Manter o meu horário atual')
           : h('button', { class: 'marc-link', type: 'button', onclick: () => { st.slot = null; st.semHorario = semRegra ? 'Não há horários livres dentro da regra de antecedência.' : 'Nenhum dos horários oferecidos serviu.'; salvar(); continuar(); } }, semRegra ? 'Quero fazer uma pré-marcação' : 'Nenhum desses horários serve')),
-        { botoes: botoesPadrao({ off: semRegra }), foco: false });
+        { botoes: botoesPadrao({ off: semRegra }), foco: false, progresso: !st.remarcando });
     },
     pre() {
       const causas = pendIds(st).filter((x) => x.id !== 'medico_horario').map((x) => x.rotulo);
@@ -522,12 +616,14 @@
       if (st.passo !== 'prefer') return;
       const per = (v, t) => h('button', { class: 'marc-chip', type: 'button', role: 'radio', 'aria-checked': String(st.pre.periodo === v), onclick: () => { st.pre.periodo = st.pre.periodo === v ? '' : v; salvar(); redesenhar(); } }, t);
       const dia = (v, t) => h('button', { class: 'marc-chip', type: 'button', role: 'checkbox', 'aria-checked': String(st.pre.dias.includes(v)), onclick: () => { st.pre.dias = st.pre.dias.includes(v) ? st.pre.dias.filter((x) => x !== v) : st.pre.dias.concat(v); salvar(); redesenhar(); } }, t);
+      const DIAS_SEM = [['seg', 'Seg', 1], ['ter', 'Ter', 2], ['qua', 'Qua', 3], ['qui', 'Qui', 4], ['sex', 'Sex', 5], ['sab', 'Sáb', 6]];
+      const dowComHorario = r && r.dias.length ? new Set(r.dias.map((d) => parteData(d.data).w)) : null;   // não oferece dia da semana em que o(a) médico(a) não atende
       const blocoPeriodo = h('div', {}, h('p', { class: 'sub', style: 'margin:14px 0 4px' }, r && r.dias.length ? 'Ou, se preferir, diga só o melhor período' : 'Melhor período'), h('div', { class: 'marc-chips', role: 'radiogroup' }, per('manha', 'Manhã'), per('tarde', 'Tarde'), per('qualquer', 'Tanto faz')),
-        h('p', { class: 'sub', style: 'margin-bottom:4px' }, 'Dias da semana (opcional)'), h('div', { class: 'marc-chips' }, ...[['seg', 'Seg'], ['ter', 'Ter'], ['qua', 'Qua'], ['qui', 'Qui'], ['sex', 'Sex'], ['sab', 'Sáb']].map(([v, t]) => dia(v, t))));
+        h('p', { class: 'sub', style: 'margin-bottom:4px' }, 'Dias da semana (opcional)'), h('div', { class: 'marc-chips' }, ...DIAS_SEM.filter(([v, , w]) => !dowComHorario || dowComHorario.has(w) || st.pre.dias.includes(v)).map(([v, t]) => dia(v, t))));
       let seletor = null;
       if (r && r.dias.length) {   // com horário real: calendário em verde para a pessoa já escolher; sem horário, segue só com período e dias (abaixo)
         const proc0 = st.procId, med0 = st.medico, pag0 = referencia ? 'Particular' : pagador(st);
-        const cal = calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregadoAte: r.carregadoAte, buscaAte: r.buscaAte,
+        const cal = calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregadoAte: r.carregadoAte, buscaAte: r.buscaAte, semFiltros: true,   // período e dias ficam só embaixo ("Ou, se preferir"): um conjunto de preferências, não dois
           carregarMes: S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null,
           marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
           aoEscolher: (data, hr) => { st.slot = st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional ? null : { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; salvar(); erro(''); } });
@@ -546,19 +642,29 @@
     resumo() {
       const pre = !!motivoPre(st), id = st.ident;
       const pagtoTxt = st.pagto === 'particular' ? 'Particular' + (st.preco != null ? ' · ' + dinheiro(st.preco) : '') : st.pagto === 'convenio' ? `Convênio: ${st.convId === NAO_SEI ? 'não sei' : st.convNome}${st.convId !== NAO_SEI ? ' · plano: ' + (st.plano === NAO_SEI ? 'não sei' : st.plano) : ''}` : 'Não sei';
-      const lin = (rot, val, passo) => h('tr', {}, h('td', {}, rot), h('td', {}, h('b', {}, val), passo ? h('button', { class: 'marc-link ed', type: 'button', style: 'min-height:0;padding:0', onclick: () => { st.retorno = true; irPara(passo); } }, 'Corrigir') : null));
-      const quando = st.slot ? `${dataBonita(st.slot.data)}, ${st.slot.hora}` + (st.slot.local ? ` · ${st.slot.local}` : '') + (st.slot.unidade ? ` · ${st.slot.unidade}` : '') : pre ? `Pré-marcação · ${{ manha: 'manhã', tarde: 'tarde', qualquer: 'qualquer período' }[st.pre.periodo] || ''}${st.pre.dias.length ? ' · ' + st.pre.dias.join(', ') : ''}` : '';
+      const lin = (rot, val, passo) => h('tr', {}, h('td', {}, rot), h('td', {}, h('b', {}, val), passo ? h('button', { class: 'marc-link ed', type: 'button', style: 'min-height:0;padding:0', onclick: () => { if (passo === 'ident') { corrigirDados(); return; } st.retorno = true; irPara(passo); } }, 'Corrigir') : null));
+      const quando = st.slot ? `${dataComAno(st.slot.data)}, ${st.slot.hora}` : pre ? `Pré-marcação · ${{ manha: 'manhã', tarde: 'tarde', qualquer: 'qualquer período' }[st.pre.periodo] || ''}${st.pre.dias.length ? ' · ' + st.pre.dias.join(', ') : ''}` : '';
       mostrar('Confira os dados', null, h('div', {},
         h('div', { class: 'marc-tipo ' + (pre ? 'pre' : 'ok') }, pre ? 'PRÉ-MARCAÇÃO · ainda não confirmada' : 'MARCAÇÃO'),
         h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {},
-          lin('Paciente', id.tipo === 'filho' ? id.nomeCrianca : id.nome), id.tipo === 'filho' ? lin('Responsável', id.nome) : null, lin('Contato', id.telefone + ' · ' + id.email),
+          lin('Paciente', id.tipo === 'filho' ? id.nomeCrianca : id.nome, 'ident'), id.tipo === 'filho' ? lin('Responsável', id.nome) : null, lin('Contato', id.telefone + ' · ' + id.email, 'ident'),
           lin('Pagamento', pagtoTxt, 'pagto'), lin('Consulta', st.procNome, 'proc'), lin(pre ? 'Médico(a) de interesse' : 'Médico(a)', st.slot ? st.slot.profissional : (!st.medico || st.medico === 'qualquer') ? 'Tanto faz · a equipe escolhe' : st.medicoNome, 'medico'),
           aplica.cart(st) ? lin('Carteirinha', st.cart.anexada ? 'Foto enviada' : 'Não enviada', 'cart') : null,
-          lin(pre ? (st.slot ? 'Horário desejado' : 'Preferência') : 'Data e horário', quando + (pre && st.slot ? ' (provisório)' : ''), pre ? (st.slot || st.pre.periodo ? 'prefer' : 'pre') : 'horario')))),
+          lin(pre ? (st.slot ? 'Horário desejado' : 'Preferência') : 'Data e horário', quando + (pre && st.slot ? ' (provisório)' : ''), pre ? (st.slot || st.pre.periodo ? 'prefer' : 'pre') : 'horario'),
+          st.slot && (st.slot.unidade || st.slot.local) ? lin('Unidade', [st.slot.unidade, st.slot.local].filter(Boolean).join(' · ')) : null))),
         pre ? h('div', { class: 'marc-aviso' }, h('b', {}, 'A equipe vai confirmar: '), (pendencias(st).length ? pendencias(st) : [motivoPre(st)]).join('; ')) : null),
         { botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar, style: 'flex:0 0 34%' }, 'Voltar'), h('button', { class: 'marc-bt verde', type: 'button', id: 'marcConfirmar', onclick: confirmar }, pre ? 'Confirmar pré-marcação' : 'Confirmar marcação')] });
     }
   };
+  // "Corrigir" em Paciente/Contato: esses dados vêm da tela inicial ou de "Meus dados" (acesso rápido), não de uma etapa daqui.
+  async function corrigirDados() {
+    const acesso = !!(st.ident && st.ident.acesso);
+    const ok = await dialogo({ titulo: 'Corrigir seus dados?', texto: acesso ? 'Vamos abrir “Meus dados”, onde você atualiza nome, telefone e e-mail. O que você já escolheu fica guardado neste aparelho.' : 'Vamos voltar à tela inicial. Lá, toque em “Não sou eu” e digite os dados de novo. O que você já escolheu fica guardado neste aparelho.', sim: 'Corrigir', nao: 'Voltar ao resumo' });
+    if (!ok) return;
+    salvar();
+    if (acesso) { navegar('acesso/?ir=dados'); return; }
+    fechar();
+  }
   function redesenhar() { const y = corpo ? corpo.scrollTop : 0; desenhar(); if (corpo) corpo.scrollTop = y; }   // para quem toca numa opção de lista longa: a tela não volta ao topo
   function desenhar() { pararAcomp(); clearInterval(tMed); tMed = null; if (!st || !st.ident) { fechar(); return; } ajustarTopo(); btnVoltar.hidden = false; const f = TELAS[st.passo]; if (f) f(); else irPara('pagto', { empilhar: false }); }
 
@@ -669,7 +775,7 @@
     if (tipo === 'whats' && st.completando) {   // já existe uma pré-marcação com dados pendentes: continua PENDENTE (com o mesmo prazo); não vira "equipe avisada"
       const s0 = S.solicitacoes().find((x) => x.protocolo === st.completando);
       limpar(); st = novo(id); acompanhar();
-      alert('Tudo bem. Sua pré-marcação continua pendente' + (s0 && s0.venceEm ? ' até ' + prazoTxt(s0.venceEm) : '') + '. Você pode completar quando quiser.');
+      dialogo({ titulo: 'Tudo bem', texto: 'Sua pré-marcação continua pendente' + (s0 && s0.venceEm ? ' até ' + prazoTxt(s0.venceEm) : '') + '. Você pode completar quando quiser.' });
       return;
     }
     if (tipo === 'whats') {
@@ -692,9 +798,9 @@
     }[tipo];
     const d = s && s.dados;
     mostrar(info[1], null, h('div', {}, h('div', { class: 'marc-status ' + tipo }, h('div', { class: 'grande', 'aria-hidden': 'true' }, info[0]), h('h1', { tabindex: '-1', id: 'marcTitulo2', style: 'margin:8px 0 4px' }, tipo === 'pre' ? 'PRÉ-MARCAÇÃO registrada' : tipo === 'ok' ? 'MARCAÇÃO confirmada' : tipo === 'whats' ? 'Equipe avisada' : 'Sem solicitação'), h('p', { style: 'margin:0' }, info[2])),
-      s ? h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {}, h('tr', {}, h('td', {}, 'Protocolo'), h('td', {}, h('b', {}, s.protocolo))), tipo === 'whats' ? h('tr', {}, h('td', {}, 'WhatsApp'), h('td', {}, h('b', {}, d.paciente.telefone))) : h('tr', {}, h('td', {}, 'Consulta'), h('td', {}, h('b', {}, d.procNome))), d.slot && d.slot.profissional ? h('tr', {}, h('td', {}, 'Médico(a)'), h('td', {}, h('b', {}, d.slot.profissional))) : null,
-        tipo === 'pre' && d.slot ? h('tr', {}, h('td', {}, 'Horário desejado'), h('td', {}, h('b', {}, `${dataBonita(d.slot.data)}, ${d.slot.hora} (provisório)`))) : null,
-        h('tr', {}, h('td', {}, tipo === 'ok' ? 'Data e horário' : 'Situação'), h('td', {}, h('b', {}, tipo === 'ok' && d.slot ? `${dataBonita(d.slot.data)}, ${d.slot.hora}` : tipo === 'whats' ? 'A equipe vai chamar você' : 'Aguardando confirmação da equipe'))))) ) : null,
+      s ? h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {}, h('tr', {}, h('td', {}, 'Protocolo'), h('td', {}, h('b', {}, s.protocolo))), tipo === 'whats' ? h('tr', {}, h('td', {}, 'WhatsApp'), h('td', {}, h('b', {}, d.paciente.telefone))) : h('tr', {}, h('td', {}, 'Consulta'), h('td', {}, h('b', {}, d.procNome))), d.slot && d.slot.profissional ? h('tr', {}, h('td', {}, 'Médico(a)'), h('td', {}, h('b', {}, d.slot.profissional))) : null, d.slot && d.slot.unidade ? h('tr', {}, h('td', {}, 'Unidade'), h('td', {}, h('b', {}, d.slot.unidade))) : null,
+        tipo === 'pre' && d.slot ? h('tr', {}, h('td', {}, 'Horário desejado'), h('td', {}, h('b', {}, `${dataComAno(d.slot.data)}, ${d.slot.hora} (provisório)`))) : null,
+        h('tr', {}, h('td', {}, tipo === 'ok' ? 'Data e horário' : 'Situação'), h('td', {}, h('b', {}, tipo === 'ok' && d.slot ? `${dataComAno(d.slot.data)}, ${d.slot.hora}` : tipo === 'whats' ? 'A equipe vai chamar você' : 'Aguardando confirmação da equipe'))))) ) : null,
       tipo === 'ok' && s && s.real && s.real.primeiraVez ? h('div', { class: 'marc-aviso', id: 'marcPrimeiraVez' }, h('b', {}, 'Primeira vez na clínica: '), 'criamos o seu pré-cadastro. A recepção completa os seus dados quando você chegar. Chegue 15 minutos antes e leve um documento com foto' + (d && d.pagto === 'convenio' ? ' e a carteirinha do convênio' : '') + '.') : null,
       d && d.pendencias && d.pendencias.length ? h('div', { class: 'marc-aviso' }, h('b', {}, 'A equipe vai confirmar com você: '), d.pendencias.join('; ')) : null,
       tipo === 'pre' && d && d.preferencia && d.preferencia.ciencia ? blocoCiencia(d.preferencia.ciencia) : null,
@@ -707,6 +813,8 @@
   /* ---------- acompanhamento ---------- */
   const prazoTxt = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const faltam = (iso) => { const ms = Date.parse(iso) - Date.now(); if (ms <= 0) return 'prazo encerrado'; const h2 = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h2 ? `faltam ${h2} h ${m} min` : `faltam ${m} min`; };
+  // Médico(a) e unidade do horário (ex.: o que a equipe confirmou), para o card não ficar só com data e hora.
+  const quemUnidade = (d) => { const sl = d.slot || {}, med = sl.profissional || (d.medico && d.medico !== 'qualquer' ? d.medicoNome : ''); return [med, sl.unidade].filter(Boolean).join(' · '); };
   const ALVO = { pagamento: 'pagto', convenio: 'conv', plano: 'plano', carteirinha: 'cart', medico_horario: 'medico', procedimento: 'proc' };
   // Reabre a pré-marcação no primeiro item que falta, com tudo o que já foi preenchido.
   function completar(s) {
@@ -753,9 +861,9 @@
     mostrar('Suas solicitações', 'Suas marcações e pré-marcações neste aparelho.', h('div', {}, h('p', { class: 'sub', style: 'font-size:13px;margin:0 0 10px' }, h('span', { id: 'marcAtual' }, txtAtual()), ' ', h('button', { class: 'marc-link', type: 'button', style: 'padding:0;min-height:0;font-size:13px', onclick: atualizarAcomp }, 'Atualizar agora')), ...(l.length ? l.map((s) => {
       const r0 = ROT[s.status] || [s.status, 'nao'], d = s.dados || {}, faltaDado = s.status === 'aguardando_equipe' && !s.equipe && !!(d.pendencias && d.pendencias.length),
         r = faltaDado ? ['Pendente · faltam dados', 'pre'] : r0, encerrada = ENCERRADAS.has(s.status), pode = s.status === 'marcado' || s.status === 'confirmado_equipe';
-      const q = d.slot ? (s.status === 'aguardando_equipe' ? 'Horário desejado (provisório): ' : '') + `${dataBonita(d.slot.data)}, ${d.slot.hora}` : s.status === 'aviso_equipe' ? 'A equipe vai chamar você no WhatsApp ' + (d.paciente && d.paciente.telefone || '') : d.mensagem ? 'Mensagem enviada' : 'Horário a confirmar pela equipe';
+      const q = d.slot ? (s.status === 'aguardando_equipe' ? 'Horário desejado (provisório): ' : '') + `${dataComAno(d.slot.data)}, ${d.slot.hora}` : s.status === 'aviso_equipe' ? 'A equipe vai chamar você no WhatsApp ' + (d.paciente && d.paciente.telefone || '') : d.mensagem ? 'Mensagem enviada' : 'Horário a confirmar pela equipe';
       const pend = s.status === 'aguardando_equipe', venceu = pend && s.venceEm && Date.parse(s.venceEm) < Date.now();
-      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), (s.status === 'aguardando_equipe' || s.status === 'aviso_equipe') && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, s.status === 'aviso_equipe' ? 'Faltou informar: ' : 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')), encerrada ? h('div', { style: 'margin-top:10px' }, h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: () => apagarSolicitacao(s) }, 'Apagar da lista')) : null, S.modoReal() && s.tipo === 'marcacao' && !s.real && (s.status === 'marcado' || s.status === 'confirmado_equipe') ? h('p', { class: 'sub', style: 'margin:6px 0 0;color:#8c1d18' }, 'Marcação de teste: não vale na clínica.') : null,
+      return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), (quemUnidade(d) ? h('p', { class: 'sub', style: 'margin:0 0 4px' }, quemUnidade(d)) : null), (s.status === 'aguardando_equipe' || s.status === 'aviso_equipe') && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, s.status === 'aviso_equipe' ? 'Faltou informar: ' : 'A confirmar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')), encerrada ? h('div', { style: 'margin-top:10px' }, h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: () => apagarSolicitacao(s) }, 'Apagar da lista')) : null, S.modoReal() && s.tipo === 'marcacao' && !s.real && (s.status === 'marcado' || s.status === 'confirmado_equipe') ? h('p', { class: 'sub', style: 'margin:6px 0 0;color:#8c1d18' }, 'Marcação de teste: não vale na clínica.') : null,
         pend && s.venceEm ? h('p', { style: 'margin:6px 0;font-size:14px;color:' + (venceu ? '#8c1d18' : '#6e4700') }, venceu ? 'Prazo para completar encerrado (' + prazoTxt(s.venceEm) + ').' : 'Complete até ' + prazoTxt(s.venceEm) + ' (' + faltam(s.venceEm) + ').') : null,
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
           pend && !venceu && s.dados.estado ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => completar(s) }, 'Completar agora') : null,
@@ -770,23 +878,25 @@
     S.marcarVisto(); atualizarEntrada();
   }
   // Apagar da lista: só tira do aparelho (o registro na clínica continua). Só vale para o que já terminou.
-  function apagarSolicitacao(s) {
-    if (!ENCERRADAS.has(s.status) || !confirm('Apagar esta solicitação da lista? Ela só some deste aparelho.')) return;
-    try { S.solicitacaoRemover(s.protocolo); } catch { alert('Não foi possível apagar agora. Tente de novo.'); return; }
+  async function apagarSolicitacao(s) {
+    if (!ENCERRADAS.has(s.status) || !(await dialogo({ titulo: 'Apagar esta solicitação da lista?', texto: 'Ela só some deste aparelho. O registro na clínica continua.', sim: 'Sim, apagar', nao: 'Manter na lista', perigo: true }))) return;
+    try { S.solicitacaoRemover(s.protocolo); } catch { await dialogo({ titulo: 'Não foi possível apagar agora', texto: 'Tente de novo.' }); return; }
     acompanhar();
   }
-  function apagarEncerradas() {
-    const l = S.solicitacoes().filter((x) => ENCERRADAS.has(x.status)); if (!l.length || !confirm('Apagar da lista as ' + l.length + ' solicitações encerradas? Elas só somem deste aparelho.')) return;
-    try { l.forEach((x) => S.solicitacaoRemover(x.protocolo)); } catch { alert('Não foi possível apagar agora. Tente de novo.'); return; }
+  async function apagarEncerradas() {
+    const l = S.solicitacoes().filter((x) => ENCERRADAS.has(x.status)); if (!l.length || !(await dialogo({ titulo: 'Apagar as ' + l.length + ' solicitações encerradas?', texto: 'Elas só somem deste aparelho. O registro na clínica continua.', sim: 'Sim, apagar', nao: 'Manter na lista', perigo: true }))) return;
+    try { l.forEach((x) => S.solicitacaoRemover(x.protocolo)); } catch { await dialogo({ titulo: 'Não foi possível apagar agora', texto: 'Tente de novo.' }); return; }
     acompanhar();
   }
   // Cancelar: se foi marcado de verdade no Klingo, cancela lá primeiro; só então muda aqui.
   async function cancelarSolicitacao(s, botao) {
-    if (!confirm(s.real && s.status === 'marcado' ? 'Cancelar esta marcação? O horário será liberado na agenda da clínica.' : 'Cancelar esta solicitação?')) return;
-    if (s.real && s.status === 'marcado') {
+    const marc = s.real && s.status === 'marcado';
+    // Botões que dizem o que fazem: no "OK / Cancelar" do navegador, "Cancelar" queria dizer "não cancelar".
+    if (!(await dialogo({ titulo: marc ? 'Cancelar esta marcação?' : 'Cancelar esta solicitação?', texto: marc ? 'O horário será liberado na agenda da clínica.' : 'A equipe deixa de tratar este pedido.', sim: 'Sim, cancelar', nao: marc ? 'Manter marcação' : 'Manter solicitação', perigo: true }))) return;
+    if (marc) {
       botao.disabled = true; botao.textContent = 'Cancelando…';
       try { await S.cancelarReal(s); }
-      catch (e) { botao.disabled = false; botao.textContent = 'Cancelar'; alert(e && e.real ? textoReal(e.real) + (REAL_PIN.has(e.real.motivo) ? ' Volte à tela inicial e entre de novo.' : '') : 'Não foi possível cancelar agora. Tente de novo.'); return; }
+      catch (e) { botao.disabled = false; botao.textContent = 'Cancelar'; await dialogo({ titulo: 'Não foi possível cancelar', texto: e && e.real ? textoReal(e.real) + (REAL_PIN.has(e.real.motivo) ? ' Volte à tela inicial e entre de novo.' : '') : 'Não foi possível cancelar agora. Tente de novo.' }); return; }
     } else S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'cancelado'; });
     acompanhar();
   }
@@ -794,13 +904,19 @@
     const d = s.dados || {}, proc = S.CATALOGO.find((p) => p.id === d.procId); if (!proc) return;
     let convId = d.convId || '';
     if (d.pagto === 'convenio' && !convId && d.convenio) {   // solicitações antigas não guardavam o id do convênio: procura pelo nome
-      try { const lista = await S.convenios(), nome = String(d.convenio).toLowerCase(), c = lista.find((x) => x.nome.toLowerCase() === nome); if (c) convId = c.id; } catch { /* ignora */ }
+      try { const lista = await S.convenios(), nome = semAc(d.convenio), c = lista.find((x) => semAc(x.nome) === nome); /* sem acento: pedidos antigos têm "Bradesco Saude" */ if (c) convId = c.id; } catch { /* ignora */ }
     }
     const semAgora = d.pagto === 'convenio' && (!convId || convId === NAO_SEI || !d.plano || d.plano === NAO_SEI);
-    if (semAgora) { alert('Para remarcar este pedido, fale com a equipe: faltam dados do convênio ou do plano.'); return; }
+    if (semAgora) { dialogo({ titulo: 'Fale com a equipe para remarcar', texto: 'Faltam dados do convênio ou do plano neste pedido.' }); return; }
+    // A remarcação começa pelo(a) mesmo(a) médico(a) da consulta (o paciente pode tocar em "Ver os horários de todos(as)"). Sem o id do Klingo, procura pelo nome.
+    const sl = d.slot || {}, prof = sl.profissional || '';
+    let med = 'qualquer', medNome = 'Tanto faz';
+    if (sl.profId) { med = String(sl.profId); medNome = prof || d.medicoNome || ''; }
+    else if (d.medico && d.medico !== 'qualquer') { med = d.medico; medNome = d.medicoNome || prof; }
+    else if (prof) { med = 'nome:' + semAc(prof); medNome = prof; }
     st = novo(d.paciente);
     Object.assign(st, { tipo: proc.tipo, procId: proc.id, procNome: proc.nome, procTipo: proc.tipo, preco: proc.preco, preparo: proc.preparo, pagto: d.pagto, convNome: d.convenio || '', convId, plano: d.plano || '', planoId: d.planoId || '',
-      cart: { anexada: !!d.carteirinha || s.status === 'confirmado_equipe', semAgora: false, foto: '' }, remarcando: s.protocolo, passo: 'horario', regras: true, medico: 'qualquer', medicoNome: 'Tanto faz' });
+      cart: { anexada: !!d.carteirinha || s.status === 'confirmado_equipe', semAgora: false, foto: '' }, remarcando: s.protocolo, passo: 'horario', regras: true, medico: med, medicoNome: medNome });
     ctx.ident = ctx.ident || d.paciente; abrirCasca(); desenhar();
   }
 
@@ -818,8 +934,8 @@
     fundo.append(h('div', {}, h('h2', {}, 'Configurações do teste'), h('p', { class: 'sub' }, 'Ajustes só deste ambiente. Servem para apresentar cada regra à diretoria.'),
       h('label', { class: 'l' }, 'Antecedência mínima (regra das 24 h)', ant), h('label', { class: 'l' }, 'Prazo para completar a pré-marcação', pz), sw('Convênio exige foto da carteirinha', 'exigir_carteirinha', 'cfgCart'), sw('Simular agenda (Klingo) fora do ar', 'simular_falha', 'cfgFalha'),
       h('h2', { style: 'margin-top:16px' }, 'Procedimentos ativos para marcação'), ...cat.map(ex),
-      h('div', { style: 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap' },
-        h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: () => { if (confirm('Apagar solicitações e estado deste teste?')) { S.solicitacoesApagarTudo(); limpar(); S.configRestaurar(); ctx.catalogo = null; st = null; fundo.remove(); if (raiz) raiz.hidden = true; document.body.classList.remove('marc-aberta'); atualizarEntrada(); } } }, 'Apagar dados do teste'),
+      h('div', { class: 'marc-rodape-fixo' },
+        h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: async () => { if (await dialogo({ titulo: 'Apagar os dados deste teste?', texto: 'Apaga as solicitações e o estado salvos neste aparelho.', sim: 'Sim, apagar', nao: 'Manter', perigo: true })) { S.solicitacoesApagarTudo(); limpar(); S.configRestaurar(); ctx.catalogo = null; st = null; fundo.remove(); if (raiz) raiz.hidden = true; document.body.classList.remove('marc-aberta'); atualizarEntrada(); } } }, 'Apagar dados do teste'),
         h('button', { class: 'marc-bt', type: 'button', style: 'min-height:44px', onclick: fechar2 }, 'Pronto'))));
     document.body.append(fundo);
   }
@@ -827,13 +943,33 @@
   /* ---------- abrir / fechar ---------- */
   function abrirCasca() { montar(); raiz.hidden = false; document.body.classList.add('marc-aberta'); ajustarTopo(); }
   function fechar() { pararAcomp(); clearInterval(tMed); tMed = null; if (raiz) raiz.hidden = true; document.body.classList.remove('marc-aberta'); atualizarEntrada(); }
-  function recomecar() { if (!confirm('Recomeçar do início? Os dados desta marcação serão apagados.')) return; limpar(); st = novo(ctx.ident); salvar(); desenhar(); }
+  async function recomecar() { if (!(await dialogo({ titulo: 'Recomeçar do início?', texto: 'Os dados desta marcação serão apagados.', sim: 'Sim, recomeçar', nao: 'Continuar de onde estou', perigo: true }))) return; limpar(); st = novo(ctx.ident); salvar(); desenhar(); }
+  // Rascunho: só vale para a MESMA pessoa (tipo, nome, criança e celular) e por pouco tempo. Antes, o rascunho de ontem voltava para qualquer um,
+  // já com consulta, pagamento e ciência marcados, e pulava etapas.
+  const VALIDADE_RASCUNHO_MS = 12 * 3600e3;
+  const so = (v) => String(v || '').replace(/\D/g, '');
+  const mesmaPessoa = (a, b) => !!a && !!b && (a.tipo || 'proprio') === (b.tipo || 'proprio') && semAc(a.nome) === semAc(b.nome) && semAc(a.nomeCrianca) === semAc(b.nomeCrianca) && so(a.telefone).slice(-9) === so(b.telefone).slice(-9);
+  const temProgresso = (x) => !!(x.pagto || x.procId || x.convId || x.slot || x.semHorario);
+  function perguntarRascunho(salvo, ident) {
+    const quando = new Date(salvo.salvoEm).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const escolhas = [salvo.procNome, salvo.pagto === 'particular' ? 'Particular' : salvo.pagto === 'convenio' ? (salvo.convId && salvo.convId !== NAO_SEI ? salvo.convNome : 'Convênio') : ''].filter(Boolean).join(' · ');
+    mostrar('Continuar de onde parou?', `Você começou uma marcação em ${quando}${escolhas ? ' (' + escolhas + ')' : ''}.`, h('div', {}),
+      { progresso: false, foco: false, botoes: [
+        h('button', { class: 'marc-bt sec', type: 'button', id: 'marcRascunhoNovo', onclick: () => { limpar(); st = novo(ident); salvar(); desenhar(); } }, 'Começar de novo'),
+        h('button', { class: 'marc-bt', type: 'button', id: 'marcRascunhoContinuar', onclick: () => { st = Object.assign(salvo, { ident }); desenhar(); } }, 'Continuar')] });
+  }
   function abrir(ident) {
     S.modo(true); ctx.ident = ident; montar();
     let salvo = null; try { salvo = JSON.parse(localStorage.getItem(K_EST) || 'null'); } catch { /* ignora */ }
     if (salvo && (salvo.tipo === 'exame' || salvo.passo === 'tipo' || (salvo.procId && !S.CATALOGO.some((x) => x.id === salvo.procId)))) salvo = null;   // exame saiu do sistema
-    st = salvo && salvo.ident && salvo.ident.nome === ident.nome && salvo.ident.nomeCrianca === ident.nomeCrianca ? salvo : novo(ident);
-    st.ident = ident; abrirCasca(); desenhar();
+    if (salvo && salvo.procId && !consultaPermitida(ident, salvo.procId)) salvo = null;   // consulta que esta pessoa não pode marcar (ex.: pediátrica para adulto)
+    if (salvo && (salvo.remarcando || salvo.completando)) salvo = null;                    // remarcar/completar abandonado: não volta como se fosse uma marcação nova
+    const vale = !!salvo && mesmaPessoa(salvo.ident, ident) && Date.now() - (salvo.salvoEm || 0) < VALIDADE_RASCUNHO_MS;
+    if (salvo && !vale) { limpar(); salvo = null; }
+    st = novo(ident); abrirCasca();
+    if (salvo && temProgresso(salvo)) { perguntarRascunho(salvo, ident); return; }
+    if (salvo) st = Object.assign(salvo, { ident });
+    desenhar();
   }
 
   /* ---------- tela inicial: botões novos e retirada do "Previsão de marcação" ---------- */
@@ -849,7 +985,7 @@
     const form = document.getElementById('formInicio'); if (!form || document.getElementById('marcEntrada')) return;
     btnAcomp = h('button', { class: 'marc-op', type: 'button', id: 'marcAcompEntrada', onclick: acompanhar }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '📋'), h('span', { class: 'tx' }, h('b', {}, 'Acompanhe suas solicitações'), h('small', {}, '')));
     form.after(h('div', { class: 'marc-entrada', id: 'marcEntrada' }, btnAcomp)); atualizarEntrada();
-    const f = document.getElementById('faixaTeste'); if (f && !document.getElementById('marcCfgBt')) f.append(' ', h('button', { id: 'marcCfgBt', type: 'button', style: 'margin-left:8px;background:#fff;color:#8a4a00;border:0;border-radius:12px;padding:3px 10px;font-weight:700;cursor:pointer', onclick: configuracoes }, '⚙ Configurar teste'));
+    const f = document.getElementById('faixaTeste'); if (f && !document.getElementById('marcCfgBt')) f.append(h('button', { id: 'marcCfgBt', type: 'button', style: 'flex:none;min-height:0;white-space:nowrap;font-size:12px;line-height:1.3;background:#fff;color:#8a4a00;border:0;border-radius:12px;padding:3px 10px;font-weight:700;cursor:pointer', onclick: configuracoes }, '⚙ Configurar teste'));
   }
   // Em produção (teste desligado) some a faixa laranja e o título deixa de dizer TESTE.
   function aplicarModoUI() {
@@ -862,6 +998,6 @@
   }
   document.addEventListener('csi-modo', aplicarModoUI);
   S.modo().then(aplicarModoUI);
-  window.CSI_MARCACAO = { abrir, acompanhar, configuracoes };
+  window.CSI_MARCACAO = { abrir, acompanhar, configuracoes, dialogo };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepararEntrada); else prepararEntrada();
 })();

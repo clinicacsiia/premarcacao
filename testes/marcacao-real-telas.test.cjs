@@ -3,7 +3,7 @@ const R = __dirname + '/../';
 const SIM = fs.readFileSync(R + 'integracao-simulada.js', 'utf8'), MARC = fs.readFileSync(R + 'marcacao.js', 'utf8');
 const dia = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
 const IDENT = { tipo: 'filho', nome: 'Maria Souza', telefone: '(71) 99999-0000', email: 'm@x.com', nomeCrianca: 'Ana Souza', irmaos: [], acesso: { pessoa: 'filho-uuid-1' } };
-const ESTADO = (extra = {}) => ({ ident: IDENT, passo: 'resumo', hist: ['pagto'], tipo: 'consulta', procId: 'c-1132', procNome: 'Consulta com pediatra', procTipo: 'consulta', procAtivo: true, medico: '63', medicoNome: 'Maria Souza', preco: null, preparo: '', pagto: 'particular', convId: '', convNome: '', plano: '', planoId: '', cart: { anexada: false, semAgora: false, foto: '' }, slot: { data: dia, hora: '10:00', unidade: 'Desenvoar', profissional: 'Maria Souza', local: '', profId: '63' }, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: true, retorno: false, remarcando: '', ...extra });
+const ESTADO = (extra = {}) => ({ ident: IDENT, passo: 'resumo', hist: ['pagto'], tipo: 'consulta', procId: 'c-1132', procNome: 'Consulta com pediatra', procTipo: 'consulta', procAtivo: true, medico: '63', medicoNome: 'Maria Souza', preco: null, preparo: '', pagto: 'particular', convId: '', convNome: '', plano: '', planoId: '', cart: { anexada: false, semAgora: false, foto: '' }, slot: { data: dia, hora: '10:00', unidade: 'Desenvoar', profissional: 'Maria Souza', local: '', profId: '63' }, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: true, retorno: false, remarcando: '', salvoEm: Date.now(), ...extra });
 async function cenario(modo, respostaKlingo, estadoExtra, sementes) {
   const dom = new JSDOM('<!doctype html><body><div id="faixaTeste">AMBIENTE DE TESTE</div><form id="formInicio"></form></body>', { runScripts: 'outside-only', url: 'https://clinicacsiia.github.io/premarcacao/' });
   const w = dom.window, chamadas = [];
@@ -24,6 +24,8 @@ async function cenario(modo, respostaKlingo, estadoExtra, sementes) {
   await w.CSI_SIM.modo(true);
   w.CSI_MARCACAO.abrir(IDENT);
   await new Promise((r) => setTimeout(r, 80));
+  const bc = w.document.getElementById('marcRascunhoContinuar'); if (bc) bc.click();   // o rascunho recente da MESMA pessoa pergunta "Continuar de onde parou?"
+  await new Promise((r) => setTimeout(r, 40));
   return { w, chamadas, texto: () => w.document.getElementById('marc').textContent.replace(/\s+/g, ' ') };
 }
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -81,15 +83,17 @@ const OK = { ok: true, voucher: '9001', data: dia, hora: '10:00', profissional: 
     c.w.document.getElementById('marcConfirmar').click(); await espera(150);
     c.w.CSI_MARCACAO.acompanhar(); await espera(80);
     assert.match(c.texto(), /Marcado/); assert.match(c.texto(), /Remarcar/); assert.match(c.texto(), /Cancelar/); assert.ok(!/\[Teste\]/.test(c.texto()));
-    c.w.confirm = () => true;
-    [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent === 'Cancelar').click(); await espera(150);
+    [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent === 'Cancelar').click(); await espera(60);
+    assert.match(c.w.document.getElementById('marcDlgNao').textContent, /Manter marcação/); c.w.document.getElementById('marcDlgSim').click(); await espera(150);   // janela própria: "Sim, cancelar" / "Manter marcação"
     assert.ok(c.chamadas.some((x) => x[0] === 'pre-marcacao-klingo' && x[1].acao === 'cancelar')); assert.match(c.texto(), /Cancelado/);
   });
   await t('Acompanhar: cancelamento recusado (menos de 24 h) avisa e NÃO cancela', async () => {
     const c = await cenario(REAL, (b) => (b.acao === 'cancelar' ? { ok: false, motivo: 'prazo_cancelamento', mensagem: 'Faltam menos horas do que o prazo. Ligue para a clínica.' } : OK));
     c.w.document.getElementById('marcConfirmar').click(); await espera(150);
-    c.w.CSI_MARCACAO.acompanhar(); await espera(80); let aviso = ''; c.w.confirm = () => true; c.w.alert = (m) => { aviso = m; };
-    [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent === 'Cancelar').click(); await espera(150);
+    c.w.CSI_MARCACAO.acompanhar(); await espera(80); 
+    [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent === 'Cancelar').click(); await espera(60);
+    c.w.document.getElementById('marcDlgSim').click(); await espera(150);
+    const aviso = c.w.document.getElementById('marcDlgTexto').textContent;
     assert.match(aviso, /Ligue para a clínica/); assert.equal(JSON.parse(c.w.localStorage.getItem('teste_marc_solicitacoes_v1'))[0].status, 'marcado');
   });
 

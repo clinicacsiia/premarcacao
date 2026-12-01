@@ -85,5 +85,25 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.match(x, /Cada pessoa precisa do próprio CPF/); assert.ok(!/ou do responsável, se ela não tiver/.test(x));
     p.w.document.getElementById('cpfn').value = CPF1; p.clicar('[data-act="scpf"]'); await espera(80); assert.match(p.texto(), /Este CPF já está cadastrado para Eu/);
   });
+  await t('filho: recusa nascimento anterior ao do responsável, futuro e acima da idade pediátrica; aceita criança', async () => {
+    const p = await pagina(); const ano = new Date().getFullYear();
+    const r = (nasc) => p.ev(`filhoNascErro(${JSON.stringify(nasc)},'1997-05-05')`);
+    assert.match(r('1977-05-11'), /anterior à sua/);            // o "filho" de 49 anos do relatório
+    assert.match(r('1997-05-05'), /anterior à sua/);            // mesmo dia: também não
+    assert.match(r(`${ano - 25}-01-01`), /menos de 18 anos/);   // mais novo que o responsável, mas já adulto
+    assert.equal(r(`${ano - 5}-01-01`), '');
+    p.ev(`S.view='c3';S.temFilhos=true;S.d={filhos:[],telefone:'71999990000',nome:'Eu Mesmo',nascimento:'1997-05-05',confiavel:null};render()`);
+    p.w.document.getElementById('fnome').value = 'Filho Alisson'; p.w.document.getElementById('fnasc').value = '11/05/1977'; p.clicar('[data-act="addf"]');
+    assert.match(p.texto(), /anterior à sua/); assert.equal(p.ev('S.d.filhos.length'), 0, 'não entra na lista');
+    p.w.document.getElementById('fnasc').value = `15/03/${ano - 4}`; p.clicar('[data-act="addf"]'); assert.equal(p.ev('S.d.filhos.length'), 1);
+  });
+  await t('Meus dados: botão diz "Voltar ao início" (não "ao chat") e a faixa de teste aparece', async () => {
+    const p = await pagina(); p.ev(`S.dev='tok';S.unlocked=true;S.perfil=${JSON.stringify(perfil({}, {}))};S.pend=[];S.view='dados';render()`);
+    assert.match(p.texto(), /← Voltar ao início/); assert.ok(!/Voltar ao chat/.test(p.texto())); assert.match(p.w.document.getElementById('faixaTeste').textContent, /AMBIENTE DE TESTE/);
+  });
+  await t('Meus dados: nascimento do filho existente aparece com a idade (para a pessoa notar um cadastro errado)', async () => {
+    const p = await pagina(); p.ev(`S.dev='tok';S.unlocked=true;S.perfil=${JSON.stringify(perfil({}, {}))};S.pend=[];S.view='dados';render()`);
+    assert.match(p.texto(), /\d{2}\/\d{2}\/\d{4} · (menos de 1 ano|\d+ anos?)/);
+  });
   console.log(`\n${n} testes do cadastro passaram`); process.exit(process.exitCode || 0);
 })().catch((e) => { console.log('ERRO', e.stack); process.exit(1); });
