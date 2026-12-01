@@ -3,6 +3,8 @@
 //   -> processamento (CPF e nascimento vêm do cadastro do acesso rápido, NUNCA do navegador; confere o paciente no Klingo antes e depois do login; regras da clínica; reserva e marca / cancela / remarca no Klingo)
 //   -> persistência (pre_marcacao_real + situação do pedido, pela função pre_marcacao_real_gravar)
 //   -> saída (JSON enxuto: nunca corpo de erro do Klingo, CPF nem token; nada de paciente vai para log)
+// Versão 1.2 — 01/12/2026 / Mudança: CPF repetido no mesmo cadastro (a criança com o CPF do responsável, ou irmãos com o mesmo CPF) bloqueia a MARCAÇÃO direta com o aviso "cpf_repetido" (e com quem repete), para a pessoa atualizar o cadastro; remarcar e cancelar não são barrados.
+// Versão 1.1 — 01/12/2026 / Mudança: paciente NOVO (sem cadastro no Klingo): pergunta uma vez o sexo e o nome da mãe (salvar_dados), cria o PRÉ-CADASTRO no Klingo (mesmas travas da página pública: uma marca por CPF, teto diário) e marca; devolve primeira_vez. Criança com o CPF do responsável nunca é cadastrada (evita CPF repetido).
 // Versão 1.0 — 01/12/2026 / Mudança: função NOVA. Marca, remarca e cancela DE VERDADE no Klingo, só quando o administrador desliga o "ambiente de teste" no painel (config pre_marcacao_ambiente_teste = nao).
 //   Reaproveita o cliente do Klingo testado da função klingo-agendamento (api.ts) e a mesma trava do banco (klingo_agendamento_passar, cota global).
 // Publicar com verify_jwt=false (o paciente usa a chave pública; quem protege é o código do aparelho + PIN destravado e as travas do banco). A equipe (cancelar_equipe) é conferida por dentro: login do painel + papel ativo.
@@ -39,7 +41,8 @@ const MSG: Record<string, string> = {
   antecedencia: "Este horário está muito próximo para marcar pelo site.",
   prazo_cancelamento: "Faltam menos horas do que o prazo para cancelar ou remarcar pelo site. Ligue para a clínica.",
   limite_remarcacoes: "Este pedido já foi remarcado o máximo de vezes pelo site.",
-  nao_confere: "O cadastro na clínica não bate com o seu acesso.",
+  nao_confere: "Os dados do cadastro (CPF e data de nascimento) não batem com o cadastro da clínica.",
+  cpf_repetido: "O CPF cadastrado aparece em mais de um cadastro. Cada pessoa precisa do próprio CPF.",
   sem_cpf: "Falta o CPF no seu cadastro.",
   sem_cadastro_klingo: "Você ainda não tem cadastro na clínica.",
   sem_cadastro_definitivo: "O seu cadastro precisa ser conferido pela recepção.",
@@ -51,6 +54,14 @@ const MSG: Record<string, string> = {
   ja_tem_marcacao_horario: "Você já tem uma marcação neste mesmo horário.",
   voucher_nao_encontrado: "Não achamos esta marcação entre as suas marcações ativas.",
   pessoa_diferente: "Esta marcação é de outra pessoa do cadastro.",
+  precisa_dados_cadastro: "Para criar o cadastro na clínica (só na primeira vez) precisamos de mais duas informações.",
+  sem_cpf_proprio: "A criança usa o CPF do responsável. A equipe faz o cadastro dela na clínica.",
+  sem_celular: "Falta o celular no cadastro do responsável.",
+  dados_cadastro_invalidos: "Confira o nome e a data de nascimento no cadastro.",
+  limite_diario: "Muitos cadastros novos hoje. A equipe faz o seu.",
+  cadastro_em_andamento: "O seu cadastro na clínica está sendo conferido. A equipe continua com você.",
+  cadastro_recusado: "Não foi possível criar o cadastro por aqui. A equipe faz com você.",
+  cadastro_incerto: "Não conseguimos confirmar se o cadastro foi criado. A equipe confere e continua com você.",
   bloqueado: "Digite o seu PIN de novo para continuar.",
   sessao: "Entre de novo com o seu acesso.",
   dados_invalidos: "Dados inválidos.",
@@ -161,7 +172,7 @@ async function gravar(c: Ctx, dados: Record<string, unknown>) {
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- paciente
-type Idt = { titular_id: string; filho_id: string | null; nome: string; nascimento: string; cpf: string };
+type Idt = { titular_id: string; filho_id: string | null; nome: string; nascimento: string; cpf: string; sexo?: string | null; mae?: string | null; telefone?: string | null; email?: string | null; cpf_compartilhado?: boolean; repetido_com?: string | null };
 async function identidade(c: Ctx, b: Record<string, unknown>): Promise<{ idt: Idt; cpf: string; nasc: string } | R> {
   const token = curto(b.token, 200, 8), pessoa = b.pessoa === undefined || b.pessoa === null || b.pessoa === "" ? "eu" : curto(b.pessoa, 40);
   if (!token) return invalido("token");
@@ -187,6 +198,69 @@ async function passar(c: Ctx, ip: string, acao: string, cpf: string | null): Pro
   } catch { return nega("erro", {}, 503); }
 }
 
+// ----------------------------------------------------------------------------------------------------------------------------- paciente NOVO (sem cadastro no Klingo)
+const MAX_PRE_DIA = 40;   // teto diário de pré-cadastros novos, o mesmo da página pública (conta junto)
+const OPERACAO_PAGINA = "00000000-0000-4000-8000-0000000a9e11";
+const hojeBahia = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+
+/** Cria o PRÉ-CADASTRO no Klingo e abre a sessão dele. A API do Klingo aceita registrar o mesmo CPF duas vezes: por isso a marca por CPF (índice único) vem ANTES. Resposta perdida: a marca fica e nunca se registra de novo. */
+async function cadastrarNovo(c: Ctx, idt: Idt, cpf: string, nasc: string): Promise<Sessao | R> {
+  if (idt.cpf_compartilhado) return nega("sem_cpf_proprio");   // criança com o CPF do responsável: criar repetiria o CPF dele no Klingo
+  const sexo = String(idt.sexo ?? "").toUpperCase();
+  if (sexo !== "M" && sexo !== "F") return nega("precisa_dados_cadastro", { faltam: ["sexo", "mae"] });
+  const nome = curto(idt.nome, 100, 5);
+  if (!nome || !/^\S+\s+\S+/.test(nome) || /[<>{}\\]/.test(nome) || nasc > hojeBahia() || nasc < "1900-01-01") return nega("dados_cadastro_invalidos");
+  const celular = String(idt.telefone ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  if (!/^\d{10,11}$/.test(celular)) return nega("sem_celular");
+  const email = idt.email && String(idt.email).length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(idt.email)) ? String(idt.email) : "";
+  const mae = idt.mae && curto(idt.mae, 100, 3) && !/[<>{}\\]/.test(String(idt.mae)) ? String(idt.mae).trim() : "";
+
+  const desde = new Date(Date.now() - 86_400_000).toISOString();
+  const { count } = await c.sb.from("klingo_identidade").select("id", { count: "exact", head: true }).eq("tipo", "pre").or(`criado_pela_operacao.is.null,criado_pela_operacao.eq.${OPERACAO_PAGINA}`).gte("conferido_em", desde);
+  if ((count ?? 0) >= MAX_PRE_DIA) return nega("limite_diario");
+
+  const { data: chave } = await c.sb.rpc("klingo_hash", { p_texto: `${cpf}|${nasc}` }), { data: cpfHash } = await c.sb.rpc("klingo_hash", { p_texto: cpf });
+  if (typeof chave !== "string" || typeof cpfHash !== "string") return nega("erro", {}, 500);
+  const { error: eMarca } = await c.sb.from("klingo_identidade").insert({ chave, cpf_hash: cpfHash, tipo: "pre", klingo_id: null, situacao: "pre_cadastro" });
+  if (eMarca) {
+    if ((eMarca as { code?: string }).code !== "23505") return nega("erro", {}, 500);
+    const { data: ex } = await c.sb.from("klingo_identidade").select("chave").eq("cpf_hash", cpfHash).eq("tipo", "pre").limit(1).maybeSingle();
+    return nega((ex as { chave?: string } | null)?.chave === chave ? "cadastro_em_andamento" : "cadastro_recusado");   // outro nascimento para o mesmo CPF: nunca cria um segundo
+  }
+  let novoId: string;
+  try {
+    novoId = (await c.api.registrar({ nome, sexo, nascimento: nasc, cpf, celular, ...(email ? { email } : {}), ...(mae ? { mae } : {}) })).id;
+  } catch (e) {
+    if (e instanceof KlingoErro && e.incerto) return nega("cadastro_incerto");   // pode ter criado: a marca FICA e a equipe confere
+    await c.sb.from("klingo_identidade").delete().eq("chave", chave).eq("tipo", "pre").is("klingo_id", null);   // o Klingo recusou: solta a marca
+    return nega("cadastro_recusado");
+  }
+  const { error: eGrava } = await c.sb.rpc("klingo_pre_gravar", { p_op: OPERACAO_PAGINA, p_cpf: cpf, p_nasc: nasc, p_klingo_id: novoId });
+  if (eGrava) return nega("cadastro_incerto");   // criado no Klingo, mas o id não foi guardado: a marca fica para a equipe acertar
+  try {
+    const { token, user } = await c.api.login(novoId);
+    if (String(user.id ?? "") !== novoId || dataIso(user.nascimento) !== nasc || user.id_paciente) return nega("sessao_nao_confere");
+    return { token, id: novoId, user };
+  } catch (e) { return traduzir(e); }   // o cadastro já existe (a próxima tentativa o acha pela marca)
+}
+
+/** Guarda o sexo e o nome da mãe no cadastro do acesso rápido (uma vez; depois não pergunta de novo). */
+async function salvarDados(c: Ctx, b: Record<string, unknown>, ip: string): Promise<R> {
+  const token = curto(b.token, 200, 8), pessoa = b.pessoa === undefined || b.pessoa === null || b.pessoa === "" ? "eu" : curto(b.pessoa, 40);
+  const sexo = String(b.sexo ?? "").toUpperCase(), mae = String(b.mae ?? "").trim();
+  if (!token) return invalido("token"); if (!pessoa) return invalido("pessoa");
+  if (sexo !== "M" && sexo !== "F") return invalido("sexo");
+  if (mae && (mae.length < 3 || mae.length > 100 || /[<>{}\\\u0000-\u001f]/.test(mae))) return invalido("mae");
+  const bloq = await passar(c, ip, "salvar_dados", null); if (bloq) return bloq;
+  const { data, error } = await c.sb.rpc("pre_marcacao_dados_salvar", { p_token: token, p_pessoa: pessoa, p_sexo: sexo, p_mae: mae });
+  if (error || !data || typeof data !== "object") return nega("erro", {}, 500);
+  const d = data as { ok?: boolean; erro?: string };
+  if (d.ok === true) return ok({});
+  if (d.erro === "bloqueado") return nega("bloqueado", {}, 401);
+  if (d.erro === "sexo" || d.erro === "mae") return invalido(d.erro);
+  return nega(d.erro === "pessoa" ? "pessoa_diferente" : "sessao", {}, d.erro === "pessoa" ? 200 : 401);
+}
+
 async function realDe(c: Ctx, protocolo: string, chave: string) {
   const { data } = await c.sb.from("pre_marcacao_real").select("*").eq("protocolo", protocolo).eq("chave_cliente", chave).maybeSingle();
   return data as Record<string, unknown> | null;
@@ -201,6 +275,7 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
 
   const i = await identidade(c, b); if (ehR(i)) return i;
   const { idt, cpf, nasc } = i;
+  if (!remarcar && idt.repetido_com) return nega("cpf_repetido", { com: String(idt.repetido_com) });   // o mesmo CPF em duas pessoas do cadastro: o Klingo devolveria o cadastro errado; a pessoa atualiza o CPF antes
   const bloq = await passar(c, ip, remarcar ? "remarcar" : "marcar", cpf); if (bloq) return bloq;
 
   const real = await realDe(c, protocolo, chave);
@@ -217,26 +292,39 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   const { data: ativo } = await c.sb.rpc("convenio_ativo", { p_operadora: pagador });
   if (ativo === false) return nega("convenio_inativo");
 
-  const s = await abrirSessao(c, cpf, nasc); if (ehR(s)) return s;
-  const { data: pl } = await c.sb.rpc("klingo_plano_resolver", { p_operadora: pagador, p_plano_cadastro: Number((s.user.plano as Record<string, unknown> | undefined)?.id) || null });
+  // quem é no Klingo: já cadastrado (sessão) ou NOVO (sem cadastro: só vira cadastro depois de tudo conferido, logo abaixo)
+  let s: Sessao | null = null, novo = false;
+  const s0 = await abrirSessao(c, cpf, nasc);
+  if (ehR(s0)) {
+    if (s0.corpo.motivo === "nao_confere" && idt.cpf_compartilhado) return nega("sem_cpf_proprio");   // o Klingo devolveu o cadastro do responsável
+    if (remarcar || s0.corpo.motivo !== "sem_cadastro_klingo") return s0;
+    if (idt.cpf_compartilhado) return nega("sem_cpf_proprio");
+    novo = true;
+  } else s = s0;
+  const { data: pl } = await c.sb.rpc("klingo_plano_resolver", { p_operadora: pagador, p_plano_cadastro: Number((s?.user.plano as Record<string, unknown> | undefined)?.id) || null });
   const plano = Number((pl as { plano_id?: number | null } | null)?.plano_id) || null;
   if (!plano) return nega("plano_nao_resolvido");
 
   // o horário ainda existe? (a chave do horário e o procedimento vêm do Klingo, nunca do navegador)
   let lista: Horario[];
-  try { lista = await c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data }, s.token); } catch (e) { return traduzir(e); }
+  try { lista = await c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data, ...(!s && idt.sexo ? { sexo: String(idt.sexo).toUpperCase(), nascimento: nasc } : {}) }, s?.token); } catch (e) { return traduzir(e); }
   const cand = lista.filter((h) => h.data === slot.data && h.hora === slot.hora && String(h.profissional?.id ?? "") === slot.profissionalId);
   const h = cand.length > 1 ? (cand.find((x) => norm(x.unidade?.nome ?? x.unidade?.sigla) === norm(slot.unidade)) ?? cand[0]) : cand[0];
   if (!h) return nega("horario_ocupado");
 
-  if (!remarcar) {   // regras da clínica (primeira consulta só com atendente; retorno recente): na dúvida, a equipe decide
+  if (!remarcar) {   // regras da clínica (primeira consulta só com atendente; retorno recente): na dúvida, a equipe decide. Vêm ANTES de criar qualquer cadastro novo.
     const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "" });
     if (eRg) return nega("erro", {}, 500);
     if ((rg as { bloqueia?: boolean } | null)?.bloqueia) return nega("regra_clinica", { regra: (rg as { motivo?: string }).motivo ?? "" });
   }
 
-  let ativos: Array<Record<string, unknown>>;
-  try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); }
+  if (novo) {   // tudo conferido: agora (e só agora) cria o pré-cadastro no Klingo
+    const n = await cadastrarNovo(c, idt, cpf, nasc); if (ehR(n)) return n;
+    s = n;
+  }
+  if (!s) return nega("erro", {}, 500);
+  let ativos: Array<Record<string, unknown>> = [];
+  if (!novo) { try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); } }
   const meus = ativos.map(resumoVoucher).map(dia10);
   // já marcado por este mesmo pedido (resposta perdida, toque repetido): devolve o que já existe, sem marcar de novo
   const jaDoPedido = meus.find((v) => v.idExterno?.startsWith(`premarc-${protocolo}`) && v.data === slot.data && String(v.hora ?? "") === slot.hora);
@@ -258,8 +346,8 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   const corpo = { id: h.id, procedimento: h.procedimento ?? String(consulta), plano, email: false, id_externo: idExterno, obs: remarcar ? "Remarcado pela pré-marcação (site)" : "Marcado pela pré-marcação (site)" };
   const r = await marcarNoKlingo(c, s.token, corpo, antigo, idExterno);
   if (ehR(r)) return r;
-  const gravou = await gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: remarcar ? "Remarcado no Klingo pelo paciente." : "Marcado no Klingo pelo paciente." });
-  return ok({ voucher: r.voucher.id, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", remarcacoes: n, ...(gravou ? {} : { aviso: "registro_pendente" }) });
+  const gravou = await gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: remarcar ? "Remarcado no Klingo pelo paciente." : novo ? "Marcado no Klingo pelo paciente (primeira vez: pré-cadastro criado)." : "Marcado no Klingo pelo paciente." });
+  return ok({ voucher: r.voucher.id, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", remarcacoes: n, ...(novo ? { primeira_vez: true } : {}), ...(gravou ? {} : { aviso: "registro_pendente" }) });
 }
 
 async function cancelarPaciente(c: Ctx, b: Record<string, unknown>, ip: string): Promise<R> {
@@ -329,7 +417,7 @@ Deno.serve(async (req: Request) => {
   let b: Record<string, unknown>;
   try { const x = JSON.parse(texto); if (!x || typeof x !== "object" || Array.isArray(x)) throw new Error("x"); b = x; } catch { return json({ status: 400, corpo: { ok: false, motivo: "json_invalido" } }); }
   const acao = String(b.acao ?? "");
-  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
+  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
 
   const sb: Sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const rpc = (n: string, a: Record<string, unknown>) => sb.rpc(n, a);
@@ -346,6 +434,7 @@ Deno.serve(async (req: Request) => {
     r = acao === "marcar" ? await marcarOuRemarcar(c, b, ip, false)
       : acao === "remarcar" ? await marcarOuRemarcar(c, b, ip, true)
       : acao === "cancelar" ? await cancelarPaciente(c, b, ip)
+      : acao === "salvar_dados" ? await salvarDados(c, b, ip)
       : await cancelarEquipe(c, req, b);
   } catch { r = nega("erro", {}, 500); }   // nunca devolve a mensagem do erro
   if (c.evento) { try { await sb.rpc("klingo_agendamento_resultado", { p_id: c.evento, p_resultado: r.corpo.ok === true ? "ok" : "recusado" }); } catch { /* o registro é extra */ } }

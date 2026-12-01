@@ -197,3 +197,15 @@ begin
 end $$;
 revoke all on function public.pre_marcacao_real_gravar(jsonb) from public, anon, authenticated;
 grant execute on function public.pre_marcacao_real_gravar(jsonb) to service_role;
+
+-- 11) (aplicado depois) paciente NOVO: colunas sexo (M/F) e mae em app_paciente e app_filho; pre_marcacao_identidade passa a devolver sexo, mae, telefone, email e cpf_compartilhado
+--     (criança com o mesmo CPF do responsável); nova função pre_marcacao_dados_salvar(p_token, p_pessoa, p_sexo, p_mae), só service_role, que guarda sexo e mãe SEM mexer em atualizado_em
+--     (para não disparar nova conferência do cadastro). Para desfazer: alter table public.app_paciente drop column sexo, drop column mae; alter table public.app_filho drop column sexo, drop column mae;
+--     drop function public.pre_marcacao_dados_salvar(text, text, text, text); e recriar pre_marcacao_identidade da seção 5.
+
+-- 12) (aplicado depois) cadastro do acesso rápido: app_cpf_repetido_com(p_pac, p_pessoa, p_cpf) (primeiro nome de quem do MESMO cadastro já usa o CPF; uso interno);
+--     app_pessoa_cpf_salvar e app_pendencia_responder passam a recusar CPF repetido no mesmo cadastro (erro 'cpf_repetido', com mensagem para a pessoa);
+--     app_pendencias_lista deixa de sugerir o CPF do responsável para a criança; app_perfil_json passa a devolver sexo, mae e cpf_repetido_com de cada pessoa;
+--     nova app_pessoa_dados_salvar(p_token, p_pessoa, p_sexo, p_mae) (anon/authenticated, com o PIN destravado; devolve o perfil);
+--     pre_marcacao_identidade devolve repetido_com. As versões anteriores das funções estão no histórico de migrações do projeto (migração cadastro_sexo_mae_cpf_repetido).
+--     Para desfazer a regra do CPF repetido: recriar app_pessoa_cpf_salvar e app_pendencia_responder sem o bloco "v_com := public.app_cpf_repetido_com(...)".

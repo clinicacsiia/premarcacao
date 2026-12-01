@@ -7,5 +7,6 @@ cd testes && npm i --no-save jsdom@24     # só para os testes de tela
 node marcacao-real-integracao.test.cjs     # camada de integração do paciente
 node marcacao-real-telas.test.cjs          # telas do paciente (DOM simulado)
 node painel-modo-teste.test.cjs            # painel: ligar/desligar o teste e cancelar no Klingo
+node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, mãe, CPF repetido, Meus dados
 ./rodar-funcao.sh                          # função de servidor pre-marcacao-klingo (precisa de Node 22+)
 ```
