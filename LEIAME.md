@@ -207,3 +207,12 @@ Endereço publicado: https://clinicacsiia.github.io/premarcacao/
 - **Apagar o que já terminou:** cartões cancelados, vencidos, "equipe não conseguiu", encerrados ou atendidos ganham **Apagar da lista** (e, havendo mais de um, **Apagar todas as encerradas**). Só tira do aparelho; o registro na clínica/painel continua.
 - **Dados pendentes ficam "Pendente":** a pré-marcação a que ainda faltam dados (foto da carteirinha, médico e horário etc.) mostra **"Pendente · faltam dados"** em vez de "aguardando equipe". Quando a equipe entra em contato, o cartão passa a dizer isso.
 - **Completar e responder "Não":** não transforma mais a pré-marcação em "Equipe avisada" (nem perde o prazo). Ela continua pendente até o prazo. "Equipe avisada" só nasce de quem diz "Não" logo na pergunta inicial; esse cartão agora também mostra "Faltou informar: …".
+
+## Médicos na pré-marcação, ao vivo (01/12/2026)
+- A tela de médicos **sempre mostra quem atende a consulta**: Particular ou convênio, com ou sem horário livre. Antes, para Particular sem horário (ex.: consulta fora da API), a lista não aparecia e o resumo ficava com "Médico(a) de interesse" em branco.
+- Fonte: agenda do Klingo pelo pagador escolhido (quem tem horário) + cadastro `consulta_medicos` (quem atende, mesmo sem horário). Sem nomes para o plano, usa o Particular como referência (`NOTA_REF`).
+- Ao vivo: "Atualizado às HH:MM" + botão **Atualizar** (ignora o cache de 60 s) e conferência automática a cada 60 s enquanto a tela está aberta (só redesenha se algo mudou). O cadastro de médicos agora expira em 5 min.
+- Se a agenda ou o cadastro falham e não há nomes, aparece "Tentar de novo" (não mais uma lista vazia).
+- "Fazer pré-marcação" sem escolher médico grava "Tanto faz"; o resumo mostra "Tanto faz · a equipe escolhe". Nunca fica em branco.
+- Período e dia preferidos continuam sendo perguntados depois do médico e não filtram a lista.
+- Teste: `testes/marcacao-medico.test.cjs`.

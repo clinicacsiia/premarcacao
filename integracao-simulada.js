@@ -150,21 +150,29 @@
     return CATALOGO.map((p) => Object.assign({}, p, { ativo: !c.exames_inativos.includes(p.id), naApi: o.consultasNaApi ? o.consultasNaApi.includes(pid(p.id)) : true }));
   }
   // Médicas com horário real para o pagador (e quantos horários passam na regra de antecedência).
-  async function medicos(procId, pagador = '') {
+  // `forcar`: ignora o cache de 60 s desta consulta (botão "Atualizar" e atualização automática da tela de médicos).
+  async function medicos(procId, pagador = '', { forcar = false } = {}) {
+    if (forcar) for (const k of [...vivo.keys()]) if (k.startsWith(pid(procId) + '|')) vivo.delete(k);
     const r = await buscarAoVivo(procId, pagadorChave(pagador)), por = new Map();
     for (const sl of r.slots) { const m = por.get(sl.profId) || { id: sl.profId, nome: sl.profissional, horarios: 0, segurados: 0 }; if (sl.segurada) m.segurados++; else m.horarios++; por.set(sl.profId, m); }
     return { estado: r.estado, motivo: r.motivo, truncado: !!r.truncado, consultadoEm: r.consultadoEm, lista: [...por.values()].sort((a, b) => a.nome.localeCompare(b.nome)) };
   }
   // Médicos que atendem a consulta, pelo cadastro das agendas (função consulta_medicos, só leitura e só nomes): aparecem mesmo sem horário livre.
+  // Cache de 5 min por consulta (`forcar` ignora). Se a consulta falhar, a lista volta vazia com `erro = true`
+  // (a tela mostra "Tentar de novo" em vez de fingir que não há médicos); havendo cópia antiga, usa a cópia.
   const cadastroMed = new Map();
-  async function medicosCadastro(procId) {
-    const id = pid(procId); if (cadastroMed.has(id)) return cadastroMed.get(id);
-    let nomes = [];
+  async function medicosCadastro(procId, { forcar = false } = {}) {
+    const id = pid(procId), c0 = cadastroMed.get(id);
+    if (c0 && !forcar && Date.now() - c0.t < 300000) return c0.nomes;
+    let nomes = [], erro = false;
     try {
       const r = await fetch('https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/consulta_medicos', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ p_procedimento_id: id }) });
-      const d = r.ok ? await r.json() : []; nomes = (Array.isArray(d) ? d : []).filter((x) => typeof x === 'string' && x.trim()).map((n) => ({ nome: bonito(n) }));
-    } catch { nomes = []; }
-    if (nomes.length) cadastroMed.set(id, nomes);
+      if (!r.ok) throw new Error('http ' + r.status);
+      const d = await r.json(); nomes = (Array.isArray(d) ? d : []).filter((x) => typeof x === 'string' && x.trim()).map((n) => ({ nome: bonito(n) }));
+    } catch { erro = true; nomes = []; }
+    if (nomes.length) cadastroMed.set(id, { t: Date.now(), nomes });
+    else if (erro && c0) return c0.nomes;
+    if (erro) nomes.erro = true;
     return nomes;
   }
   // Horários reais do Klingo, filtrados pela(s) médica(s) escolhida(s) e pela regra de antecedência.
