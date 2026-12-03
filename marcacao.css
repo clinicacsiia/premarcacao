@@ -126,3 +126,23 @@ body.marc-aberta { overflow: hidden; }
 .marc-modal.marc-pop > div { border-radius: 18px; max-height: 92vh; }
 .marc-pop .marc-bt { width: 100%; margin: 4px 0 6px; flex: none; }
 .marc-pop h2 { font-size: 21px; outline: none; color: var(--csi-sidebar-bg, #1e3a5f); }
+
+/* aviso fixo do prazo de 24 h (fora da rolagem: fica sempre à vista na pré-marcação) */
+.marc-prazo { background: #fff4d6; border-bottom: 2px solid #e0b43c; color: #4a3300; padding: 8px max(16px, calc((100% - 640px) / 2)) 9px; line-height: 1.35; }
+.marc-prazo[hidden] { display: none; }
+.marc-prazo b { display: block; font-size: 17px; font-weight: 800; }
+.marc-prazo small { display: block; font-size: 13.5px; font-weight: 600; margin-top: 2px; }
+
+/* dia e horário: dois passos numerados, filtros com rótulo, o dia escolhido é o título da lista de horários */
+.marc-filtros { margin: 0 0 6px; }
+.marc-filtro { display: flex; align-items: flex-start; gap: 10px; }
+.marc-filtro .rot { flex: none; width: 92px; padding-top: 9px; font-size: 13.5px; font-weight: 700; color: var(--csi-text-secondary, #5a6878); }
+.marc-filtro .marc-chips { margin: 2px 0 6px; gap: 6px; }
+.marc-filtro .marc-chip { padding: 0 12px !important; }
+.marc-etapa { font-size: 15px; font-weight: 800; margin: 14px 0 4px; color: var(--csi-sidebar-bg, #1e3a5f); }
+.marc-cal-passo { margin: 4px 0 6px; }
+.marc-cal-passo b { flex: 1; font-size: 17px; }
+
+/* botão da tela inicial quando há pré-marcação pendente */
+.marc-op.pendente { border-color: #e0b43c; background: #fff4d6; }
+.marc-op.pendente .tx small { color: #6e4700; font-weight: 700; font-size: 14px; }

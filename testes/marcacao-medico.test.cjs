@@ -53,7 +53,7 @@ const COM_HORARIO = (...profs) => () => ({ ok: true, estado: 'com_horarios', con
     // vai até o resumo: pre2 (aceita + ciência) → prefer → regras → resumo
     const ir = JSON.parse(c.w.localStorage.getItem('teste_marc_estado_v1')); ir.pre = { aceita: 'sim', periodo: 'tarde', dias: ['ter'], ciencia: { em: 'x', emTexto: 'x', fuso: '', aparelho: '' } }; ir.regras = true; ir.passo = 'resumo';
     c.w.localStorage.setItem('teste_marc_estado_v1', JSON.stringify(ir)); c.w.CSI_MARCACAO.abrir(IDENT); await espera(120);
-    assert.match(c.texto(), /Médico\(a\) de interesse\s*Tanto faz · a equipe escolhe/);
+    assert.match(c.texto(), /Médico\(a\) de interesse\s*Tanto faz(?! ·)/);
   });
   await t('com horários: mostra quem tem horário e também quem só está no cadastro (sem horário, desativado)', async () => {
     const c = await cenario({ naApi: [1474], agenda: COM_HORARIO('Carla Dias'), cadastro: ['CARLA DIAS', 'DANIEL ROCHA'] });
