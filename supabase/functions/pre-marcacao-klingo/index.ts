@@ -79,6 +79,7 @@ const ehR = (x: unknown): x is R => !!x && typeof x === "object" && "corpo" in (
 /** Erro do Klingo -> resposta (só o tipo; o corpo do Klingo nunca sai). */
 function traduzir(e: unknown): R {
   if (e instanceof KlingoErro) {
+    console.error("klingo_erro", e.status, e.caminho, e.tipo);   // só status, rota e tipo (sem corpo nem dado de paciente): para achar a causa de "não respondeu"
     if (e.tipo === "limite") return nega("limite", {}, 429);
     if (e.tipo === "horario_ocupado" || e.tipo === "sem_medico" || e.tipo === "outra_data") return nega("horario_ocupado");
     if (e.tipo === "plano_inativo" || e.tipo === "plano_desconhecido") return nega("plano_nao_resolvido");
