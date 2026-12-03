@@ -31,6 +31,14 @@ Barra de progresso, Voltar/Continuar sem perder dados (o estado fica guardado), 
 - A rede para o Supabase é barrada na própria página: passam **`chat_config` (leitura)** e, desde 29/11/2026 (pedido do dono: o login do teste tem de ser o mesmo que faz o cadastro completo), **a porta do acesso rápido** (`app_porta`, `app_ativo`, `app_perfil`, `app_pendencias`, `app_desbloquear`, `app_sair`). Elas só identificam a pessoa (celular + PIN) e levam à página `acesso/` deste teste, que faz o cadastro completo (nome, nascimento, filhos, CPF, PIN) no cadastro real do acesso rápido, igual à produção. Não criam conversa, pedido nem marcação. **Única exceção (25/11/2026, pedido do dono):** `integracao-simulada.js` envia cada solicitação à função `pre_marcacao_registrar` (ver abaixo), sem foto da carteirinha. Sem RPC, sem login, sem Edge Function, sem push, sem service worker. Com o **ambiente de teste ligado** (padrão), nada chega ao Klingo e nenhum aviso real é disparado. **Com o teste desligado no painel, a marcação passa a ser real** (ver a seção "Marcação REAL no Klingo" no fim).
 - Faixa laranja "AMBIENTE DE TESTE" sempre visível.
 
+## Cadastro obrigatório (03/12/2026)
+Não existe mais "Começar" só com nome, telefone e e-mail. A tela inicial só abre para quem tem **cadastro completo (celular + PIN dos últimos 30 min)**; os campos antigos (nome, telefone, e-mail) deixam de ser a porta de entrada.
+- `index.html` (`portaBarrar`): o cadastro é exigido **mesmo que a chave "PIN obrigatório" do banco esteja desligada**. Sem cadastro, PIN vencido ou cadastro incompleto → vai para `acesso/?voltar=chat`.
+- Se não der para conferir (sem rede, acesso rápido desligado no banco) → aviso "Não conseguimos abrir o seu acesso agora" com **Tentar de novo** e o telefone da clínica; o formulário antigo nunca aparece.
+- `iniciar()` tem uma segunda trava: sem `acessoPerfil` e código do aparelho, não começa.
+- Uma tela de "Abrindo com segurança…" cobre o formulário até a conferência (antes ele piscava na tela).
+- **Ainda não testado no navegador** (o ambiente bloqueou a execução): conferir os 4 casos — sem cadastro, banco fora do ar, acesso desligado, cadastro + PIN ok.
+
 ## Configurar o teste (faixa laranja > ⚙)
 Antecedência (sem regra, 24, 48, 72 h) · exigir carteirinha · simular agenda fora do ar · ativar/desativar cada procedimento.
 
