@@ -83,7 +83,7 @@ body.marc-aberta { overflow: hidden; }
 .marc-modal input[type=checkbox] { width: 22px; height: 22px; }
 /* entrada: o fluxo novo substitui o botão de Previsão e as portas de conversa antigas na tela inicial */
 #btnPrevisaoEntrada, #dicaPrevisaoEntrada, #linkAcompanhar, #btnHistoricoForm { display: none !important; }
-.marc-entrada { display: grid; gap: 10px; margin: 14px 0; }
+.marc-entrada { display: grid; gap: 10px; margin: 0 0 14px; }
 .marc-entrada .marc-bt { width: 100%; }
 @media (prefers-reduced-motion: reduce) { .marc-prog .barra i { transition: none; } .marc-esq { animation: none; } }
 

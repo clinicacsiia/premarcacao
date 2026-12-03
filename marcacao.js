@@ -848,7 +848,7 @@
     const dica = document.getElementById('dicaPrevisaoEntrada'); if (dica) dica.remove();
     const form = document.getElementById('formInicio'); if (!form || document.getElementById('marcEntrada')) return;
     btnAcomp = h('button', { class: 'marc-op', type: 'button', id: 'marcAcompEntrada', onclick: acompanhar }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '📋'), h('span', { class: 'tx' }, h('b', {}, 'Acompanhe suas solicitações'), h('small', {}, '')));
-    form.after(h('div', { class: 'marc-entrada', id: 'marcEntrada' }, btnAcomp)); atualizarEntrada();
+    form.before(h('div', { class: 'marc-entrada', id: 'marcEntrada' }, btnAcomp));   // em cima do formulário: quem já pediu vê o acompanhamento sem rolar atualizarEntrada();
     const f = document.getElementById('faixaTeste'); if (f && !document.getElementById('marcCfgBt')) f.append(' ', h('button', { id: 'marcCfgBt', type: 'button', style: 'margin-left:8px;background:#fff;color:#8a4a00;border:0;border-radius:12px;padding:3px 10px;font-weight:700;cursor:pointer', onclick: configuracoes }, '⚙ Configurar teste'));
   }
   // Em produção (teste desligado) some a faixa laranja e o título deixa de dizer TESTE.
