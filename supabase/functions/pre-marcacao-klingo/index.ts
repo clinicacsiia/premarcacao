@@ -67,6 +67,11 @@ const MSG: Record<string, string> = {
   dados_invalidos: "Dados inválidos.",
   erro: "Não foi possível concluir agora.",
 };
+// Aviso específico de cada regra da clínica (substitui a frase genérica de regra_clinica).
+const MSG_REGRA: Record<string, string> = {
+  primeira_consulta: "Por ser a primeira consulta com esta médica, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho e confirme: a equipe entra em contato para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.",
+  retorno_recente: "Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação: a equipe entra em contato pelo WhatsApp para confirmar.",
+};
 const nega = (motivo: string, extra: Record<string, unknown> = {}, status = 200): R => ({ status, corpo: { ok: false, motivo, mensagem: MSG[motivo] ?? MSG.erro, ...extra } });
 const invalido = (campo: string): R => nega("dados_invalidos", { campo }, 400);
 const ehR = (x: unknown): x is R => !!x && typeof x === "object" && "corpo" in (x as object) && "status" in (x as object);
@@ -74,6 +79,7 @@ const ehR = (x: unknown): x is R => !!x && typeof x === "object" && "corpo" in (
 /** Erro do Klingo -> resposta (só o tipo; o corpo do Klingo nunca sai). */
 function traduzir(e: unknown): R {
   if (e instanceof KlingoErro) {
+    console.error("klingo_erro", e.status, e.caminho, e.tipo);   // só status, rota e tipo (sem corpo nem dado de paciente): para achar a causa de "não respondeu"
     if (e.tipo === "limite") return nega("limite", {}, 429);
     if (e.tipo === "horario_ocupado" || e.tipo === "sem_medico" || e.tipo === "outra_data") return nega("horario_ocupado");
     if (e.tipo === "plano_inativo" || e.tipo === "plano_desconhecido") return nega("plano_nao_resolvido");
@@ -315,7 +321,10 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   if (!remarcar) {   // regras da clínica (primeira consulta só com atendente; retorno recente): na dúvida, a equipe decide. Vêm ANTES de criar qualquer cadastro novo.
     const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "" });
     if (eRg) return nega("erro", {}, 500);
-    if ((rg as { bloqueia?: boolean } | null)?.bloqueia) return nega("regra_clinica", { regra: (rg as { motivo?: string }).motivo ?? "" });
+    if ((rg as { bloqueia?: boolean } | null)?.bloqueia) {
+      const regra = (rg as { motivo?: string }).motivo ?? "";
+      return nega("regra_clinica", { regra, ...(MSG_REGRA[regra] ? { mensagem: MSG_REGRA[regra] } : {}) });   // o aviso diz POR QUE vai para a equipe
+    }
   }
 
   if (novo) {   // tudo conferido: agora (e só agora) cria o pré-cadastro no Klingo
