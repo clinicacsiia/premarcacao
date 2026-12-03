@@ -155,7 +155,7 @@
   const nomePedido = (r) => r.nome_paciente || 'Sem nome';
   const respNome = (r) => r.responsavel || r.nome_paciente || '';
   const consultaDe = (r) => r.consulta || 'Consulta';
-  const pagtoDe = (r) => (r.pagamento === 'convenio' ? ['Convênio', r.convenio, r.plano].filter(Boolean).join(' · ') : r.pagamento === 'particular' ? 'Particular' : (r.pagamento || 'Pagamento a confirmar'));
+  const pagtoDe = (r) => (r.pagamento === 'convenio' ? ['Convênio', r.convenio ? 'plano: ' + r.convenio : '', r.plano ? 'produto: ' + r.plano : ''].filter(Boolean).join(' · ') : r.pagamento === 'particular' ? 'Particular' : (r.pagamento || 'Pagamento a confirmar'));
   const prefDe = (r) => { const d = (r.dias || []).map((x) => diaPref(x)), p = periodoPref(r.periodo); return { dias: d, periodo: p, txt: [d.length ? d.join(', ') : '', p ? { manha: 'manhã', tarde: 'tarde', noite: 'noite' }[p] : ''].filter(Boolean).join(' · ') }; };
   const FILTROS = {
     abertas: (r) => aberta(r), novas: (r) => aberta(r) && r.fila === 'novo', contato: (r) => aberta(r) && r.fila === 'em_contato', vencendo: (r) => vencendo(r),
@@ -272,7 +272,7 @@
         dlLinha('Consulta', consultaDe(r)), dlLinha('Pagamento', pagtoDe(r)), dlLinha('Carteirinha', r.pagamento === 'convenio' ? (r.carteirinha ? 'Enviou a foto' : 'Ainda não enviou') : null),
         dlLinha('Médico(a) de interesse', r.medico), dlLinha('Preferência', p.txt ? 'Dias: ' + (p.dias.join(', ') || 'qualquer') + ' · Período: ' + (p.periodo || 'qualquer') : null),
         dlLinha('Horário que escolheu', r.horario_data && !agendadaEquipe(r) ? `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.horario_local ? ' · ' + r.horario_local : ''}` : null),
-        dlLinha('O que falta confirmar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', r.motivo),
+        dlLinha('O que falta o paciente informar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', r.motivo),
         dlLinha('Prazo', aberta(r) && r.vence_em ? (restante(r) <= 0 ? `Venceu há ${dur(restante(r))}` : `Vence em ${dur(restante(r))} (${dataHoraDe(r.vence_em)})`) : null))),
       blocoAtendimento(r), blocoAgenda(r), blocoWhats(r), blocoHistorico(r));
     el.scrollTop = topo;
@@ -471,7 +471,7 @@
     }
     if (modelo === 'faltam') {
       const f = (r.pendencias || []).map((x) => '• ' + x).join('\n') || '• (confirmar os dados do pedido)';
-      return `Olá, ${resp}! Aqui é da ${ab}. Para concluir o agendamento${crianca} (${consultaDe(r)}), precisamos de:\n${f}\n\nPode nos enviar por aqui?`;
+      return `Olá, ${resp}! Aqui é da ${ab}. Para concluir o agendamento${crianca} (${consultaDe(r)}), faltam estas informações:\n${f}\n\nPara completar, entre de novo no link de marcação${r.vence_em && restante(r) > 0 ? ' até ' + dataHoraDe(r.vence_em) : ' dentro do prazo de 24 horas'}: https://clinicacsiia.github.io/premarcacao/ \nSe o prazo passar, o pedido é cancelado e será preciso fazer uma nova pré-marcação.`;
     }
     return `Olá, ${resp}! Aqui é da ${ab}. Recebemos o seu pedido ${r.protocolo} de ${consultaDe(r)}${crianca}. Vamos ajudar a concluir o agendamento. Podemos falar agora?`;
   }

@@ -27,12 +27,12 @@
     { id: 'c-1472', tipo: 'consulta', nome: 'Consulta com neuropediatra', detalhe: '1 profissional', preco: null, preparo: '' },
     { id: 'c-2100', tipo: 'consulta', nome: 'Consulta pediátrica pré-natal', detalhe: '7 profissionais', preco: null, preparo: '' }
   ];
-  const POLITICA_PADRAO = [
+  const politicaDe = (horas) => [
     'Você pode cancelar ou remarcar sem custo até 24 horas antes do horário marcado.',
     'Com menos de 24 horas, o cancelamento deve ser feito pelo telefone da clínica.',
     'Cada solicitação pode ser remarcada até 2 vezes pelo site.',
     'Se faltar sem avisar, o horário é liberado e uma nova marcação pode precisar de confirmação da equipe.',
-    'A pré-marcação não garante o horário. Ele só vale depois que a equipe confirmar com você.'
+    `A pré-marcação não garante o horário. Para mantê-la, volte ao link em até ${horas} horas e complete o que falta. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`
   ];
 
   /* ---------- modo: teste ou marcação REAL (função pre_marcacao_modo, só leitura, sem dado pessoal) ---------- */
@@ -58,16 +58,17 @@
 
   /* ---------- configuração (o que a diretoria vai ajustar) ---------- */
   const CFG_PADRAO = {
-    prazo_pre_horas: 24,             // regra configurável: quanto tempo o paciente tem para completar uma pré-marcação (plano, carteirinha, médica e horário)
+    prazo_pre_horas: 24,             // regra configurável: quanto tempo o PACIENTE tem para voltar ao link e completar uma pré-marcação (plano, produto, carteirinha, médico e horário)
     antecedencia_horas: 24,          // regra configurável: horário com menos que isso só pela equipe (pré-marcação)
     exames_inativos: [],   // ativação/desativação por procedimento: inativo = só pré-marcação
     exigir_carteirinha: true,        // convênio exige foto da carteirinha para marcar
     simular_falha: false,            // simula a integração fora do ar
-    politica: POLITICA_PADRAO
+    politica: politicaDe(24)
   };
   const config = () => {
     const c = Object.assign({}, CFG_PADRAO, ler(K_CFG, {}));
     if (real()) { c.antecedencia_horas = MODO.antecedencia_horas; c.prazo_pre_horas = MODO.prazo_pre_horas; c.simular_falha = false; c.exames_inativos = []; }   // em produção valem as regras do servidor, não os ajustes de teste deste aparelho
+    c.politica = politicaDe(c.prazo_pre_horas);   // o texto acompanha o prazo (e não fica preso a uma cópia antiga guardada no aparelho)
     return c;
   };
   const configSalvar = (parcial) => { gravar(K_CFG, Object.assign(config(), parcial)); };
