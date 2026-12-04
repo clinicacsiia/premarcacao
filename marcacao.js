@@ -919,9 +919,15 @@
   const vivasPendentes = () => comPendencia().filter((x) => !expirada(x)).sort((a, b) => Date.parse(a.venceEm) - Date.parse(b.venceEm));
   function atualizarEntrada() {
     if (!btnAcomp) return;
-    const l = S.solicitacoes(), n = l.length, nv = l.filter((x) => x.novo).length, viva = vivasPendentes()[0];
-    btnAcomp.querySelector('small').textContent = viva ? `Pré-marcação pendente: faltam ${restanteTxt(viva.venceEm)} para completar` : nv ? `${pl(nv, 'novidade', 'novidades')} nos seus pedidos` : n ? `${pl(n, 'solicitação', 'solicitações')} neste aparelho` : 'Veja marcações e pré-marcações';
-    btnAcomp.classList.toggle('pendente', !!viva);
+    const l = S.solicitacoes(), vivas = vivasPendentes(), viva = vivas[0];
+    const aten = new Set(vivas.map((x) => x.protocolo).concat(l.filter((x) => x.novo).map((x) => x.protocolo))).size;   // pendências + novidades (cada pedido conta uma vez)
+    btnAcomp.querySelector('small').textContent = 'Veja marcações e pré-marcações e acompanhe suas pendências';
+    btnAcomp.classList.toggle('pendente', aten > 0);
+    let bola = btnAcomp.querySelector('.marc-bola');
+    if (!bola) { bola = h('span', { class: 'marc-bola' }); btnAcomp.append(bola); }
+    bola.hidden = aten === 0; bola.textContent = aten > 99 ? '99+' : String(aten);
+    bola.setAttribute('aria-label', aten === 1 ? '1 pendência ou novidade' : aten + ' pendências ou novidades');
+    btnAcomp.title = viva ? `Pré-marcação pendente: faltam ${restanteTxt(viva.venceEm)} para completar` : '';
   }
   setInterval(() => { if (!document.hidden) atualizarEntrada(); }, 60000);
 

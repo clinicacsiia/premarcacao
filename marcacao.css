@@ -144,8 +144,11 @@ body.marc-aberta { overflow: hidden; }
 .marc-cal-passo b { flex: 1; font-size: 17px; }
 
 /* botão da tela inicial quando há pré-marcação pendente */
-.marc-op.pendente { border-color: #e0b43c; background: #fff4d6; }
+.marc-op.pendente { border-color: #f5c400; background: #fffbea; box-shadow: 0 0 0 3px rgba(245,196,0,.35); }
 .marc-op.pendente .tx small { color: #6e4700; font-weight: 700; font-size: 14px; }
+.marc-op { position: relative; }
+.marc-bola { position: absolute; top: -10px; right: -6px; min-width: 26px; height: 26px; padding: 0 7px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: #e5484d; color: #fff; font-size: 14px; font-weight: 800; line-height: 1; box-shadow: 0 0 0 3px #fff; }
+.marc-bola[hidden] { display: none; }
 
 /* Ilustrações das etapas e selo 3D (padrão visual do Checkin) */
 .marc-cena { margin: 0 0 14px; border-radius: 16px; background: linear-gradient(180deg, var(--csi-primary-soft, #e6f4fb), var(--csi-background, #f8f9fa)); overflow: hidden; }
