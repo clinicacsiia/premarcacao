@@ -373,6 +373,10 @@ async function cancelarPaciente(c: Ctx, b: Record<string, unknown>, ip: string):
   try { meus = (await vouchersAtivos(c, s.token)).map(resumoVoucher).map(dia10); } catch (e) { return traduzir(e); }
   // o voucher é o que o SERVIDOR guardou (ou, na falta, o que leva o id do pedido); nunca um número vindo do navegador
   const alvo = real?.voucher ? meus.find((v) => v.id === String(real.voucher)) : meus.find((v) => v.idExterno?.startsWith(`premarc-${protocolo}`));
+  if (!alvo?.id && real?.voucher && real.estado === "marcado") {   // já não está ativa no Klingo (cancelada lá, ex.: pela recepção): só acerta o nosso registro, como faz o cancelamento da equipe
+    await gravar(c, { modo: "estado", protocolo, chave, estado: "cancelado", texto: "Marcação já não estava ativa no Klingo (cancelada lá); registro acertado." });
+    return ok({ cancelado: real.voucher, ja_estava: true });
+  }
   if (!alvo?.id) return nega("voucher_nao_encontrado");
   if (alvo.data && alvo.hora && quandoMs(alvo.data, String(alvo.hora).slice(0, 5)) < Date.now() + c.modo.cancelamento_horas * 3_600_000) return nega("prazo_cancelamento");
   const r = await cancelarNoKlingo(c, s.token, alvo.id);
