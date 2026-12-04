@@ -384,6 +384,26 @@ async function cancelarPaciente(c: Ctx, b: Record<string, unknown>, ip: string):
   return r;
 }
 
+/** Conferência periódica (só leitura no Klingo): as marcações reais ativas desta pessoa que a recepção cancelou direto no Klingo são acertadas aqui.
+ *  Uma única consulta à lista de vouchers ativos; não usa tentativa de escrita (não gasta o limite do cancelamento), mas passa pela cota global do Klingo. */
+async function conferirPaciente(c: Ctx, b: Record<string, unknown>): Promise<R> {
+  const i = await identidade(c, b); if (ehR(i)) return i;
+  const { idt, cpf, nasc } = i;
+  const { data } = await c.sb.from("pre_marcacao_real").select("protocolo, chave_cliente, voucher, filho_id, data").eq("titular_id", idt.titular_id).eq("estado", "marcado");
+  const hoje = hojeBahia();
+  const minhas = ((data ?? []) as Array<Record<string, unknown>>).filter((r) => String(r.filho_id ?? "") === String(idt.filho_id ?? "") && !!r.voucher && String(r.data ?? "") >= hoje);
+  if (!minhas.length) return ok({ conferidas: 0, canceladas: [] });
+  const s = await abrirSessao(c, cpf, nasc); if (ehR(s)) return s;
+  let ativos: Set<string>;
+  try { ativos = new Set((await vouchersAtivos(c, s.token)).map((v) => String(v.id))); } catch (e) { return traduzir(e); }
+  const canceladas: string[] = [];
+  for (const r of minhas) {
+    if (ativos.has(String(r.voucher))) continue;
+    if (await gravar(c, { modo: "estado", protocolo: String(r.protocolo), chave: String(r.chave_cliente), estado: "cancelado", texto: "Marcação cancelada no Klingo (pela clínica); registro acertado na conferência automática." })) canceladas.push(String(r.protocolo));
+  }
+  return ok({ conferidas: minhas.length, canceladas });
+}
+
 // ----------------------------------------------------------------------------------------------------------------------------- equipe
 async function cancelarEquipe(c: Ctx, req: Request, b: Record<string, unknown>): Promise<R> {
   const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
@@ -430,7 +450,7 @@ Deno.serve(async (req: Request) => {
   let b: Record<string, unknown>;
   try { const x = JSON.parse(texto); if (!x || typeof x !== "object" || Array.isArray(x)) throw new Error("x"); b = x; } catch { return json({ status: 400, corpo: { ok: false, motivo: "json_invalido" } }); }
   const acao = String(b.acao ?? "");
-  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
+  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados", "conferir"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
 
   const sb: Sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const rpc = (n: string, a: Record<string, unknown>) => sb.rpc(n, a);
@@ -448,6 +468,7 @@ Deno.serve(async (req: Request) => {
       : acao === "remarcar" ? await marcarOuRemarcar(c, b, ip, true)
       : acao === "cancelar" ? await cancelarPaciente(c, b, ip)
       : acao === "salvar_dados" ? await salvarDados(c, b, ip)
+      : acao === "conferir" ? await conferirPaciente(c, b)
       : await cancelarEquipe(c, req, b);
   } catch { r = nega("erro", {}, 500); }   // nunca devolve a mensagem do erro
   if (c.evento) { try { await sb.rpc("klingo_agendamento_resultado", { p_id: c.evento, p_resultado: r.corpo.ok === true ? "ok" : "recusado" }); } catch { /* o registro é extra */ } }
