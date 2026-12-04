@@ -117,7 +117,35 @@
     avisoPrazo.hidden = !t;
     avisoPrazo.replaceChildren(...(t ? [h('b', {}, t[0]), h('small', {}, t[1])] : []));
   }
-  function mostrar(titulo, sub, conteudo, { botoes, progresso = true, foco = true } = {}) {
+  /* ---------- cenas (ilustrações por etapa + selo 3D da confirmação) ---------- */
+  let fim3d = null;
+  function cena(nome, alt, verde) {
+    const svg = (window.CSI_CENAS_MARC || {})[nome];
+    if (!svg) return null;
+    const el = h('div', { class: 'marc-cena' + (verde ? ' verde' : ''), role: 'img', 'aria-label': alt || '' });
+    el.innerHTML = svg;
+    return el;
+  }
+  function podeCena3d() {
+    try {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+      const c = navigator.connection || {};
+      if (c.saveData || /(^|-)2g$/.test(c.effectiveType || '')) return false;
+      if (navigator.deviceMemory && navigator.deviceMemory < 2) return false;
+      const cv = document.createElement('canvas');
+      return !!(cv.getContext('webgl2') || cv.getContext('webgl'));
+    } catch (e) { return false; }
+  }
+  async function montarCena3d(alvo) {
+    if (!alvo || !podeCena3d()) return;
+    try {
+      const mod = await import('./cena3d.js?v=20261204a');
+      if (!alvo.isConnected) return;
+      fim3d = mod.iniciar(alvo);
+    } catch (e) { /* segue com a ilustração leve */ }
+  }
+  function mostrar(titulo, sub, conteudo, { botoes, progresso = true, foco = true, cenaNome = null } = {}) {
+    if (fim3d) { fim3d(); fim3d = null; }
     document.getElementById('marcProg').hidden = !progresso;
     pintarAviso(progresso);
     if (progresso) {
@@ -131,7 +159,9 @@
       const pg = st.pagto === 'particular' ? 'Particular' : st.pagto === 'convenio' ? (st.convId && st.convId !== NAO_SEI ? st.convNome : 'Convênio') : st.pagto === NAO_SEI ? 'Pagamento: não sei' : '';
       [['pagto', pg], ['plano', st.plano && st.plano !== NAO_SEI ? 'Produto ' + st.plano : ''], ['proc', st.procNome], ['medico', st.medico && st.medico !== 'qualquer' ? st.medicoNome : '']].forEach(([passo, rot]) => { if (rot && st.passo !== 'resumo' && st.passo !== 'regras' && passo !== st.passo && !(passo === 'pagto' && st.passo === 'conv')) sel.push(h('button', { class: 'marc-chip', type: 'button', style: 'min-height:34px;padding:0 12px;font-size:13.5px', title: 'Corrigir', onclick: () => { st.retorno = true; irPara(passo); } }, rot)); });
     }
-    corpo.replaceChildren(...[sel.length ? h('div', { class: 'marc-chips', 'aria-label': 'Suas escolhas' }, ...sel) : null, h('h1', { tabindex: '-1', id: 'marcTitulo' }, titulo), sub ? h('p', { class: 'sub' }, sub) : null, conteudo, h('p', { class: 'marc-erro', id: 'marcErro', role: 'alert' })].filter(Boolean));
+    const nomeCena = cenaNome || (progresso && st ? st.passo : null);
+    const ilus = nomeCena ? cena(nomeCena, '', nomeCena === 'ok') : null;
+    corpo.replaceChildren(...[ilus, sel.length ? h('div', { class: 'marc-chips', 'aria-label': 'Suas escolhas' }, ...sel) : null, h('h1', { tabindex: '-1', id: 'marcTitulo' }, titulo), sub ? h('p', { class: 'sub' }, sub) : null, conteudo, h('p', { class: 'marc-erro', id: 'marcErro', role: 'alert' })].filter(Boolean));
     rodape.replaceChildren(...(botoes || []).filter(Boolean));
     corpo.scrollTop = 0;
     if (foco) setTimeout(() => { const t = document.getElementById('marcTitulo'); if (t) t.focus({ preventScroll: true }); }, 30);
@@ -741,7 +771,8 @@
       tipo === 'pre' && s && s.venceEm && !solPrecisa(s) ? h('div', { class: 'marc-aviso' }, 'A equipe vai conferir o seu pedido e falar com você. Ele fica guardado até ', h('b', {}, prazoTxt(s.venceEm)), '.') : null,
       tipo === 'pre' && d && d.preferencia && d.preferencia.ciencia ? blocoCiencia(d.preferencia.ciencia) : null,
       tipo !== 'nao' && tipo !== 'whats' ? h('div', { class: 'marc-card' }, h('b', {}, 'Cancelar ou remarcar'), h('ul', { class: 'marc-regras' }, ...S.config().politica.slice(0, 3).map((t) => h('li', {}, t)))) : null),
-      { progresso: false, botoes: [h('button', { class: 'marc-bt', type: 'button', onclick: acompanhar }, 'Acompanhar')] });
+      { progresso: false, cenaNome: tipo === 'ok' ? 'ok' : null, botoes: [h('button', { class: 'marc-bt', type: 'button', onclick: acompanhar }, 'Acompanhar')] });
+    if (tipo === 'ok') montarCena3d(corpo.querySelector('.marc-cena.verde'));
     corpo.append(h('button', { class: 'marc-link', type: 'button', onclick: () => { const id = (st && st.ident) || ctx.ident; st = novo(id); salvar(); desenhar(); } }, 'Fazer outra marcação'));
   }
 
