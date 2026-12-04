@@ -153,8 +153,6 @@ body.marc-aberta { overflow: hidden; }
 .marc-cena svg { display: block; width: 100%; max-width: 380px; height: auto; margin: 0 auto; }
 .marc-cena.com3d > svg { visibility: hidden; }
 @media (max-height: 640px) { .marc-cena { display: none; } }
-.marc-foto { display: block; width: 100%; height: auto; aspect-ratio: 900 / 621; object-fit: cover; border-radius: 16px; margin: 0 0 10px; }
 .marc-marca { display: flex; align-items: center; gap: 12px; background: #f8f4ee; border: 1.5px solid var(--csi-border, #dde3ea); border-radius: 16px; padding: 10px 14px 10px 10px; margin: 0 0 14px; text-align: left; }
 .marc-marca img { width: 38%; max-width: 150px; height: auto; flex: none; border-radius: 10px; }
 .marc-marca p { margin: 0; font-size: 15px; line-height: 1.4; }
-@media (max-height: 640px) { .marc-foto { display: none; } }
