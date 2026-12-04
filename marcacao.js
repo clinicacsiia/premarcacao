@@ -139,7 +139,7 @@
   async function montarCena3d(alvo) {
     if (!alvo || !podeCena3d()) return;
     try {
-      const mod = await import('./cena3d.js?v=20261204a');
+      const mod = await import('./cena3d.js?v=20261204b');
       if (!alvo.isConnected) return;
       fim3d = mod.iniciar(alvo);
     } catch (e) { /* segue com a ilustração leve */ }
