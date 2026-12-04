@@ -343,10 +343,22 @@
     }
     return { status: sit, equipe: false };
   }
+  // Conferência com o Klingo (marcação REAL): se a clínica cancelou direto na agenda, o servidor acerta o banco e a consulta abaixo traz o "cancelado".
+  // No máximo 1 vez por minuto por aparelho; falha de rede ou de acesso é ignorada (a tela segue com o último estado conhecido).
+  let ultimaConf = 0;
+  async function conferirKlingo() {
+    if (!real() || Date.now() - ultimaConf < 60000) return;
+    const dev = aparelho(); if (!dev) return;
+    const pessoas = [...new Set(solicitacoes().filter((x) => x.real && x.status === 'marcado' && x.real.pessoa).map((x) => x.real.pessoa))];
+    if (!pessoas.length) return;
+    ultimaConf = Date.now();
+    for (const pessoa of pessoas) { try { await chamarKlingo({ acao: 'conferir', token: dev, pessoa }, false); } catch { /* ignora */ } }
+  }
   let consultando = null;
   function atualizarStatus() {
     if (consultando) return consultando;
     consultando = (async () => {
+      await conferirKlingo();
       const inicio = Date.now();
       const chaves = solicitacoes().filter((x) => x.chave && x.sinc === true).slice(0, 30).map((x) => x.chave);
       if (!chaves.length) return { ok: true, mudou: 0 };

@@ -373,11 +373,35 @@ async function cancelarPaciente(c: Ctx, b: Record<string, unknown>, ip: string):
   try { meus = (await vouchersAtivos(c, s.token)).map(resumoVoucher).map(dia10); } catch (e) { return traduzir(e); }
   // o voucher é o que o SERVIDOR guardou (ou, na falta, o que leva o id do pedido); nunca um número vindo do navegador
   const alvo = real?.voucher ? meus.find((v) => v.id === String(real.voucher)) : meus.find((v) => v.idExterno?.startsWith(`premarc-${protocolo}`));
+  if (!alvo?.id && real?.voucher && real.estado === "marcado") {   // já não está ativa no Klingo (cancelada lá, ex.: pela recepção): só acerta o nosso registro, como faz o cancelamento da equipe
+    await gravar(c, { modo: "estado", protocolo, chave, estado: "cancelado", texto: "Marcação já não estava ativa no Klingo (cancelada lá); registro acertado." });
+    return ok({ cancelado: real.voucher, ja_estava: true });
+  }
   if (!alvo?.id) return nega("voucher_nao_encontrado");
   if (alvo.data && alvo.hora && quandoMs(alvo.data, String(alvo.hora).slice(0, 5)) < Date.now() + c.modo.cancelamento_horas * 3_600_000) return nega("prazo_cancelamento");
   const r = await cancelarNoKlingo(c, s.token, alvo.id);
   if (r.corpo.ok === true) await gravar(c, { modo: "estado", protocolo, chave, estado: "cancelado", texto: "Cancelado no Klingo pelo paciente." });
   return r;
+}
+
+/** Conferência periódica (só leitura no Klingo): as marcações reais ativas desta pessoa que a recepção cancelou direto no Klingo são acertadas aqui.
+ *  Uma única consulta à lista de vouchers ativos; não usa tentativa de escrita (não gasta o limite do cancelamento), mas passa pela cota global do Klingo. */
+async function conferirPaciente(c: Ctx, b: Record<string, unknown>): Promise<R> {
+  const i = await identidade(c, b); if (ehR(i)) return i;
+  const { idt, cpf, nasc } = i;
+  const { data } = await c.sb.from("pre_marcacao_real").select("protocolo, chave_cliente, voucher, filho_id, data").eq("titular_id", idt.titular_id).eq("estado", "marcado");
+  const hoje = hojeBahia();
+  const minhas = ((data ?? []) as Array<Record<string, unknown>>).filter((r) => String(r.filho_id ?? "") === String(idt.filho_id ?? "") && !!r.voucher && String(r.data ?? "") >= hoje);
+  if (!minhas.length) return ok({ conferidas: 0, canceladas: [] });
+  const s = await abrirSessao(c, cpf, nasc); if (ehR(s)) return s;
+  let ativos: Set<string>;
+  try { ativos = new Set((await vouchersAtivos(c, s.token)).map((v) => String(v.id))); } catch (e) { return traduzir(e); }
+  const canceladas: string[] = [];
+  for (const r of minhas) {
+    if (ativos.has(String(r.voucher))) continue;
+    if (await gravar(c, { modo: "estado", protocolo: String(r.protocolo), chave: String(r.chave_cliente), estado: "cancelado", texto: "Marcação cancelada no Klingo (pela clínica); registro acertado na conferência automática." })) canceladas.push(String(r.protocolo));
+  }
+  return ok({ conferidas: minhas.length, canceladas });
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- equipe
@@ -426,7 +450,7 @@ Deno.serve(async (req: Request) => {
   let b: Record<string, unknown>;
   try { const x = JSON.parse(texto); if (!x || typeof x !== "object" || Array.isArray(x)) throw new Error("x"); b = x; } catch { return json({ status: 400, corpo: { ok: false, motivo: "json_invalido" } }); }
   const acao = String(b.acao ?? "");
-  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
+  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados", "conferir"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
 
   const sb: Sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const rpc = (n: string, a: Record<string, unknown>) => sb.rpc(n, a);
@@ -444,6 +468,7 @@ Deno.serve(async (req: Request) => {
       : acao === "remarcar" ? await marcarOuRemarcar(c, b, ip, true)
       : acao === "cancelar" ? await cancelarPaciente(c, b, ip)
       : acao === "salvar_dados" ? await salvarDados(c, b, ip)
+      : acao === "conferir" ? await conferirPaciente(c, b)
       : await cancelarEquipe(c, req, b);
   } catch { r = nega("erro", {}, 500); }   // nunca devolve a mensagem do erro
   if (c.evento) { try { await sb.rpc("klingo_agendamento_resultado", { p_id: c.evento, p_resultado: r.corpo.ok === true ? "ok" : "recusado" }); } catch { /* o registro é extra */ } }

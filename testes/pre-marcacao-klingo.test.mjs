@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 const m = await import('./.gerado/idx_test.ts');
-const { marcarOuRemarcar, cancelarPaciente, cancelarEquipe, quandoMs } = m;
+const { marcarOuRemarcar, cancelarPaciente, conferirPaciente, cancelarEquipe, quandoMs } = m;
 const CPF = '52998224725';
 const dia = (n) => new Date(Date.now() + n * 864e5 - 3 * 3600e3).toISOString().slice(0, 10);   // data na Bahia
 const q = (data) => { const o = { select: () => o, eq: () => o, maybeSingle: async () => ({ data: Array.isArray(data) ? data[0] ?? null : data }), then: (res) => res({ data }) }; return o; };
@@ -175,7 +175,9 @@ await t('cancelar: voucher que não é da pessoa não é cancelado', async () =>
   const real = { chave_cliente: 'chavechavechavechave', titular_id: 't1', filho_id: null, voucher: '9000', estado: 'marcado', remarcacoes: 0 };
   const api = fakeApi({ vouchers: [{ id: 5555, data: dia(5), hora: '10:00:00', id_externo: 'x' }] });
   const r = await cancelarPaciente({ sb: fakeSb({ real }), api, modo: modo() }, corpo(), 'ip');
-  assert.equal(r.corpo.motivo, 'voucher_nao_encontrado'); assert.ok(!api.log.some((l) => l[0] === 'DELETE'));
+  assert.equal(r.corpo.ja_estava, true); assert.ok(!api.log.some((l) => l[0] === 'DELETE'), 'nunca cancela o voucher de outra marcação');   // o voucher guardado não está ativo: só o registro é acertado
+  const r2 = await cancelarPaciente({ sb: fakeSb({ real: null }), api, modo: modo() }, corpo(), 'ip');   // sem registro no servidor: não há o que acertar
+  assert.equal(r2.corpo.motivo, 'voucher_nao_encontrado'); assert.ok(!api.log.some((l) => l[0] === 'DELETE'));
 });
 await t('cancelar: menos de 24 h antes só pelo telefone', async () => {
   const soon = new Date(Date.now() + 10 * 3600e3 - 3 * 3600e3).toISOString();
@@ -294,5 +296,22 @@ await t('salvar dados: guarda sexo e mãe pelo servidor e valida o que vem do na
   const ch = sb.calls.find((x) => x[0] === 'pre_marcacao_dados_salvar')[1]; assert.deepEqual(ch, { p_token: 'tokentokentoken', p_pessoa: 'f1', p_sexo: 'F', p_mae: 'Maria Souza' });
   for (const ruim of [{ sexo: 'X' }, { sexo: 'F', mae: 'Al' }, { sexo: 'F', mae: '<script>' }]) { r = await salvarDados(c, { token: 'tokentokentoken', pessoa: 'eu', ...ruim }, 'ip'); assert.equal(r.corpo.ok, false); assert.equal(r.status, 400); }
   r = await salvarDados({ ...c, sb: fakeSb({ salvar: { ok: false, erro: 'bloqueado' } }) }, { token: 'tokentokentoken', sexo: 'M' }, 'ip'); assert.equal(r.corpo.motivo, 'bloqueado');
+});
+await t('cancelar: voucher já cancelado no Klingo (fora da lista ativa) -> acerta o registro e responde ok', async () => {
+  const real = { protocolo: 'PM-123456', chave_cliente: 'chavechavechavechave', titular_id: 't1', filho_id: null, voucher: '32474', estado: 'marcado', data: dia(10) };
+  const sb = fakeSb({ real }), api = fakeApi({ vouchers: [] });
+  const r = await cancelarPaciente({ sb, api, modo: modo() }, corpo(), 'ip');
+  assert.equal(r.corpo.ok, true); assert.equal(r.corpo.ja_estava, true); assert.ok(!api.log.some((l) => l[0] === 'DELETE'), 'não chama o cancelamento no Klingo');
+  assert.equal(gravou(sb)[0].estado, 'cancelado');
+});
+await t('conferir: só acerta o que sumiu da lista ativa; o que está ativo fica; sem marcação não abre sessão', async () => {
+  const reais = [{ protocolo: 'PM-AAAAAA', chave_cliente: 'chavechavechavechave', filho_id: null, voucher: '1', data: dia(5) }, { protocolo: 'PM-BBBBBB', chave_cliente: 'chavechavechavechave', filho_id: null, voucher: '2', data: dia(6) }, { protocolo: 'PM-CCCCCC', chave_cliente: 'chavechavechavechave', filho_id: 'f9', voucher: '3', data: dia(6) }];
+  const sb = fakeSb({ real: reais }), api = fakeApi({ vouchers: [{ id: 2, data: dia(6), hora: '10:00:00' }] });
+  const r = await conferirPaciente({ sb, api, modo: modo() }, corpo());
+  assert.equal(r.corpo.ok, true); assert.deepEqual(r.corpo.canceladas, ['PM-AAAAAA']); assert.equal(r.corpo.conferidas, 2);
+  assert.deepEqual(gravou(sb).map((g) => [g.protocolo, g.estado]), [['PM-AAAAAA', 'cancelado']]);
+  const sb2 = fakeSb({ real: [] }), api2 = fakeApi();
+  const r2 = await conferirPaciente({ sb: sb2, api: api2, modo: modo() }, corpo());
+  assert.equal(r2.corpo.conferidas, 0); assert.equal(api2.log.length, 0);
 });
 console.log(`\n${n} testes passaram`);
