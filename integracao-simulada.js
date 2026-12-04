@@ -28,11 +28,11 @@
     { id: 'c-2100', tipo: 'consulta', nome: 'Consulta pediátrica pré-natal', detalhe: '7 profissionais', preco: null, preparo: '' }
   ];
   const politicaDe = (horas) => [
+    `A pré-marcação não garante o horário. Para mantê-la, volte ao link em até ${horas} horas e complete o que falta. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`,
     'Você pode cancelar ou remarcar sem custo até 24 horas antes do horário marcado.',
     'Com menos de 24 horas, o cancelamento deve ser feito pelo telefone da clínica.',
     'Cada solicitação pode ser remarcada até 2 vezes pelo site.',
-    'Se faltar sem avisar, o horário é liberado e uma nova marcação pode precisar de confirmação da equipe.',
-    `A pré-marcação não garante o horário. Para mantê-la, volte ao link em até ${horas} horas e complete o que falta. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`
+    'Se faltar sem avisar, o horário é liberado e uma nova marcação pode precisar de confirmação da equipe.'
   ];
 
   /* ---------- modo: teste ou marcação REAL (função pre_marcacao_modo, só leitura, sem dado pessoal) ---------- */
