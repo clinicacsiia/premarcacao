@@ -146,3 +146,15 @@ body.marc-aberta { overflow: hidden; }
 /* botão da tela inicial quando há pré-marcação pendente */
 .marc-op.pendente { border-color: #e0b43c; background: #fff4d6; }
 .marc-op.pendente .tx small { color: #6e4700; font-weight: 700; font-size: 14px; }
+
+/* Ilustrações das etapas e selo 3D (padrão visual do Checkin) */
+.marc-cena { margin: 0 0 14px; border-radius: 16px; background: linear-gradient(180deg, var(--csi-primary-soft, #e6f4fb), var(--csi-background, #f8f9fa)); overflow: hidden; }
+.marc-cena.verde { background: linear-gradient(180deg, #e7f6ec, var(--csi-background, #f8f9fa)); max-width: 380px; margin-left: auto; margin-right: auto; }
+.marc-cena svg { display: block; width: 100%; max-width: 380px; height: auto; margin: 0 auto; }
+.marc-cena.com3d > svg { visibility: hidden; }
+@media (max-height: 640px) { .marc-cena { display: none; } }
+.marc-foto { display: block; width: 100%; height: auto; aspect-ratio: 900 / 621; object-fit: cover; border-radius: 16px; margin: 0 0 10px; }
+.marc-marca { display: flex; align-items: center; gap: 12px; background: #f8f4ee; border: 1.5px solid var(--csi-border, #dde3ea); border-radius: 16px; padding: 10px 14px 10px 10px; margin: 0 0 14px; text-align: left; }
+.marc-marca img { width: 38%; max-width: 150px; height: auto; flex: none; border-radius: 10px; }
+.marc-marca p { margin: 0; font-size: 15px; line-height: 1.4; }
+@media (max-height: 640px) { .marc-foto { display: none; } }
