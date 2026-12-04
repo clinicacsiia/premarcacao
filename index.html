@@ -868,9 +868,9 @@
   // ===== AMBIENTE DE TESTE (cópia em /premarcacao/) =====
   // Mesmo Supabase da produção. Este cliente (db) só chama as funções do acesso rápido listadas abaixo. A marcação, a remarcação e o cancelamento passam por
   // integracao-simulada.js → função pre-marcacao-klingo, que só marca DE VERDADE no Klingo quando o administrador desliga o "ambiente de teste" no painel.
-  // Passam: a leitura da configuração pública e a PORTA DO ACESSO (celular + PIN), a mesma da produção e da página acesso/ deste teste: é ela que leva ao cadastro completo
+  // Passam: a leitura da configuração pública, a saúde do Klingo (chat_saude, só devolve verde/laranja/vermelho) e a PORTA DO ACESSO (celular + PIN), a mesma da produção e da página acesso/ deste teste: é ela que leva ao cadastro completo
   // (nome, nascimento, filhos, CPF, PIN). Só identificam a pessoa; não criam conversa, pedido nem marcação. Todo o resto (chat_*, auth, Edge Functions, push) é bloqueado.
-  const TESTE_PERMITIDAS = ['chat_config', 'app_porta', 'app_ativo', 'app_perfil', 'app_pendencias', 'app_desbloquear', 'app_sair'];
+  const TESTE_PERMITIDAS = ['chat_config', 'chat_saude', 'app_porta', 'app_ativo', 'app_perfil', 'app_pendencias', 'app_desbloquear', 'app_sair'];
   const testeBloqueio = (url) => {
     const u = String(url);
     if (!/supabase\.co\//.test(u)) return null;
