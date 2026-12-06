@@ -209,3 +209,96 @@ grant execute on function public.pre_marcacao_real_gravar(jsonb) to service_role
 --     nova app_pessoa_dados_salvar(p_token, p_pessoa, p_sexo, p_mae) (anon/authenticated, com o PIN destravado; devolve o perfil);
 --     pre_marcacao_identidade devolve repetido_com. As versões anteriores das funções estão no histórico de migrações do projeto (migração cadastro_sexo_mae_cpf_repetido).
 --     Para desfazer a regra do CPF repetido: recriar app_pessoa_cpf_salvar e app_pendencia_responder sem o bloco "v_com := public.app_cpf_repetido_com(...)".
+
+-- 9) (06/12/2026) Primeira consulta, versão nova: a lista de médicas é editada na aba "Primeira consulta" do painel e o paciente só
+--    marca sozinho se tiver sido ATENDIDO (consulta_feita) por aquela médica nos últimos N dias (padrão 90). A liberação manual
+--    (primeira_consulta_liberada) continua valendo. Interruptor geral: config primeira_consulta_modo.
+--    DESFAZER: recriar pre_marcacao_regras sem o filtro de data (versão da seção 7) e
+--    drop function public.primeira_consulta_config_ler(), public.primeira_consulta_config_gravar(boolean, text[], integer), public.primeira_consulta_checar(text, date, integer, text);
+insert into public.config (chave, valor) values ('primeira_consulta_dias', '90') on conflict (chave) do nothing;
+
+-- 9a) A regra em si (usada na hora de confirmar E na checagem logo depois de escolher a médica)
+create or replace function public.primeira_consulta_checar(p_cpf text, p_nasc date, p_proc integer, p_medico text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_lista text[]; v_med text; v_chave text; v_dias int; v_hoje date := (now() at time zone 'America/Sao_Paulo')::date;
+begin
+  if coalesce((select valor from public.config where chave = 'primeira_consulta_modo'), 'nao') <> 'sim' then return jsonb_build_object('bloqueia', false); end if;
+  v_med := public.norm_nome(p_medico);
+  v_chave := public.klingo_hash(regexp_replace(coalesce(p_cpf, ''), '\D', '', 'g') || '|' || p_nasc::text);
+  v_dias := least(greatest(coalesce((select case when valor ~ '^\d{1,4}$' then valor::int end from public.config where chave = 'primeira_consulta_dias'), 90), 1), 3650);
+  select coalesce(array_agg(public.norm_nome(x)) filter (where public.norm_nome(x) is not null), '{}') into v_lista
+    from unnest(string_to_array(coalesce((select valor from public.config where chave = 'primeira_consulta_medicas'), ''), ';')) x;
+  if v_med is null or not (v_med = any (v_lista)) then return jsonb_build_object('bloqueia', false); end if;
+  if exists (select 1 from public.primeira_consulta_liberada l where l.chave = v_chave)
+     or exists (select 1 from public.consulta_feita c where c.chave = v_chave and public.norm_nome(c.profissional) = v_med
+                 and c.atendido_em > v_hoje - v_dias and c.atendido_em <= v_hoje) then
+    return jsonb_build_object('bloqueia', false);
+  end if;
+  return jsonb_build_object('bloqueia', true, 'motivo', 'primeira_consulta', 'dias', v_dias);
+end $$;
+revoke all on function public.primeira_consulta_checar(text, date, integer, text) from public, anon, authenticated;
+grant execute on function public.primeira_consulta_checar(text, date, integer, text) to service_role;
+
+-- 9b) pre_marcacao_regras passa a usar a regra nova para "primeira consulta"; "retorno recente" fica como estava
+create or replace function public.pre_marcacao_regras(p_cpf text, p_nasc date, p_proc integer, p_medico text)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v_med text; v_chave text; v_dias int; v_hoje date := (now() at time zone 'America/Sao_Paulo')::date; v_esp text[]; r record; p jsonb;
+begin
+  v_med := public.norm_nome(p_medico);
+  v_chave := public.klingo_hash(regexp_replace(coalesce(p_cpf, ''), '\D', '', 'g') || '|' || p_nasc::text);
+  p := public.primeira_consulta_checar(p_cpf, p_nasc, p_proc, p_medico);
+  if (p->>'bloqueia')::boolean then return p; end if;
+  if coalesce((select valor from public.config where chave = 'retorno_dias_modo'), 'nao') = 'sim' then
+    v_dias := coalesce((select case when valor ~ '^\d{1,3}$' then valor::int end from public.config where chave = 'retorno_dias_limite'), 30);
+    if v_dias >= 1 then
+      select coalesce(array_agg(distinct public.norm_nome(a.especialidade)) filter (where public.norm_nome(a.especialidade) is not null), '{}') into v_esp
+        from public.catalogo_agenda a where a.procedimento_id = p_proc and a.vig_fim >= v_hoje and (v_med is null or public.norm_nome(a.profissional) = v_med);
+      if cardinality(v_esp) = 0 then
+        select coalesce(array_agg(distinct public.norm_nome(a.especialidade)) filter (where public.norm_nome(a.especialidade) is not null), '{}') into v_esp
+          from public.catalogo_agenda a where a.procedimento_id = p_proc and a.vig_fim >= v_hoje;
+      end if;
+      if cardinality(v_esp) > 0 then
+        select c.atendido_em into r from public.consulta_feita c
+         where c.chave = v_chave and c.atendido_em > v_hoje - v_dias and c.atendido_em <= v_hoje
+           and exists (select 1 from public.catalogo_agenda a join public.catalogo_procedimento p2 on p2.id = a.procedimento_id and p2.classe = 'CONSULTAS'
+                        where public.norm_nome(a.profissional) = public.norm_nome(c.profissional) and public.norm_nome(a.especialidade) = any (v_esp))
+         order by c.atendido_em desc limit 1;
+        if r.atendido_em is not null then
+          return jsonb_build_object('bloqueia', true, 'motivo', 'retorno_recente', 'dias_desde', v_hoje - r.atendido_em, 'limite', v_dias);
+        end if;
+      end if;
+    end if;
+  end if;
+  return jsonb_build_object('bloqueia', false);
+end $$;
+revoke all on function public.pre_marcacao_regras(text, date, integer, text) from public, anon, authenticated;
+grant execute on function public.pre_marcacao_regras(text, date, integer, text) to service_role;
+
+-- 9c) Painel: ler (admin ou atendente) e gravar (só admin; fica no registro de alterações)
+create or replace function public.primeira_consulta_config_ler()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if coalesce((select public.papel_atual()), '') not in ('admin', 'atendente') then raise exception 'Sem acesso.' using errcode = '42501'; end if;
+  return jsonb_build_object(
+    'ligado', coalesce((select valor from public.config where chave = 'primeira_consulta_modo'), 'nao') = 'sim',
+    'medicas', coalesce((select array_agg(trim(x)) filter (where trim(x) <> '') from unnest(string_to_array(coalesce((select valor from public.config where chave = 'primeira_consulta_medicas'), ''), ';')) x), '{}'),
+    'dias', least(greatest(coalesce((select case when valor ~ '^\d{1,4}$' then valor::int end from public.config where chave = 'primeira_consulta_dias'), 90), 1), 3650));
+end $$;
+revoke all on function public.primeira_consulta_config_ler() from public, anon;
+grant execute on function public.primeira_consulta_config_ler() to authenticated;
+
+create or replace function public.primeira_consulta_config_gravar(p_ligado boolean, p_medicas text[], p_dias integer)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_antes jsonb; v_lista text;
+begin
+  if coalesce((select public.papel_atual()), '') <> 'admin' then raise exception 'Apenas administradores.' using errcode = '42501'; end if;
+  if p_ligado is null or p_dias is null or p_dias < 1 or p_dias > 3650 or coalesce(cardinality(p_medicas), 0) > 50 then raise exception 'dados_invalidos' using errcode = '22023'; end if;
+  select string_agg(distinct n, ';') into v_lista from (select regexp_replace(trim(x), '[;\s]+', ' ', 'g') n from unnest(coalesce(p_medicas, '{}')) x) q where n <> '' and length(n) <= 120;
+  v_antes := public.primeira_consulta_config_ler();
+  insert into public.config (chave, valor) values ('primeira_consulta_modo', case when p_ligado then 'sim' else 'nao' end), ('primeira_consulta_medicas', coalesce(v_lista, '')), ('primeira_consulta_dias', p_dias::text)
+    on conflict (chave) do update set valor = excluded.valor;
+  insert into public.org_alteracao_log (por, acao, alvo, antes, depois) values ((select auth.uid()), 'primeira_consulta_config', 'config', v_antes, public.primeira_consulta_config_ler());
+  return public.primeira_consulta_config_ler();
+end $$;
+revoke all on function public.primeira_consulta_config_gravar(boolean, text[], integer) from public, anon;
+grant execute on function public.primeira_consulta_config_gravar(boolean, text[], integer) to authenticated;

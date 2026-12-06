@@ -449,8 +449,16 @@
           { botoes: [st.hist.length ? h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar }, 'Voltar') : null] });
         return;
       }
-      const set = (id, nome) => { if (st.medico !== id || st.semHorario) invalidarHorario(); st.medico = id; st.medicoNome = nome; salvar(); desenhar(); };
-      mostrar('Qual médico(a)?', `${pl(d.lista.filter((x) => x.horarios).length, 'profissional', 'profissionais')} com horário nos próximos 45 dias.`, h('div', {}, h('div', { class: 'marc-lista', role: 'radiogroup' },
+      const quemMarca = (st.ident && st.ident.acesso) || (ctx.ident && ctx.ident.acesso) || null;
+      const set = (id, nome) => {
+        if (st.medico !== id || st.semHorario) invalidarHorario(); st.medico = id; st.medicoNome = nome; salvar(); desenhar();
+        if (id !== 'qualquer' && S.checarMedico) {   // 1ª trava da regra "primeira consulta": avisa já aqui, antes de gastar o tempo do paciente
+          const proc0 = st.procId;
+          S.checarMedico(proc0, nome, quemMarca).then((r) => { ctx.avisoMed = r && r.verificado && !r.liberado ? { id, msg: r.mensagem } : null; if (st.passo === 'medico' && st.medico === id && st.procId === proc0) desenhar(); }).catch(() => {});
+        } else ctx.avisoMed = null;
+      };
+      const avisoMed = ctx.avisoMed && ctx.avisoMed.id === st.medico && st.medico !== 'qualquer' ? h('div', { class: 'marc-aviso', role: 'alert' }, 'Atenção: este pedido vai para a pré-marcação. ' + ctx.avisoMed.msg) : null;
+      mostrar('Qual médico(a)?', `${pl(d.lista.filter((x) => x.horarios).length, 'profissional', 'profissionais')} com horário nos próximos 45 dias.`, h('div', {}, avisoMed, h('div', { class: 'marc-lista', role: 'radiogroup' },
         opcao({ icone: '🔁', titulo: 'Tanto faz', detalhe: 'Ver os horários de todos(as)', sel: st.medico === 'qualquer', onclick: () => set('qualquer', 'Tanto faz') }),
         ...d.lista.map((x) => opcao({ icone: '👩‍⚕️', titulo: x.nome, detalhe: x.horarios ? pl(x.horarios, 'horário disponível', 'horários disponíveis') : 'Sem horário livre agora', off: !x.horarios, sel: st.medico === x.id, onclick: () => set(x.id, x.nome) }))), barraAtualizar(d)), { botoes: botoesPadrao(), foco: false });
     },

@@ -245,6 +245,13 @@
   const slotServidor = (sl) => ({ data: sl && sl.data, hora: sl && sl.hora, profissionalId: String((sl && sl.profId) || ''), unidade: (sl && sl.unidade) || '' });
   const pagadorDe = (d) => (d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' && d.convId && d.convId !== 'nao_sei' ? (d.planoId ? d.convId + '#' + d.planoId : d.convId) : '');
   const slotConfirmado = (slot, d) => Object.assign({}, slot, { profissional: d.profissional ? bonito(d.profissional) : slot.profissional, unidade: d.unidade ? bonito(d.unidade) : slot.unidade });
+  // Primeira trava da regra "primeira consulta": logo depois de escolher o(a) médico(a), pergunta ao servidor (só lê o histórico; não marca nada).
+  async function checarMedico(procId, medicoNome, acesso) {
+    const dev = aparelho();
+    if (!real() || !dev || !acesso || !medicoNome) return { verificado: false };
+    const d = await chamarKlingo({ acao: 'checar_medico', token: dev, pessoa: acesso.pessoa || 'eu', consulta: pid(procId), medico: medicoNome }, false);
+    return d && d.ok === true && d.verificado === true ? { verificado: true, liberado: d.liberado !== false, mensagem: d.mensagem || '' } : { verificado: false };
+  }
   async function marcarReal(dados, acesso, completando) {
     const dev = aparelho();
     if (!dev || !acesso) throw erroReal('sem_acesso', 'Para marcar na hora, entre com o seu acesso (celular e PIN).');
@@ -401,5 +408,5 @@
   function solicitacaoRemover(proto) { const l = solicitacoes(), n = l.filter((x) => x.protocolo !== proto); if (n.length !== l.length) solicitacoesSalvar(n); return n.length !== l.length; }
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { modo, modoReal: real, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();
