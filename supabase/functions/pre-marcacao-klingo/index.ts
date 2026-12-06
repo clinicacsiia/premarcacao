@@ -69,7 +69,7 @@ const MSG: Record<string, string> = {
 };
 // Aviso específico de cada regra da clínica (substitui a frase genérica de regra_clinica).
 const MSG_REGRA: Record<string, string> = {
-  primeira_consulta: "Por ser a primeira consulta com esta médica, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho e confirme: a equipe entra em contato para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.",
+  primeira_consulta: "Não encontramos atendimento recente seu com esta médica. Por isso, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho e confirme: a equipe entra em contato para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.",
   retorno_recente: "Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação: a equipe entra em contato pelo WhatsApp para confirmar.",
 };
 const nega = (motivo: string, extra: Record<string, unknown> = {}, status = 200): R => ({ status, corpo: { ok: false, motivo, mensagem: MSG[motivo] ?? MSG.erro, ...extra } });
@@ -404,6 +404,20 @@ async function conferirPaciente(c: Ctx, b: Record<string, unknown>): Promise<R> 
   return ok({ conferidas: minhas.length, canceladas });
 }
 
+// Primeira trava (logo depois de escolher a médica): só pergunta ao banco se a regra "primeira consulta" vai mandar o pedido para a equipe. Não marca nada e não chama o Klingo.
+async function checarMedico(c: Ctx, b: Record<string, unknown>): Promise<R> {
+  const medico = curto(b.medico, 120), consulta = inteiro(b.consulta);
+  if (!medico || !consulta) return invalido("medico");
+  const i = await identidade(c, b);
+  if (ehR(i)) return ok({ verificado: false });   // sem CPF/cadastro: a conferência final decide
+  const { cpf, nasc } = i;
+  const { data, error } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: medico });
+  if (error) return ok({ verificado: false });
+  const rg = data as { bloqueia?: boolean; motivo?: string; dias?: number } | null;
+  if (rg?.bloqueia && rg.motivo === "primeira_consulta") return ok({ verificado: true, liberado: false, regra: "primeira_consulta", dias: Number(rg.dias ?? 90), mensagem: MSG_REGRA.primeira_consulta.replace("atendimento recente", `atendimento nos últimos ${Number(rg.dias ?? 90)} dias`) });
+  return ok({ verificado: true, liberado: !rg?.bloqueia });
+}
+
 // ----------------------------------------------------------------------------------------------------------------------------- equipe
 async function cancelarEquipe(c: Ctx, req: Request, b: Record<string, unknown>): Promise<R> {
   const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
@@ -450,7 +464,7 @@ Deno.serve(async (req: Request) => {
   let b: Record<string, unknown>;
   try { const x = JSON.parse(texto); if (!x || typeof x !== "object" || Array.isArray(x)) throw new Error("x"); b = x; } catch { return json({ status: 400, corpo: { ok: false, motivo: "json_invalido" } }); }
   const acao = String(b.acao ?? "");
-  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados", "conferir"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
+  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados", "conferir", "checar_medico"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
 
   const sb: Sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const rpc = (n: string, a: Record<string, unknown>) => sb.rpc(n, a);
@@ -469,6 +483,7 @@ Deno.serve(async (req: Request) => {
       : acao === "cancelar" ? await cancelarPaciente(c, b, ip)
       : acao === "salvar_dados" ? await salvarDados(c, b, ip)
       : acao === "conferir" ? await conferirPaciente(c, b)
+      : acao === "checar_medico" ? await checarMedico(c, b)
       : await cancelarEquipe(c, req, b);
   } catch { r = nega("erro", {}, 500); }   // nunca devolve a mensagem do erro
   if (c.evento) { try { await sb.rpc("klingo_agendamento_resultado", { p_id: c.evento, p_resultado: r.corpo.ok === true ? "ok" : "recusado" }); } catch { /* o registro é extra */ } }

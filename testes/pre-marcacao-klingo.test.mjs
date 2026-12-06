@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 const m = await import('./.gerado/idx_test.ts');
-const { marcarOuRemarcar, cancelarPaciente, conferirPaciente, cancelarEquipe, quandoMs } = m;
+const { checarMedico, marcarOuRemarcar, cancelarPaciente, conferirPaciente, cancelarEquipe, quandoMs } = m;
 const CPF = '52998224725';
 const dia = (n) => new Date(Date.now() + n * 864e5 - 3 * 3600e3).toISOString().slice(0, 10);   // data na Bahia
 const q = (data) => { const o = { select: () => o, eq: () => o, maybeSingle: async () => ({ data: Array.isArray(data) ? data[0] ?? null : data }), then: (res) => res({ data }) }; return o; };
@@ -68,6 +68,16 @@ await t('marcar: regra da clínica bloqueia e NÃO marca', async () => {
   const api = fakeApi({ horarios: [H(dia(5))] });
   const r = await marcarOuRemarcar({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'primeira_consulta' } }), api, modo: modo() }, corpo(), 'ip', false);
   assert.equal(r.corpo.motivo, 'regra_clinica'); assert.equal(r.corpo.regra, 'primeira_consulta'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+});
+await t('checar_medico: avisa cedo quando a regra manda para a equipe, e libera quem já foi atendido', async () => {
+  const api = fakeApi();
+  const b = { ...corpo(), medico: 'Geanne Christina Pinheiro', consulta: 1132 };
+  const r = await checarMedico({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'primeira_consulta', dias: 90 } }), api, modo: modo() }, b);
+  assert.equal(r.corpo.verificado, true); assert.equal(r.corpo.liberado, false); assert.match(r.corpo.mensagem, /90 dias/); assert.equal(api.log.length, 0);
+  const r2 = await checarMedico({ sb: fakeSb({ regra: { bloqueia: false } }), api, modo: modo() }, b);
+  assert.equal(r2.corpo.liberado, true);
+  const r3 = await checarMedico({ sb: fakeSb(), api, modo: modo() }, { ...b, medico: '' });
+  assert.equal(r3.status, 400);
 });
 await t('marcar: horário que sumiu', async () => {
   const r = await marcarOuRemarcar({ sb: fakeSb(), api: fakeApi({ horarios: [H(dia(5), '11:00')] }), modo: modo() }, corpo(), 'ip', false);

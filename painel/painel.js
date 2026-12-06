@@ -546,6 +546,41 @@
       [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Fechar')]);
   }
 
+  /* ---------- aba "Primeira consulta": médicas que só atendem paciente novo depois de a atendente confirmar ---------- */
+  async function abrirPrimeiraConsulta() {
+    let cfg, papel = '';
+    try { [cfg, papel] = await Promise.all([rpc('primeira_consulta_config_ler', {}), rpc('papel_atual', {}).catch(() => '')]); }
+    catch (e) { toast(msgErro(e), 'ruim'); return; }
+    const admin = String(papel || '') === 'admin';
+    let medicas = (cfg.medicas || []).slice();
+    const chkLigado = h('input', { type: 'checkbox' }); chkLigado.checked = cfg.ligado === true; chkLigado.disabled = !admin;
+    const inDias = h('input', { type: 'number', min: '1', max: '3650', value: String(cfg.dias || 90), style: 'width:80px', disabled: !admin });
+    const inNome = h('input', { type: 'text', placeholder: 'Nome da médica, como no Klingo', maxlength: '120', style: 'flex:1;min-width:0', disabled: !admin });
+    const ul = h('ul', { style: 'list-style:none;margin:8px 0;padding:0' });
+    const desenhar = () => {
+      ul.replaceChildren(...(medicas.length ? medicas.map((n, i) => h('li', { style: 'display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid #e5e7eb' }, h('span', { style: 'flex:1' }, n),
+        admin ? h('button', { class: 'bt sec', type: 'button', onclick: () => { medicas.splice(i, 1); desenhar(); } }, 'Tirar') : null)) : [h('li', { class: 'mudo peq' }, 'Nenhuma médica na lista.')]));
+    };
+    const adicionar = () => { const n = inNome.value.replace(/[;\s]+/g, ' ').trim(); if (!n) return; if (!medicas.some((x) => x.toLowerCase() === n.toLowerCase())) medicas.push(n); inNome.value = ''; desenhar(); };
+    inNome.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); adicionar(); } });
+    desenhar();
+    const salvar = h('button', { class: 'bt prim', type: 'button', onclick: async () => {
+      adicionar(); const dias = parseInt(inDias.value, 10);
+      if (!(dias >= 1 && dias <= 3650)) { toast('Informe os dias entre 1 e 3650.', 'ruim'); return; }
+      salvar.disabled = true; salvar.textContent = 'Salvando…';
+      try { await rpc('primeira_consulta_config_gravar', { p_ligado: chkLigado.checked, p_medicas: medicas, p_dias: dias }); fecharModal(); toast('Regra de primeira consulta salva. Vale na próxima marcação.', 'ok'); }
+      catch (e) { salvar.disabled = false; salvar.textContent = 'Salvar'; toast(e && e.code === '42501' ? 'Só administradores podem mudar isso.' : msgErro(e), 'ruim'); }
+    } }, 'Salvar');
+    abrirModal('Primeira consulta com médica específica', h('div', {},
+      h('p', {}, 'Para as médicas desta lista, o paciente só marca sozinho se já foi ', h('b', {}, 'atendido por ela'), ' (consulta confirmada no relatório do Klingo) nos últimos dias abaixo. Vale para o próprio paciente ou para o filho que será atendido. Senão, o pedido vira ', h('b', {}, 'pré-marcação'), ' e a equipe confirma.'),
+      h('label', { style: 'display:flex;gap:8px;align-items:center;margin:8px 0' }, chkLigado, 'Regra ligada (desligada: todos marcam normalmente)'),
+      h('label', { style: 'display:flex;gap:8px;align-items:center;margin:8px 0' }, 'Olhar os últimos ', inDias, ' dias'),
+      h('p', { style: 'margin:10px 0 0' }, h('b', {}, 'Médicas com esta regra')), ul,
+      admin ? h('div', { style: 'display:flex;gap:8px' }, inNome, h('button', { class: 'bt sec', type: 'button', onclick: adicionar }, 'Adicionar')) : h('p', { class: 'mudo peq' }, 'Só administradores podem alterar. Você pode ver a lista.'),
+      h('p', { class: 'mudo peq' }, 'O histórico vem do relatório do Klingo, atualizado a cada 10 minutos. Quem a atendente liberou manualmente antes continua passando. Só vale para consulta.')),
+      [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Fechar'), admin ? salvar : null].filter(Boolean));
+  }
+
   /* ---------- cancelar no Klingo o que o paciente marcou de verdade ---------- */
   const MSG_KLINGO = { prazo_cancelamento: 'Não foi possível cancelar: o horário é muito próximo.', incerto: 'Não deu para confirmar o cancelamento. Confira no Klingo antes de tentar de novo.', sessao: 'Sua sessão expirou. Entre de novo.', sem_cpf: 'Falta o CPF no cadastro: cancele direto no Klingo.', voucher_nao_encontrado: 'Esta marcação não foi encontrada no Klingo. Confira lá.', indisponivel: 'O Klingo não respondeu agora. Tente de novo.', limite: 'O Klingo está muito ocupado. Tente de novo em instantes.', limite_servidor: 'Muitas tentativas. Aguarde um pouco.', desligado: 'A marcação direta está desligada no servidor.', nao_confere: 'O cadastro do paciente não confere no Klingo: cancele direto lá.', sem_cadastro_klingo: 'O paciente não foi achado no Klingo: cancele direto lá.' };
   async function chamarKlingo(corpo) {
@@ -579,6 +614,7 @@
   });
   $('#btSair').addEventListener('click', () => sair(''));
   $('#btConfig').addEventListener('click', abrirConfiguracoes);
+  $('#btPrimeira').addEventListener('click', abrirPrimeiraConsulta);
   $('#btAtualizar').addEventListener('click', () => carregar());
   $('#fundoFicha').addEventListener('click', fecharFicha);
   $('#busca').addEventListener('input', (e) => { S.busca = e.target.value; desenharLista(); });
