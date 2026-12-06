@@ -1,6 +1,6 @@
 # Pré-marcação — sistema de marcação por etapas (homologação)
 
-Endereço: https://clinicacsiia.github.io/webchat/premarcacao/ · **só homologação; nada aqui vai para a produção sem autorização do dono.**
+Endereço: https://clinicacsiia.github.io/webchat/premarcacao/ · **EM PRODUÇÃO desde 06/12/2026 (autorizado pelo dono; marcação real já testada).** A faixa laranja "AMBIENTE DE TESTE", o título e o nome do aplicativo "TESTE" foram retirados. O interruptor do ambiente de teste no painel continua valendo: ligado = marcação de mentira.
 
 ## O que o paciente vê
 Tela inicial e identificação de quem será atendido (como antes) → **Começar** abre o sistema de marcação, sem balões de conversa:

@@ -96,7 +96,8 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
   });
   await t('o botão da tela inicial mostra quanto falta para completar', async () => {
     const c = await cenario({ solicitacoes: [SOLICITACAO(5)], abrir: false });
-    assert.match(c.doc.getElementById('marcAcompEntrada').textContent, /Pré-marcação pendente: faltam 4 h|Pré-marcação pendente: faltam 5 h/);
+    const b = c.doc.getElementById('marcAcompEntrada');   // o botão agora mostra a bola de pendência; o tempo que falta fica na dica (title)
+    assert.match(b.title, /Pré-marcação pendente: faltam 4 h|Pré-marcação pendente: faltam 5 h/); assert.equal(b.querySelector('.marc-bola').textContent, '1');
   });
   await t('prazo vencido: avisa UMA vez que o pedido expirou/foi cancelado e que é preciso fazer uma nova', async () => {
     const c = await cenario({ solicitacoes: [SOLICITACAO(-1)], abrir: false });
