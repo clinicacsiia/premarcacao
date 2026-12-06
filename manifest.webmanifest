@@ -1,6 +1,6 @@
 {
-  "name": "TESTE CSI WebChat",
-  "short_name": "TESTE",
+  "name": "CSI Clínica de Saúde e Imagem",
+  "short_name": "CSI",
   "description": "Agende e fale com a CSI - Clínica de Saúde e Imagem.",
   "id": "./",
   "start_url": "./",
