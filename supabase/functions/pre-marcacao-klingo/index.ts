@@ -313,7 +313,13 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
 
   // o horário ainda existe? (a chave do horário e o procedimento vêm do Klingo, nunca do navegador)
   let lista: Horario[];
-  try { lista = await c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data, ...(!s && idt.sexo ? { sexo: String(idt.sexo).toUpperCase(), nascimento: nasc } : {}) }, s?.token); } catch (e) { return traduzir(e); }
+  const consultaHorarios = (comSessao: boolean) => c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data, ...(!(comSessao && s) && idt.sexo ? { sexo: String(idt.sexo).toUpperCase(), nascimento: nasc } : {}) }, comSessao ? s?.token : undefined);
+  try {
+    try { lista = await consultaHorarios(true); }
+    catch (e) {   // o Klingo recusa (403) a consulta de horários com a sessão de alguns pacientes (ex.: remarcação); a mesma consulta sem sessão funciona (é a da tela). O horário continua sendo reservado/marcado COM a sessão.
+      if (s && e instanceof KlingoErro && e.status === 403 && e.tipo === "outro") lista = await consultaHorarios(false); else throw e;
+    }
+  } catch (e) { return traduzir(e); }
   const cand = lista.filter((h) => h.data === slot.data && h.hora === slot.hora && String(h.profissional?.id ?? "") === slot.profissionalId);
   const h = cand.length > 1 ? (cand.find((x) => norm(x.unidade?.nome ?? x.unidade?.sigla) === norm(slot.unidade)) ?? cand[0]) : cand[0];
   if (!h) return nega("horario_ocupado");
