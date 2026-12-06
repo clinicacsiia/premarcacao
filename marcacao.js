@@ -139,7 +139,7 @@
   async function montarCena3d(alvo) {
     if (!alvo || !podeCena3d()) return;
     try {
-      const mod = await import('./cena3d.js?v=20261204b');
+      const mod = await import('./cena3d.js?v=20261206a');
       if (!alvo.isConnected) return;
       fim3d = mod.iniciar(alvo);
     } catch (e) { /* segue com a ilustração leve */ }
@@ -196,6 +196,7 @@
       lin('Data e hora', c.emTexto + (c.fuso ? ' (' + c.fuso + ')' : '')), lin('Aparelho', c.aparelho))));
   }
   function continuar() {
+    if (st && st.passo === 'medico' && ctx.checando) { const c = ctx.checando; c.then(() => { if (st && st.passo === 'medico') continuar(); }); return; }   // espera a conferência da médica terminar
     const m = validar(); if (m) { erro(m); return; }
     if ((st.passo === 'pre' || st.passo === 'pre2') && st.pre.aceita === 'nao') { fim('whats'); return; }
     const lista = aplicaveis(), i = lista.indexOf(st.passo);
@@ -450,17 +451,30 @@
         return;
       }
       const quemMarca = (st.ident && st.ident.acesso) || (ctx.ident && ctx.ident.acesso) || null;
-      const set = (id, nome) => {
-        if (st.medico !== id || st.semHorario) invalidarHorario(); st.medico = id; st.medicoNome = nome; salvar(); desenhar();
-        if (id !== 'qualquer' && S.checarMedico) {   // 1ª trava da regra "primeira consulta": avisa já aqui, antes de gastar o tempo do paciente
-          const proc0 = st.procId;
-          S.checarMedico(proc0, nome, quemMarca).then((r) => { ctx.avisoMed = r && r.verificado && !r.liberado ? { id, msg: r.mensagem } : null; if (st.passo === 'medico' && st.medico === id && st.procId === proc0) desenhar(); }).catch(() => {});
-        } else ctx.avisoMed = null;
+      // A seleção é atualizada NO LUGAR (sem redesenhar a tela): a lista não volta ao topo e a médica escolhida fica marcada.
+      const ops = [], avisoEl = h('div', { class: 'marc-aviso', role: 'alert', id: 'marcAvisoMed' });
+      const pintarSel = () => {
+        ops.forEach((o) => o.el.setAttribute('aria-checked', String(st.medico === o.id)));
+        const alvo = ctx.avisoMed && ctx.avisoMed.id === st.medico && st.medico !== 'qualquer' ? ops.find((o) => o.id === st.medico) : null;
+        if (alvo) { avisoEl.textContent = 'Atenção: ' + ctx.avisoMed.msg + ' O seu pedido vai para a pré-marcação: você escolhe o horário que prefere e a equipe confirma.'; alvo.el.after(avisoEl); } else avisoEl.remove();
       };
-      const avisoMed = ctx.avisoMed && ctx.avisoMed.id === st.medico && st.medico !== 'qualquer' ? h('div', { class: 'marc-aviso', role: 'alert' }, 'Atenção: este pedido vai para a pré-marcação. ' + ctx.avisoMed.msg) : null;
-      mostrar('Qual médico(a)?', `${pl(d.lista.filter((x) => x.horarios).length, 'profissional', 'profissionais')} com horário nos próximos 45 dias.`, h('div', {}, avisoMed, h('div', { class: 'marc-lista', role: 'radiogroup' },
-        opcao({ icone: '🔁', titulo: 'Tanto faz', detalhe: 'Ver os horários de todos(as)', sel: st.medico === 'qualquer', onclick: () => set('qualquer', 'Tanto faz') }),
-        ...d.lista.map((x) => opcao({ icone: '👩‍⚕️', titulo: x.nome, detalhe: x.horarios ? pl(x.horarios, 'horário disponível', 'horários disponíveis') : 'Sem horário livre agora', off: !x.horarios, sel: st.medico === x.id, onclick: () => set(x.id, x.nome) }))), barraAtualizar(d)), { botoes: botoesPadrao(), foco: false });
+      const set = (id, nome) => {
+        if (st.medico !== id || st.semHorario) invalidarHorario();
+        st.medico = id; st.medicoNome = nome; ctx.avisoMed = null; salvar(); erro(''); pintarSel();
+        if (id === 'qualquer' || !S.checarMedico) return;   // 1ª trava da regra "primeira consulta": confere já aqui, antes de mostrar horário
+        const proc0 = st.procId;
+        const p = S.checarMedico(proc0, nome, quemMarca).then((r) => {
+          if (!st || st.medico !== id || st.procId !== proc0) return;
+          if (r && r.verificado && !r.liberado) { const msg = r.mensagem || `${nome} não faz primeira consulta pelo site.`; ctx.avisoMed = { id, msg }; st.semHorario = msg; salvar(); }   // semHorario: o fluxo pula a escolha de horário e vai direto à pré-marcação
+          if (st.passo === 'medico') pintarSel();
+        }).catch(() => {}).finally(() => { if (ctx.checando === p) ctx.checando = null; });
+        ctx.checando = p;
+      };
+      const op = (id, props) => { const el = opcao(Object.assign({}, props, { sel: st.medico === id, onclick: () => set(id, props.titulo === 'Tanto faz' ? 'Tanto faz' : props.titulo) })); ops.push({ id, el }); return el; };
+      mostrar('Qual médico(a)?', `${pl(d.lista.filter((x) => x.horarios).length, 'profissional', 'profissionais')} com horário nos próximos 45 dias.`, h('div', {}, h('div', { class: 'marc-lista', role: 'radiogroup' },
+        op('qualquer', { icone: '🔁', titulo: 'Tanto faz', detalhe: 'Ver os horários de todos(as)' }),
+        ...d.lista.map((x) => op(x.id, { icone: '👩‍⚕️', titulo: x.nome, detalhe: x.horarios ? pl(x.horarios, 'horário disponível', 'horários disponíveis') : 'Sem horário livre agora', off: !x.horarios }))), barraAtualizar(d)), { botoes: botoesPadrao(), foco: false });
+      pintarSel();
     },
     pagto() {
       const o = (v, ic, t, d) => opcao({ icone: ic, titulo: t, detalhe: d, sel: st.pagto === v, onclick: () => { st.pagto = v; if (v !== 'convenio') { st.convId = ''; st.convNome = ''; st.plano = ''; st.planoId = ''; st.cart = { anexada: false, semAgora: false, foto: '' }; } invalidarHorario(); st.medico = ''; st.medicoNome = ''; salvar(); redesenhar(); } });
@@ -531,6 +545,15 @@
         st.cart.semAgora && !st.cart.anexada ? h('div', { class: 'marc-aviso' }, `Sem a foto, você faz uma pré-marcação e tem ${S.config().prazo_pre_horas} horas para voltar a este link e enviá-la.`) : null), { botoes: botoesPadrao() });
     },
     async horario() {
+      // Escolheu o horário de uma médica que não faz primeira consulta pelo site (vindo de "Tanto faz"): vira pré-marcação, sem confirmar horário.
+      const conferirHorario = (hr) => {
+        if (!S.checarMedico || !st.procId) return;
+        const proc0 = st.procId, acesso = (st.ident && st.ident.acesso) || (ctx.ident && ctx.ident.acesso) || null;
+        S.checarMedico(proc0, hr.profissional, acesso).then((r) => {
+          if (!st || st.passo !== 'horario' || st.procId !== proc0 || !st.slot || st.slot.profissional !== hr.profissional || !(r && r.verificado && !r.liberado)) return;
+          st.medico = hr.profId || st.medico; st.medicoNome = hr.profissional; st.slot = null; st.semHorario = r.mensagem || `${hr.profissional} não faz primeira consulta pelo site.`; st.retorno = false; salvar(); continuar();
+        }).catch(() => {});
+      };
       const carregando = () => mostrar('Escolha o dia e o horário', `${st.procNome}`, h('div', { 'aria-busy': 'true' }, h('p', { class: 'sub' }, 'Consultando horários disponíveis…'), h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false });
       carregando();
       let r;
@@ -556,7 +579,7 @@
       const proc0 = st.procId, med0 = st.medico, pag0 = pagador(st), porMes = S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null;
       const cal = semRegra ? null : calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregarMes: porMes, carregadoAte: r.carregadoAte, buscaAte: r.buscaAte,
         marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
-        aoEscolher: (data, hr) => { st.slot = { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; st.semHorario = ''; salvar(); erro(''); } });
+        aoEscolher: (data, hr) => { st.slot = { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; st.semHorario = ''; salvar(); erro(''); conferirHorario(hr); } });
       const regra0 = h('div', { class: 'marc-info' }, 'Horários de ' + (st.medico === 'qualquer' ? 'todos(as)' : st.medicoNome) + (r.consultadoEm ? ' · atualizados às ' + new Date(r.consultadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''));
       const cortada = r.truncado ? h('div', { class: 'marc-aviso' }, 'Há muitos horários: mostramos só os mais próximos. Para outra data, fale com a equipe.') : null;
       const regra = r.antecedenciaHoras ? h('div', { class: 'marc-aviso' }, `Pelo site, só marcamos com pelo menos ${r.antecedenciaHoras} horas de antecedência.`, r.bloqueadosPelaRegra ? ' Os horários mais próximos só a equipe pode confirmar.' : '') : null;
@@ -764,12 +787,12 @@
     document.getElementById('marcProg').hidden = true;
     const info = {
       ok: ['✅', remarc ? 'Remarcado!' : completou === 'completada' ? 'Completado!' : 'Marcado!', completou === 'completada' ? 'Você completou a pré-marcação e agora ela é uma marcação.' : s && s.real ? 'Seu horário foi marcado na agenda da clínica.' : 'Seu horário está reservado.'],
-      pre: ['🕒', 'Pré-marcado', solPrecisa(s) ? 'O horário ainda não está garantido. Volte a este link e complete o que falta dentro do prazo.' : 'O horário ainda não está garantido. A equipe vai conferir o seu pedido e falar com você.'],
+      pre: ['🕒', 'Pedido enviado', solPrecisa(s) ? 'Seu horário NÃO está marcado ainda. Volte a este link e complete o que falta dentro do prazo.' : 'Seu horário NÃO está marcado ainda. O pedido está aguardando a equipe, que vai conferir e falar com você.'],
       nao: ['👍', 'Tudo bem, nada foi enviado', 'Você pode voltar quando quiser e fazer uma nova marcação.'],
       whats: ['💬', 'Vamos chamar você no WhatsApp', 'Tudo bem. Avisamos a equipe para entrar em contato com você pelo WhatsApp e ajudar a concluir o agendamento.']
     }[tipo];
     const d = s && s.dados;
-    mostrar(info[1], null, h('div', {}, h('div', { class: 'marc-status ' + tipo }, h('div', { class: 'grande', 'aria-hidden': 'true' }, info[0]), h('h1', { tabindex: '-1', id: 'marcTitulo2', style: 'margin:8px 0 4px' }, tipo === 'pre' ? 'PRÉ-MARCAÇÃO registrada' : tipo === 'ok' ? 'MARCAÇÃO confirmada' : tipo === 'whats' ? 'Equipe avisada' : 'Sem solicitação'), h('p', { style: 'margin:0' }, info[2])),
+    mostrar(info[1], null, h('div', {}, h('div', { class: 'marc-status ' + tipo }, h('div', { class: 'grande', 'aria-hidden': 'true' }, info[0]), h('h1', { tabindex: '-1', id: 'marcTitulo2', style: 'margin:8px 0 4px' }, tipo === 'pre' ? 'PRÉ-MARCAÇÃO registrada · aguardando a equipe' : tipo === 'ok' ? 'MARCAÇÃO confirmada' : tipo === 'whats' ? 'Equipe avisada' : 'Sem solicitação'), h('p', { style: 'margin:0' }, info[2])),
       s ? h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {}, h('tr', {}, h('td', {}, 'Protocolo'), h('td', {}, h('b', {}, s.protocolo))), tipo === 'whats' ? h('tr', {}, h('td', {}, 'WhatsApp'), h('td', {}, h('b', {}, d.paciente.telefone))) : h('tr', {}, h('td', {}, 'Consulta'), h('td', {}, h('b', {}, d.procNome))), d.slot && d.slot.profissional ? h('tr', {}, h('td', {}, 'Médico(a)'), h('td', {}, h('b', {}, d.slot.profissional))) : null,
         tipo === 'pre' && d.slot ? h('tr', {}, h('td', {}, 'Horário desejado'), h('td', {}, h('b', {}, `${quandoTxt(d.slot)} (provisório)`))) : null,
         h('tr', {}, h('td', {}, tipo === 'ok' ? 'Data e horário' : 'Situação'), h('td', {}, h('b', {}, tipo === 'ok' && d.slot ? quandoTxt(d.slot) : tipo === 'whats' ? 'A equipe vai chamar você' : solPrecisa(s) ? 'Pendente: falta você completar' : 'Aguardando confirmação da equipe'))))) ) : null,

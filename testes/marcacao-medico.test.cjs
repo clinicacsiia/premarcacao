@@ -55,6 +55,25 @@ const COM_HORARIO = (...profs) => () => ({ ok: true, estado: 'com_horarios', con
     c.w.localStorage.setItem('teste_marc_estado_v1', JSON.stringify(ir)); c.w.CSI_MARCACAO.abrir(IDENT); await espera(120);
     assert.match(c.texto(), /Médico\(a\) de interesse\s*Tanto faz(?! ·)/);
   });
+  await t('médica que não faz 1ª consulta: fica marcada, a lista não recarrega e o fluxo pula o horário e vai à pré-marcação', async () => {
+    const c = await cenario({ naApi: [1474], agenda: COM_HORARIO('Carla Dias', 'Daniel Rocha'), cadastro: ['CARLA DIAS', 'DANIEL ROCHA'] });
+    c.w.CSI_SIM.checarMedico = async (proc, nome) => (/carla/i.test(nome) ? { verificado: true, liberado: false, mensagem: 'Carla Dias não faz primeira consulta pelo site.' } : { verificado: true, liberado: true, mensagem: '' });
+    const lista = c.w.document.querySelector('.marc-lista');
+    c.botao('Carla Dias').click(); await espera(60);
+    assert.equal(c.w.document.querySelector('.marc-lista'), lista, 'a lista não pode ser redesenhada');
+    assert.equal(c.botao('Carla Dias').getAttribute('aria-checked'), 'true');
+    assert.match(c.texto(), /não faz primeira consulta pelo site/);
+    c.botao('Continuar').click(); await espera(150);
+    assert.equal(JSON.parse(c.w.localStorage.getItem('teste_marc_estado_v1')).passo, 'pre2');
+    assert.doesNotMatch(c.texto(), /Escolha o dia e o horário/);
+  });
+  await t('médica liberada: segue para a escolha de horário', async () => {
+    const c = await cenario({ naApi: [1474], agenda: COM_HORARIO('Carla Dias', 'Daniel Rocha'), cadastro: ['CARLA DIAS', 'DANIEL ROCHA'] });
+    c.w.CSI_SIM.checarMedico = async () => ({ verificado: true, liberado: true, mensagem: '' });
+    c.botao('Daniel Rocha').click(); await espera(60);
+    c.botao('Continuar').click(); await espera(150);
+    assert.equal(JSON.parse(c.w.localStorage.getItem('teste_marc_estado_v1')).passo, 'horario');
+  });
   await t('com horários: mostra quem tem horário e também quem só está no cadastro (sem horário, desativado)', async () => {
     const c = await cenario({ naApi: [1474], agenda: COM_HORARIO('Carla Dias'), cadastro: ['CARLA DIAS', 'DANIEL ROCHA'] });
     assert.match(c.texto(), /Qual médico\(a\)\?/); assert.match(c.texto(), /Carla Dias/); assert.match(c.texto(), /1 horário disponível/);
