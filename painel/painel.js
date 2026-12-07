@@ -155,6 +155,18 @@
   const nomePedido = (r) => r.nome_paciente || 'Sem nome';
   const respNome = (r) => r.responsavel || r.nome_paciente || '';
   const consultaDe = (r) => r.consulta || 'Consulta';
+  // O banco guarda o motivo como a mensagem escrita para o paciente. Para a equipe mostramos um rótulo curto; texto que não reconhecemos aparece como veio.
+  const MOTIVOS_EQUIPE = [
+    [/primeira consulta|atendimento recente seu com esta m[eé]dic|primeiro agendamento [eé] feito pela equipe/i, 'Primeira consulta com esta médica: o primeiro agendamento é feito pela equipe (WhatsApp)'],
+    [/atendido nesta especialidade h[aá] pouco tempo/i, 'Retorno recente na mesma especialidade: a equipe confirma'],
+    [/regra da cl[ií]nica/i, 'Regra da clínica: o agendamento é feito pela equipe'],
+    [/agendada apenas pela equipe|s[oó] a equipe agenda/i, 'Consulta que só a equipe agenda'],
+    [/n[aã]o tem cadastro na cl[ií]nica|ainda n[aã]o tem cadastro/i, 'Paciente sem cadastro na clínica'],
+    [/cpf/i, 'Problema com o CPF no cadastro: a equipe confere'],
+    [/conv[eê]nio ou plano|conv[eê]nio n[aã]o est[aá] dispon|plano do seu conv[eê]nio/i, 'Convênio/plano: a equipe confere'],
+    [/confirma[cç][aã]o do hor[aá]rio n[aã]o chegou|n[aã]o conseguimos confirmar se o hor[aá]rio/i, 'Não deu para confirmar se o horário foi marcado: conferir no Klingo'],
+  ];
+  const motivoEquipe = (txt) => { if (!txt) return txt; const m = MOTIVOS_EQUIPE.find(([re]) => re.test(txt)); return m ? m[1] : txt; };
   const pagtoDe = (r) => (r.pagamento === 'convenio' ? ['Convênio', r.convenio ? 'plano: ' + r.convenio : '', r.plano ? 'produto: ' + r.plano : ''].filter(Boolean).join(' · ') : r.pagamento === 'particular' ? 'Particular' : (r.pagamento || 'Pagamento a confirmar'));
   const prefDe = (r) => { const d = (r.dias || []).map((x) => diaPref(x)), p = periodoPref(r.periodo); return { dias: d, periodo: p, txt: [d.length ? d.join(', ') : '', p ? { manha: 'manhã', tarde: 'tarde', noite: 'noite' }[p] : ''].filter(Boolean).join(' · ') }; };
   const FILTROS = {
@@ -269,10 +281,10 @@
         dlLinha('WhatsApp / telefone', r.telefone ? h('span', {}, telBonito(r.telefone), ' ', h('button', { class: 'bt peq', type: 'button', onclick: () => copiar(tel, 'Telefone copiado') }, 'Copiar')) : 'Não informado'),
         dlLinha('E-mail', r.email), dlLinha('Nascimento', r.nascimento), dlLinha('Protocolo', r.protocolo), dlLinha('Chegou em', dataHoraDe(r.criado_em)))),
       h('div', { class: 'bloco' }, h('h3', {}, 'O que pediu'), h('dl', { class: 'dl' },
-        dlLinha('Consulta', consultaDe(r)), dlLinha('Pagamento', pagtoDe(r)), dlLinha('Carteirinha', r.pagamento === 'convenio' ? (r.carteirinha ? 'Enviou a foto' : 'Ainda não enviou') : null),
+        dlLinha('Consulta', r.consulta || 'Não informada (a paciente não escolheu)'), dlLinha('Pagamento', r.pagamento === 'nao_sei' ? 'Não sabe informar' : r.pagamento ? pagtoDe(r) : 'Não informado'), dlLinha('Carteirinha', r.pagamento === 'convenio' ? (r.carteirinha ? 'Enviou a foto' : 'Ainda não enviou') : null),
         dlLinha('Médico(a) de interesse', r.medico), dlLinha('Preferência', p.txt ? 'Dias: ' + (p.dias.join(', ') || 'qualquer') + ' · Período: ' + (p.periodo || 'qualquer') : null),
         dlLinha('Horário que escolheu', r.horario_data && !agendadaEquipe(r) ? `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.horario_local ? ' · ' + r.horario_local : ''}` : null),
-        dlLinha('O que falta o paciente informar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', r.motivo),
+        dlLinha('O que falta o paciente informar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', motivoEquipe(r.motivo)),
         dlLinha('Prazo', aberta(r) && r.vence_em ? (restante(r) <= 0 ? `Venceu há ${dur(restante(r))}` : `Vence em ${dur(restante(r))} (${dataHoraDe(r.vence_em)})`) : null))),
       blocoAtendimento(r), blocoAgenda(r), blocoWhats(r), blocoHistorico(r));
     el.scrollTop = topo;
