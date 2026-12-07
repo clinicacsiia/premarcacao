@@ -8,7 +8,7 @@
   'use strict';
   const SB = 'https://nrvuynjwcgwpjdptkiay.supabase.co', KEY = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
   const K_SESSAO = 'painel_sessao_v1', K_SOM = 'painel_som_v1';
-  const INATIVO_MS = 60 * 60e3, POLL_MS = 20e3, JANELA_MAX = 12;
+  const POLL_MS = 20e3, JANELA_MAX = 12;
   const CONSULTAS = [['c-1132', 'Consulta com pediatra'], ['c-1003', 'Consulta de Cirurgia Pediátrica'], ['c-1474', 'Consulta com ortopediatra'], ['c-1470', 'Consulta com endocrinopediatra'], ['c-1471', 'Consulta com gastropediatra'], ['c-1472', 'Consulta com neuropediatra'], ['c-2100', 'Consulta pediátrica pré-natal']];
 
   const $ = (s) => document.querySelector(s);
@@ -47,7 +47,7 @@
   const telBonito = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(t || ''); };
 
   /* ---------- estado (só em memória) ---------- */
-  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, atividade: Date.now(), opcoes: null, novosNaoVistos: 0, modo: null, visao: 'pedidos', ind: { per: '30', origem: 'todos', linhas: null, em: 0, carregando: false, erro: false } };
+  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, opcoes: null, novosNaoVistos: 0, modo: null, visao: 'pedidos', ind: { per: '30', origem: 'todos', linhas: null, em: 0, carregando: false, erro: false } };
   const ROT_FILA = { novo: 'Nova', em_contato: 'Em contato', resolvido: 'Resolvida', descartado: 'Descartada' };
   const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado', vencido: 'Prazo encerrado' };
 
@@ -77,15 +77,24 @@
     if (!S.sessao || !S.sessao.refresh) return Promise.reject(Object.assign(new Error('sem sessão'), { status: 401 }));
     if (renovando) return renovando;
     renovando = (async () => {
+      // Outra aba pode ter renovado agora há pouco: o código de renovação é de uso único, então usa-se o que ela já gravou.
+      const g = lerLS(K_SESSAO);
+      if (g && g.refresh && g.refresh !== S.sessao.refresh && g.exp > S.sessao.exp) { S.sessao = g; return; }
       const r = await http(`${SB}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: S.sessao.refresh }) });
-      if (!r.ok) { const e = new Error('sessão expirou'); e.status = 401; throw e; }
+      if (!r.ok) {
+        // Só desconecta quando o servidor recusa o login guardado (400/401/403). Falha do servidor (5xx) ou excesso de pedidos (429): mantém o login e tenta de novo depois.
+        const e = new Error(r.status === 400 || r.status === 401 || r.status === 403 ? 'sessão expirou' : 'renovação adiada');
+        e.status = r.status === 400 || r.status === 401 || r.status === 403 ? 401 : (r.status || 503);
+        if (e.status === 401) { const g2 = lerLS(K_SESSAO); if (g2 && g2.refresh && g2.refresh !== S.sessao.refresh) { S.sessao = g2; return; } }   // outra aba renovou no meio do caminho
+        throw e;
+      }
       guardarSessao(await r.json());
     })().finally(() => { renovando = null; });
     return renovando;
   }
   async function rpc(nome, args, tentou) {
     if (!S.sessao) throw Object.assign(new Error('sem sessão'), { status: 401 });
-    if (Date.now() > S.sessao.exp - 60e3) await renovar();
+    if (Date.now() > S.sessao.exp - 60e3) { try { await renovar(); } catch (e) { if (e.status === 401 || Date.now() > S.sessao.exp) throw e; } }   // renovação adiada (rede/servidor) mas o login ainda vale: segue
     const r = await http(`${SB}/rest/v1/rpc/${nome}`, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + S.sessao.access, 'Content-Type': 'application/json' }, body: JSON.stringify(args || {}) });
     if (r.status === 401 && !tentou) { await renovar(); return rpc(nome, args, true); }
     const txt = await r.text(); let d = null; try { d = JSON.parse(txt); } catch { /* corpo vazio */ }
@@ -869,7 +878,7 @@
 
   /* ---------- inicialização ---------- */
   function mostrarApp() {
-    $('#telaLogin').hidden = true; $('#app').hidden = false; S.atividade = Date.now();
+    $('#telaLogin').hidden = true; $('#app').hidden = false; 
     S.visao = 'pedidos'; desenharVisoes(); carregar();
   }
   $('#formLogin').addEventListener('submit', async (e) => {
@@ -887,14 +896,19 @@
   $('#busca').addEventListener('input', (e) => { S.busca = e.target.value; desenharLista(); });
   $('#chkSom').checked = lerLS(K_SOM) === true;
   $('#chkSom').addEventListener('change', (e) => { gravarLS(K_SOM, e.target.checked); if (e.target.checked) beep(); });
-  document.addEventListener('keydown', (e) => { S.atividade = Date.now(); if (e.key === 'Escape') { if (!$('#modal').hidden) fecharModal(); else if (S.sel) fecharFicha(); } });
-  for (const ev of ['click', 'pointerdown', 'touchstart']) document.addEventListener(ev, () => { S.atividade = Date.now(); }, { passive: true });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('#modal').hidden) fecharModal(); else if (S.sel) fecharFicha(); } });
   $('#modal').addEventListener('click', (e) => { if (e.target === $('#modal')) fecharModal(); });
+  // Login que fica: outra aba renovou ou saiu -> esta acompanha. E pede ao navegador para não apagar o armazenamento do painel.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== K_SESSAO) return;
+    const n = lerLS(K_SESSAO);
+    if (n && n.access) S.sessao = n; else if (S.sessao) sair('');
+  });
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* sem suporte: segue */ }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sessao) carregar(true); });
   window.addEventListener('online', () => { if (S.sessao) carregar(true); });
   setInterval(() => {
     if (!S.sessao) return;
-    if (Date.now() - S.atividade > INATIVO_MS) { sair('Sessão encerrada por 60 minutos sem uso. Entre de novo.'); return; }
     if (!document.hidden) { carregar(true); if (S.visao === 'indic' && Date.now() - S.ind.em > 60e3) carregarIndicadores(true); }
   }, POLL_MS);
   const frag = new URLSearchParams(location.hash.replace(/^#/, ''));
