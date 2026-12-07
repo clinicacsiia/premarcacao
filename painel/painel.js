@@ -389,6 +389,23 @@
   function desenharAgenda(r) { const c = $('#blocoAgenda'); if (c) desenharAgendaEm(c, achar(r.id) || r); }
   const marcouPelaEquipe = (r) => { const x = (r.historico || []).slice().reverse().find((e) => e.acao === 'marcou_klingo'); return x && x.por && x.por !== 'paciente' ? x.por : ''; };
   function textoAgendado(r) { return `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.medico ? ' · ' + r.medico : ''}${r.horario_local ? ' · ' + r.horario_local : ''}`; }
+  /* "Usar este horário": em PRODUÇÃO escolhe o horário NA LISTA do Klingo (assim o botão "Marcar este horário no Klingo" lança a vaga de verdade).
+     Preencher "à mão" só grava no painel e NÃO lança no Klingo; por isso só serve no ambiente de teste ou quando o horário não está na lista. */
+  async function usarHorarioDoPedido(r) {
+    const ag = S.ag; if (!ag) return;
+    const pedido = { data: r.horario_data, hora: String(r.horario_hora).slice(0, 5), medico: r.medico || '' }, k = chaveSlot(pedido), acha = () => ag.slots.find((x) => chaveSlot(x) === k);
+    const preencherAMao = () => { ag.escolhidos = [k]; ag.manual = { data: pedido.data, hora: pedido.hora, medico: pedido.medico, local: r.horario_local || '' }; desenharAgenda(r); toast('Preenchi o horário à mão, logo abaixo. Confira e registre.'); };
+    if (!ehProducao()) { preencherAMao(); return; }
+    const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    if (ag.procId && ag.carregando) for (let i = 0; i < 50 && ag.carregando; i++) await espera(100);
+    if (ag.procId && !ag.slots.length && !ag.carregando) await buscarAgenda(r);
+    for (let i = 0; i < 6 && !acha() && ag.estado === 'com_horarios' && ag.janelas <= JANELA_MAX; i++) { const antes = ag.janelas; await buscarAgenda(r, true); if (ag.janelas === antes) break; }
+    if (S.ag !== ag || S.sel !== r.id) return;
+    const s = acha();
+    if (s) { ag.medico = s.medico; ag.escolhidos = [k]; desenharAgenda(r); toast('Horário escolhido na agenda do Klingo. Toque em "Marcar este horário no Klingo".', 'ok'); return; }
+    if (ag.estado === 'com_horarios' || ag.estado === 'sem_horarios') { desenharAgenda(r); toast('Este horário não está livre na agenda do Klingo (já ocupado ou fora da agenda). Escolha outro na lista.', 'ruim'); return; }
+    desenharAgenda(r); toast('Não consegui consultar a agenda do Klingo agora. Toque em "Atualizar horários" e tente de novo. (O registro à mão NÃO lança a vaga no Klingo.)', 'ruim');
+  }
   function desenharAgendaEm(caixa, r) {
     const ag = S.ag, filhos = [h('h3', {}, 'Agendar sem sair do painel')];
     if (S.ag && S.ag.falha) filhos.push(h('div', { class: 'box-ruim', role: 'alert' }, h('b', {}, S.ag.falha.titulo), h('div', {}, S.ag.falha.texto), h('div', { class: 'acoes', style: 'margin-top:6px' }, h('button', { class: 'bt peq', type: 'button', onclick: () => { S.ag.falha = null; desenharAgenda(r); } }, 'Entendi'))));
@@ -405,7 +422,7 @@
         h('div', { class: 'acoes', style: 'margin:0 0 8px' }, h('button', { class: 'bt perigo peq', type: 'button', onclick: () => modalDesfazer(r) }, 'Desfazer agendamento'), h('span', { class: 'mudo peq', style: 'align-self:center' }, 'Para trocar o horário, escolha outro abaixo e confirme: ele substitui este.')));
     } else if (r.situacao === 'marcado') filhos.push(h('div', { class: 'box-aviso' }, 'O paciente já marcou um horário pelo site. Agendar aqui substitui esse horário.'));
     else if (r.situacao === 'vencido') filhos.push(h('div', { class: 'box-aviso' }, 'O prazo deste pedido já encerrou. Se agendar, o pedido volta a valer como marcado.'));
-    if (r.horario_data && !agendadaEquipe(r) && r.situacao !== 'marcado') filhos.push(h('div', { class: 'box-aviso' }, `O paciente pediu ${dataLonga(r.horario_data)} às ${r.horario_hora}${r.medico ? ' com ' + r.medico : ''}. `, h('button', { class: 'bt peq', type: 'button', onclick: () => { ag.escolhidos = [chaveSlot({ data: r.horario_data, hora: String(r.horario_hora).slice(0, 5), medico: r.medico || '' })]; ag.manual = { data: r.horario_data, hora: String(r.horario_hora).slice(0, 5), medico: r.medico || '', local: r.horario_local || '' }; desenharAgenda(r); toast('Preenchi o horário à mão, logo abaixo. Confira e registre.'); } }, 'Usar este horário')));
+    if (r.horario_data && !agendadaEquipe(r) && r.situacao !== 'marcado') filhos.push(h('div', { class: 'box-aviso' }, `O paciente pediu ${dataLonga(r.horario_data)} às ${r.horario_hora}${r.medico ? ' com ' + r.medico : ''}. `, h('button', { class: 'bt peq', type: 'button', onclick: () => usarHorarioDoPedido(r) }, 'Usar este horário')));
     // filtros
     const medicos = [...new Set(ag.slots.map((s) => s.medico))].sort();
     const consOpts = CONSULTAS.slice(); if (ag.procId && !consOpts.some((c) => c[0] === ag.procId)) consOpts.unshift([ag.procId, 'Consulta ' + ag.procId]);
