@@ -137,10 +137,10 @@ main { max-width: 1100px; margin: 0 auto; padding: 14px 16px 80px; }
 .faixa-modo { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: var(--ruim-fundo); color: var(--ruim); font-weight: 650; font-size: 14.5px; }
 
 /* seções do painel (Pedidos / Indicadores) */
-.visoes { display: flex; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid var(--borda); }
-.vaba { font: inherit; font-weight: 700; font-size: 15.5px; min-height: 44px; padding: 0 18px; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--mudo); cursor: pointer; margin-bottom: -1px; }
-.vaba:hover { color: var(--texto); }
-.vaba[aria-selected="true"] { color: var(--azul-forte); border-bottom-color: var(--azul-forte); }
+.visoes { display: flex; gap: 8px; margin-bottom: 12px; }
+.vaba { font: inherit; font-weight: 700; font-size: 15.5px; min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1.5px solid var(--borda-forte); background: var(--cartao); color: var(--texto); cursor: pointer; }
+.vaba:hover { border-color: var(--azul); }
+.vaba[aria-selected="true"] { background: var(--azul-forte); border-color: var(--azul-forte); color: var(--sobre-azul); }
 
 /* indicadores (painel único) */
 .indic { --s1: #257de0; --s2: #f47230; --s3: #00b894; }

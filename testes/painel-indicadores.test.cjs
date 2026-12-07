@@ -26,7 +26,7 @@ async function cenario(linhas = LINHAS, falha) {
     if (/rpc\/pre_marcacao_listar/.test(u)) { log.listar.push(corpo.p.dias); if (falha && log.listar.length > 1) return j({ message: 'x' }, false, 500); return j(linhas.filter((r) => Date.parse(r.criado_em) > Date.now() - corpo.p.dias * 864e5 || r.fila === 'novo')); }
     return j({});
   };
-  w.eval(JS); await new Promise((r) => setTimeout(r, 100));
+  w.scrollTo = () => {}; w.eval(JS); await new Promise((r) => setTimeout(r, 100));
   return { w, log, doc: w.document, txt: (s) => w.document.querySelector(s).textContent.replace(/\s+/g, ' ') };
 }
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,6 +38,11 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const c = await cenario(); assert.equal(c.doc.getElementById('indicadores').hidden, true); assert.equal(c.doc.getElementById('paginaPedidos').hidden, false);
     assert.equal(c.doc.getElementById('vaba-pedidos').getAttribute('aria-selected'), 'true');
     await clicar(c, '.vaba', 'Indicadores'); assert.equal(c.doc.getElementById('indicadores').hidden, false); assert.equal(c.doc.getElementById('paginaPedidos').hidden, true);
+  });
+  await t('botão "Indicadores" no topo abre o painel e vira "Pedidos" para voltar', async () => {
+    const c = await cenario(); const b = c.doc.getElementById('btIndic'); assert.match(b.textContent, /Indicadores/); assert.equal(b.closest('header').className, 'topo');
+    b.click(); await espera(60); assert.equal(c.doc.getElementById('indicadores').hidden, false); assert.match(b.textContent, /Pedidos/); assert.ok(c.doc.querySelector('.kpis'));
+    b.click(); await espera(30); assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(b.textContent, /Indicadores/);
   });
   await t('30 dias, todos: conta pedidos, marcações, conversão, cancelados e vencidos', async () => {
     const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');

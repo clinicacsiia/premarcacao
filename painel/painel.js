@@ -676,11 +676,12 @@
     const v = [['pedidos', 'Pedidos'], ['indic', 'Indicadores']];
     $('#visoes').replaceChildren(...v.map(([k, rot]) => h('button', { class: 'vaba', type: 'button', role: 'tab', id: 'vaba-' + k, 'aria-selected': String(S.visao === k), onclick: () => irParaVisao(k) }, rot)));
     $('#paginaPedidos').hidden = S.visao !== 'pedidos'; $('#indicadores').hidden = S.visao !== 'indic';
+    const bi = $('#btIndic'); bi.textContent = S.visao === 'indic' ? '📋 Pedidos' : '📊 Indicadores'; bi.setAttribute('aria-pressed', String(S.visao === 'indic'));
   }
   function irParaVisao(k, filtro) {
     if (filtro) S.filtro = filtro;
     if (S.visao === k) { if (filtro) desenharTudo(); return; } if (S.sel) fecharFicha();
-    S.visao = k; desenharVisoes(); dicaViz.hidden = true;
+    S.visao = k; desenharVisoes(); dicaViz.hidden = true; window.scrollTo(0, 0);
     if (k === 'indic') { desenharIndicadores(); carregarIndicadores(!!S.ind.linhas); } else desenharTudo();
   }
   /* dica ao passar o mouse (ou tocar) em uma barra: texto em data-dica */
@@ -761,7 +762,8 @@
     const partes = [barra];
     if (I.erro) partes.push(h('p', { class: 'aviso' }, I.linhas ? `Sem atualizar. ${I.erro}` : I.erro));
     if (!I.linhas) { partes.push(h('p', { class: 'vazio' }, I.erro ? 'Não foi possível carregar os indicadores.' : 'Carregando os indicadores…')); caixa.replaceChildren(...partes); return; }
-    const c = calcIndicadores(I.linhas, I.per, I.origem, hojeBahia()), m = c.m, a = c.ant, v = c.iv, A = c.agora;
+    let c; try { c = calcIndicadores(I.linhas, I.per, I.origem, hojeBahia()); } catch (e) { console.error(e); partes.push(h('p', { class: 'aviso' }, 'Não foi possível montar os indicadores com estes dados. Tente "Atualizar"; se continuar, avise quem cuida do painel.')); caixa.replaceChildren(...partes); return; }
+    const m = c.m, a = c.ant, v = c.iv, A = c.agora;
     const d = (atual, ant, o) => deltaTxt(atual, ant, Object.assign({ rot: v.rotAnt, parcial: v.parcial }, o));
     const conv = m.pre ? (100 * m.preMarcadas) / m.pre : null, convAnt = a && a.pre ? (100 * a.preMarcadas) / a.pre : null;
     const ir = (f) => () => irParaVisao('pedidos', f);
@@ -803,6 +805,7 @@
   $('#btSair').addEventListener('click', () => sair(''));
   $('#btConfig').addEventListener('click', abrirConfiguracoes);
   $('#btPrimeira').addEventListener('click', abrirPrimeiraConsulta);
+  $('#btIndic').addEventListener('click', () => irParaVisao(S.visao === 'indic' ? 'pedidos' : 'indic'));
   $('#btAtualizar').addEventListener('click', () => { carregar(); if (S.visao === 'indic') carregarIndicadores(false); });
   $('#fundoFicha').addEventListener('click', fecharFicha);
   $('#busca').addEventListener('input', (e) => { S.busca = e.target.value; desenharLista(); });
