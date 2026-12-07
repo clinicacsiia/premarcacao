@@ -162,11 +162,25 @@
     [/regra da cl[ií]nica/i, 'Regra da clínica: o agendamento é feito pela equipe'],
     [/agendada apenas pela equipe|s[oó] a equipe agenda/i, 'Consulta que só a equipe agenda'],
     [/n[aã]o tem cadastro na cl[ií]nica|ainda n[aã]o tem cadastro/i, 'Paciente sem cadastro na clínica'],
+    // CPF: cada caso diz o que fazer (antes um rótulo só escondia se faltava, se estava repetido ou se não batia). Texto de função recebe o pedido.
+    [/^Falta o CPF/i, (r) => (r && r.tipo_ident === 'filho' ? 'Falta o CPF da criança no cadastro: pedir ao responsável (ele informa em Meus dados ou pelo WhatsApp)' : 'Falta o CPF no cadastro: pedir ao paciente (ele informa em Meus dados ou pelo WhatsApp)')],
+    [/aparece em mais de um cadastro|tamb[eé]m est[aá] cadastrado para/i, 'CPF repetido no cadastro: cada pessoa precisa do próprio CPF (pedir o CPF correto)'],
+    [/usa o CPF do respons[aá]vel/i, 'A criança usa o CPF do responsável: pedir o CPF próprio dela'],
+    [/n[aã]o batem com o cadastro da cl[ií]nica/i, 'CPF ou nascimento não batem com o cadastro da clínica: conferir com o responsável'],
     [/cpf/i, 'Problema com o CPF no cadastro: a equipe confere'],
     [/conv[eê]nio ou plano|conv[eê]nio n[aã]o est[aá] dispon|plano do seu conv[eê]nio/i, 'Convênio/plano: a equipe confere'],
     [/confirma[cç][aã]o do hor[aá]rio n[aã]o chegou|n[aã]o conseguimos confirmar se o hor[aá]rio/i, 'Não deu para confirmar se o horário foi marcado: conferir no Klingo'],
   ];
-  const motivoEquipe = (txt) => { if (!txt) return txt; const m = MOTIVOS_EQUIPE.find(([re]) => re.test(txt)); return m ? m[1] : txt; };
+  const motivoEquipe = (txt, r) => { if (!txt) return txt; const m = MOTIVOS_EQUIPE.find(([re]) => re.test(txt)); return m ? (typeof m[1] === 'function' ? m[1](r) : m[1]) : txt; };
+  // O item de CPF que o responsável precisa resolver, lido do motivo (pedidos antigos não têm "pendências"). Vazio se o motivo não é de CPF.
+  const cpfDoMotivo = (r) => {
+    const m = String(r.motivo || ''), c = r.tipo_ident === 'filho', n = primeiro(r.nome_paciente) || 'a criança';
+    if (/^Falta o CPF/i.test(m)) return c ? `CPF de ${n}` : 'Seu CPF';
+    if (/aparece em mais de um cadastro|tamb[eé]m est[aá] cadastrado para/i.test(m)) return c ? `CPF próprio de ${n} (o cadastrado está repetido)` : 'Seu CPF próprio (o cadastrado está repetido)';
+    if (/usa o CPF do respons[aá]vel/i.test(m)) return `CPF próprio de ${n} (hoje usa o do responsável)`;
+    if (/n[aã]o batem com o cadastro da cl[ií]nica/i.test(m)) return c ? `CPF e data de nascimento de ${n} (não batem com a clínica)` : 'Seu CPF e data de nascimento (não batem com a clínica)';
+    return '';
+  };
   const pagtoDe = (r) => (r.pagamento === 'convenio' ? ['Convênio', r.convenio ? 'plano: ' + r.convenio : '', r.plano ? 'produto: ' + r.plano : ''].filter(Boolean).join(' · ') : r.pagamento === 'particular' ? 'Particular' : (r.pagamento || 'Pagamento a confirmar'));
   const prefDe = (r) => { const d = (r.dias || []).map((x) => diaPref(x)), p = periodoPref(r.periodo); return { dias: d, periodo: p, txt: [d.length ? d.join(', ') : '', p ? { manha: 'manhã', tarde: 'tarde', noite: 'noite' }[p] : ''].filter(Boolean).join(' · ') }; };
   const FILTROS = {
@@ -284,7 +298,7 @@
         dlLinha('Consulta', r.consulta || 'Não informada (a paciente não escolheu)'), dlLinha('Pagamento', r.pagamento === 'nao_sei' ? 'Não sabe informar' : r.pagamento ? pagtoDe(r) : 'Não informado'), dlLinha('Carteirinha', r.pagamento === 'convenio' ? (r.carteirinha ? 'Enviou a foto' : 'Ainda não enviou') : null),
         dlLinha('Médico(a) de interesse', r.medico), dlLinha('Preferência', p.txt ? 'Dias: ' + (p.dias.join(', ') || 'qualquer') + ' · Período: ' + (p.periodo || 'qualquer') : null),
         dlLinha('Horário que escolheu', r.horario_data && !agendadaEquipe(r) ? `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.horario_local ? ' · ' + r.horario_local : ''}` : null),
-        dlLinha('O que falta o paciente informar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', motivoEquipe(r.motivo)),
+        dlLinha('O que falta o paciente informar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', motivoEquipe(r.motivo, r)),
         dlLinha('Prazo', aberta(r) && r.vence_em ? (restante(r) <= 0 ? `Venceu há ${dur(restante(r))}` : `Vence em ${dur(restante(r))} (${dataHoraDe(r.vence_em)})`) : null))),
       blocoAtendimento(r), blocoAgenda(r), blocoWhats(r), blocoHistorico(r));
     el.scrollTop = topo;
@@ -482,13 +496,15 @@
       return `Olá, ${resp}! Aqui é da ${ab}. Recebemos o seu pedido de ${consultaDe(r)}${crianca}. Temos estes horários:\n${l}\n\nQual você prefere? É só responder com o dia e a hora que eu já confirmo.`;
     }
     if (modelo === 'faltam') {
-      const f = (r.pendencias || []).map((x) => '• ' + x).join('\n') || '• (confirmar os dados do pedido)';
-      return `Olá, ${resp}! Aqui é da ${ab}. Para concluir o agendamento${crianca} (${consultaDe(r)}), faltam estas informações:\n${f}\n\nPara completar, entre de novo no link de marcação${r.vence_em && restante(r) > 0 ? ' até ' + dataHoraDe(r.vence_em) : ' dentro do prazo de 24 horas'}: https://clinicacsiia.github.io/premarcacao/ \nSe o prazo passar, o pedido é cancelado e será preciso fazer uma nova pré-marcação.`;
+      const cpf = cpfDoMotivo(r), itens = (r.pendencias || []).slice(); if (cpf && !itens.some((x) => /cpf/i.test(x))) itens.unshift(cpf);
+      const f = itens.map((x) => '• ' + x).join('\n') || '• (confirmar os dados do pedido)';
+      const dica = cpf ? '\nSe preferir, pode nos mandar o CPF aqui mesmo, por este WhatsApp, que a equipe confirma o agendamento para você.' : '';
+      return `Olá, ${resp}! Aqui é da ${ab}. Para concluir o agendamento${crianca} (${consultaDe(r)}), faltam estas informações:\n${f}\n\nPara completar, atualize em *Meus dados* e entre de novo no link de marcação${r.vence_em && restante(r) > 0 ? ' até ' + dataHoraDe(r.vence_em) : ' dentro do prazo de 24 horas'}: https://clinicacsiia.github.io/premarcacao/ ${dica}\nSe o prazo passar, o pedido é cancelado e será preciso fazer uma nova pré-marcação.`;
     }
     return `Olá, ${resp}! Aqui é da ${ab}. Recebemos o seu pedido ${r.protocolo} de ${consultaDe(r)}${crianca}. Vamos ajudar a concluir o agendamento. Podemos falar agora?`;
   }
   function blocoWhats(r) {
-    const modelo = S.rascunho.modelo || (agendadaEquipe(r) ? 'confirmacao' : 'primeiro'), tel = tel55(r.telefone);
+    const modelo = S.rascunho.modelo || (agendadaEquipe(r) ? 'confirmacao' : cpfDoMotivo(r) && aberta(r) ? 'faltam' : 'primeiro'), tel = tel55(r.telefone);   // problema de CPF: já abre em "Pedir o que falta"
     const area = h('textarea', { id: 'msgWhats', 'aria-label': 'Mensagem', style: 'min-height:150px' }); area.value = mensagem(r, modelo, S.rascunho.slots);
     const modelos = [['primeiro', 'Primeiro contato'], ['opcoes', 'Oferecer horários'], ['confirmacao', 'Confirmar agendamento'], ['faltam', 'Pedir o que falta']];
     const s = h('select', { id: 'modWhats', 'aria-label': 'Modelo da mensagem', onchange: (e) => { S.rascunho.modelo = e.target.value; area.value = mensagem(r, e.target.value, S.rascunho.slots); } }, modelos.map(([v, t]) => h('option', { value: v }, t))); s.value = modelo;
