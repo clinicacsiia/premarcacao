@@ -510,10 +510,9 @@
   const ehProducao = () => !!S.modo && S.modo.teste === false;
   const tituloBase = () => `Painel da equipe · Pré-marcação (${ehProducao() ? 'PRODUÇÃO' : 'TESTE'})`;
   function aplicarModo() {
-    const prod = ehProducao(), sub = $('#topoSub'), lg = $('#lgSub'), fx = $('#faixaModo');
+    const prod = ehProducao(), sub = $('#topoSub'), lg = $('#lgSub');
     if (sub) sub.textContent = prod ? 'Pré-marcação · PRODUÇÃO' : 'Pré-marcação · TESTE';
     if (lg) lg.replaceChildren('Pré-marcações e agendamento · ambiente de ', h('b', {}, prod ? 'PRODUÇÃO' : 'TESTE'));
-    if (fx) { fx.hidden = !prod; fx.textContent = prod ? 'PRODUÇÃO · quem entra com o acesso rápido marca, cancela e remarca de verdade na agenda do Klingo.' : ''; }
     const nNovas = S.linhas.filter(FILTROS.novas).length; document.title = (nNovas ? `(${nNovas}) ` : '') + tituloBase();
   }
   async function lerModo() {
