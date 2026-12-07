@@ -98,7 +98,7 @@ Saíram "Você é da nossa família…" e a caixa "Entendi: se o chat não conse
 - **Pagamento** só tem **Particular** e **Convênio** (saiu o "Não sei").
 - **"Não sei" no convênio ou no plano avança sozinho** (sem apertar Continuar) para a pergunta **"Quer deixar uma pré-marcação?"**, que agora vem **antes** de escolher a consulta.
   - Essa tela mostra **só a causa** (ex.: "Qual é o plano") e o aviso de que há 24 h para preencher o que faltar; não fala de médica nem de horário, que ainda não foram perguntados.
-  - **Não** → encerra e **avisa a equipe para chamar no WhatsApp** do paciente (tela "Equipe avisada" + cartão em "Acompanhar"; **simulado**, nenhum aviso real sai).
+  - **Não** → só encerra ("Tudo bem, nada foi enviado"): **não registra nada e não avisa a equipe** (mudou em 07/12/2026; antes gerava o aviso "chamar no WhatsApp"). Se já existe uma pré-marcação pendente, ela continua pendente até o prazo.
   - **Sim** → pergunta a **consulta**, a **médica de interesse** (lista real do Klingo, ou "Tanto faz"), o **melhor período e os dias** → condições → resumo (que mostra consulta, médica de interesse e preferência).
 - **Listas não voltam ao topo** ao escolher uma opção (convênios e planos), para o paciente ver que a escolha foi registrada; o plano marcado fica destacado no lugar.
 - Ordem de etapas: pagamento → convênio → plano → carteirinha → **pré-marcação (Sim/Não)** → consulta → médica → (horário) → preferências → condições → resumo. Se o paciente sabia tudo mas não achou horário, a pergunta da pré-marcação vem depois da busca de horário.
