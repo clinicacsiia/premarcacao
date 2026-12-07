@@ -685,8 +685,6 @@
     } finally { I.carregando = false; if (S.visao === 'indic') { desenharIndicadores(); if (per !== I.per) carregarIndicadores(true); } }
   }
   function desenharVisoes() {
-    const v = [['pedidos', 'Pedidos'], ['indic', 'Indicadores']];
-    $('#visoes').replaceChildren(...v.map(([k, rot]) => h('button', { class: 'vaba', type: 'button', role: 'tab', id: 'vaba-' + k, 'aria-selected': String(S.visao === k), onclick: () => irParaVisao(k) }, rot)));
     $('#paginaPedidos').hidden = S.visao !== 'pedidos'; $('#indicadores').hidden = S.visao !== 'indic';
     const bi = $('#btIndic'); bi.textContent = S.visao === 'indic' ? '📋 Pedidos' : '📊 Indicadores'; bi.setAttribute('aria-pressed', String(S.visao === 'indic'));
   }
