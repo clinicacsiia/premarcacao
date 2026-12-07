@@ -31,13 +31,14 @@ async function cenario(linhas = LINHAS, falha) {
 }
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const clicar = async (c, sel, t) => { [...c.doc.querySelectorAll(sel)].find((b) => b.textContent.trim() === t).click(); await espera(60); };
+const abrirInd = async (c) => { c.doc.getElementById('btIndic').click(); await espera(60); }, abrirPed = abrirInd;   // o mesmo botão do topo alterna as duas telas
 const kpi = (c, rot) => { const k = [...c.doc.querySelectorAll('.kpi')].find((x) => x.querySelector('span').textContent === rot); return k && k.querySelector('b').textContent; };
 let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok  -', nome); } catch (e) { console.log('FALHOU -', nome, '\n  ', e.stack.split('\n').slice(0, 3).join('\n')); process.exitCode = 1; } };
 (async () => {
   await t('painel abre em Pedidos; Indicadores só aparece ao clicar na aba', async () => {
     const c = await cenario(); assert.equal(c.doc.getElementById('indicadores').hidden, true); assert.equal(c.doc.getElementById('paginaPedidos').hidden, false);
-    assert.equal(c.doc.getElementById('vaba-pedidos').getAttribute('aria-selected'), 'true');
-    await clicar(c, '.vaba', 'Indicadores'); assert.equal(c.doc.getElementById('indicadores').hidden, false); assert.equal(c.doc.getElementById('paginaPedidos').hidden, true);
+    assert.equal(c.doc.getElementById('visoes'), null, 'sem a faixa de abas: só o botão do topo'); assert.equal(c.doc.querySelector('.vaba'), null);
+    await abrirInd(c); assert.equal(c.doc.getElementById('indicadores').hidden, false); assert.equal(c.doc.getElementById('paginaPedidos').hidden, true);
   });
   await t('botão "Indicadores" no topo abre o painel e vira "Pedidos" para voltar', async () => {
     const c = await cenario(); const b = c.doc.getElementById('btIndic'); assert.match(b.textContent, /Indicadores/); assert.equal(b.closest('header').className, 'topo');
@@ -45,7 +46,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     b.click(); await espera(30); assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(b.textContent, /Indicadores/);
   });
   await t('30 dias, todos: conta pedidos, marcações, conversão, cancelados e vencidos', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');
+    const c = await cenario(); await abrirInd(c);
     assert.equal(kpi(c, 'Pedidos recebidos'), '7');            // P8 (40 dias atrás) fica de fora
     assert.equal(kpi(c, 'Marcadas pelo paciente'), '1');
     assert.equal(kpi(c, 'Agendadas pela equipe'), '1');
@@ -55,13 +56,13 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.equal(kpi(c, 'Atendidos pela equipe'), '40%');       // 2 de 5 (pré-marcações e WhatsApp)
   });
   await t('compara com o período anterior (setas e valor anterior)', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');
+    const c = await cenario(); await abrirInd(c);
     const d = (rot) => [...c.doc.querySelectorAll('.kpi')].find((x) => x.querySelector('span').textContent === rot).querySelector('.delta').textContent;
     assert.match(d('Pedidos recebidos'), /▲ 600% · período anterior: 1/);   // 7 contra 1 (P8)
     assert.ok(c.log.listar.includes(61), 'pede também o período anterior ao banco');
   });
   await t('Ontem e Hoje: filtros de um dia, com comparação parcial para hoje', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');
+    const c = await cenario(); await abrirInd(c);
     await clicar(c, '.chip', 'Ontem'); assert.equal(kpi(c, 'Pedidos recebidos'), '2'); assert.equal(c.doc.querySelector('.chip[aria-pressed="true"]').textContent, 'Ontem');
     await clicar(c, '.chip', 'Reais'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
     await clicar(c, '.chip', 'Todos'); await clicar(c, '.chip', 'Hoje'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
@@ -70,18 +71,18 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /Pedidos por dia · 14 dias/);
   });
   await t('"Agora": fila, consultas de amanhã e atalho que abre a lista filtrada', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');
+    const c = await cenario(); await abrirInd(c);
     assert.equal(kpi(c, 'Sem atendimento'), '1'); assert.equal(kpi(c, 'Consultas amanhã'), '1'); assert.equal(kpi(c, 'Próximos 7 dias'), '1'); assert.equal(kpi(c, 'Consultas hoje'), '0');
     await clicar(c, 'button.kpi span', 'Sem atendimento'); [...c.doc.querySelectorAll('button.kpi')].find((b) => b.textContent.includes('Sem atendimento')).click(); await espera(60);
     assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(c.txt('#resumo .num.sel'), /Novas/); assert.equal(c.doc.querySelectorAll('#lista .item').length, 1);
   });
   await t('filtro de origem: Reais ignora o teste; Teste mostra só o teste', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');
+    const c = await cenario(); await abrirInd(c);
     await clicar(c, '.chip', 'Reais'); assert.equal(kpi(c, 'Pedidos recebidos'), '6');
     await clicar(c, '.chip', 'Teste'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
   });
   await t('período: 7 dias pede 30 ao banco (mínimo); 90 dias pede 180, traz o pedido antigo e agrupa por semana', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');
+    const c = await cenario(); await abrirInd(c);
     await clicar(c, '.chip', '90 dias'); assert.ok(c.log.listar.includes(180)); assert.equal(kpi(c, 'Pedidos recebidos'), '8');
     assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /por semana/);
     assert.match(c.txt('#indicadores'), /indisponível: passa de 180 dias/);
@@ -89,7 +90,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /Pedidos por dia · 7 dias/);
   });
   await t('painel único: gráficos e rankings na mesma página, com tabela alternativa', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores');
+    const c = await cenario(); await abrirInd(c);
     const tit = [...c.doc.querySelectorAll('#indicadores h3')].map((x) => x.textContent);
     for (const e of ['Agora', 'Pedidos por dia', 'Consultas marcadas', 'Que horas os pedidos chegam', 'Pedidos por dia da semana', 'Situação dos pedidos', 'Tipos de consulta', 'Convênio', 'Médicas', 'Atendimentos por pessoa', 'Quem será atendido', 'Pendências']) assert.ok(tit.some((x) => x.startsWith(e)), 'falta: ' + e);
     assert.ok(c.doc.querySelectorAll('#indicadores details.tab-det').length >= 4); assert.ok(c.doc.querySelectorAll('#indicadores [data-dica]').length > 20);
@@ -97,14 +98,14 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.match(txt, /Consulta com pediatra6 · 86%/); assert.match(txt, /Amil2 · 29%/); assert.match(txt, /MARIA SOUZA2 · 100%/); assert.match(txt, /Aguardando a equipe/);
   });
   await t('sem pedidos no período: mensagem em vez de números', async () => {
-    const c = await cenario([]); await clicar(c, '.vaba', 'Indicadores'); assert.match(c.txt('#indicadores'), /Nenhum pedido neste período/);
+    const c = await cenario([]); await abrirInd(c); assert.match(c.txt('#indicadores'), /Nenhum pedido neste período/);
   });
   await t('falha de rede ao carregar: avisa e deixa tentar de novo', async () => {
-    const c = await cenario(LINHAS, true); await clicar(c, '.vaba', 'Indicadores'); await espera(60);
+    const c = await cenario(LINHAS, true); await abrirInd(c); await espera(60);
     assert.match(c.txt('#indicadores'), /Não foi possível carregar os indicadores/);
   });
   await t('voltar para Pedidos mantém a lista e os filtros de sempre', async () => {
-    const c = await cenario(); await clicar(c, '.vaba', 'Indicadores'); await clicar(c, '.vaba', 'Pedidos');
+    const c = await cenario(); await abrirInd(c); await abrirPed(c);
     assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.ok(c.doc.querySelectorAll('#lista .item').length > 0);
   });
   console.log(`\n${n} testes dos indicadores passaram`);
