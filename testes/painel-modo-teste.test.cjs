@@ -29,7 +29,7 @@ const botao = (c, t) => [...c.doc.querySelectorAll('button')].find((b) => b.text
 let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok  -', nome); } catch (e) { console.log('FALHOU -', nome, '\n  ', e.stack.split('\n').slice(0, 3).join('\n')); process.exitCode = 1; } };
 (async () => {
   await t('começa em TESTE (título, subtítulo) e sem faixa de produção', async () => {
-    const c = await cenario('admin'); assert.match(c.txt('#topoSub'), /TESTE/); assert.match(c.w.document.title, /\(TESTE\)/); assert.equal(c.doc.getElementById('faixaModo').hidden, true);
+    const c = await cenario('admin'); assert.match(c.txt('#topoSub'), /TESTE/); assert.match(c.w.document.title, /\(TESTE\)/);  assert.equal(c.doc.getElementById('faixaModo'), null);
   });
   await t('administrador: Configurações -> só desliga depois de marcar "Entendi"', async () => {
     const c = await cenario('admin'); c.doc.getElementById('btConfig').click(); await espera(80);
@@ -37,13 +37,13 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const bt = botao(c, 'Desligar o teste agora'); assert.equal(bt.disabled, true); assert.match(c.modal(), /marcar, cancelar e remarcar DE VERDADE/);
     c.doc.getElementById('chkEntendi').click(); assert.equal(bt.disabled, false); assert.equal(c.log.definir.length, 0, 'nada muda antes de confirmar');
     bt.click(); await espera(120);
-    assert.deepEqual(c.log.definir.map((x) => x.p_teste), [false]); assert.equal(c.doc.getElementById('faixaModo').hidden, false); assert.match(c.txt('#faixaModo'), /PRODUÇÃO/);
+    assert.deepEqual(c.log.definir.map((x) => x.p_teste), [false]); assert.equal(c.doc.getElementById('faixaModo'), null); assert.match(c.txt('#topoSub'), /PRODUÇÃO/);
     assert.match(c.txt('#topoSub'), /PRODUÇÃO/); assert.match(c.w.document.title, /\(PRODUÇÃO\)/); assert.equal(c.doc.getElementById('modal').hidden, true);
   });
   await t('administrador: em produção, "Ligar o teste" volta tudo ao normal', async () => {
     const c = await cenario('admin'); c.doc.getElementById('btConfig').click(); await espera(60); botao(c, 'Desligar o ambiente de teste (marcar no Klingo)').click(); await espera(20); c.doc.getElementById('chkEntendi').click(); botao(c, 'Desligar o teste agora').click(); await espera(100);
     c.doc.getElementById('btConfig').click(); await espera(80); assert.match(c.modal(), /PRODUÇÃO: o ambiente de teste está DESLIGADO/); botao(c, 'Ligar o ambiente de teste').click(); await espera(20); botao(c, 'Ligar o teste').click(); await espera(100);
-    assert.deepEqual(c.log.definir.map((x) => x.p_teste), [false, true]); assert.equal(c.doc.getElementById('faixaModo').hidden, true); assert.match(c.txt('#topoSub'), /TESTE/);
+    assert.deepEqual(c.log.definir.map((x) => x.p_teste), [false, true]);  assert.equal(c.doc.getElementById('faixaModo'), null); assert.match(c.txt('#topoSub'), /TESTE/);
   });
   await t('atendente: vê o estado mas não tem botão de desligar', async () => {
     const c = await cenario('atendente'); c.doc.getElementById('btConfig').click(); await espera(80);
