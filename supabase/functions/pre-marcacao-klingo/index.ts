@@ -3,6 +3,7 @@
 //   -> processamento (CPF e nascimento vêm do cadastro do acesso rápido, NUNCA do navegador; confere o paciente no Klingo antes e depois do login; regras da clínica; reserva e marca / cancela / remarca no Klingo)
 //   -> persistência (pre_marcacao_real + situação do pedido, pela função pre_marcacao_real_gravar)
 //   -> saída (JSON enxuto: nunca corpo de erro do Klingo, CPF nem token; nada de paciente vai para log)
+// Versão 1.3 — 07/12/2026 / Mudança: ação NOVA "agendar_equipe": o painel da equipe marca DE VERDADE no Klingo o horário escolhido, para o paciente do pedido (identidade pelo cadastro ligado ao pedido; não cria cadastro; avisa o motivo se não marcar). Precisa do SQL supabase/pre-marcacao-agendar-equipe-klingo.sql.
 // Versão 1.2 — 01/12/2026 / Mudança: CPF repetido no mesmo cadastro (a criança com o CPF do responsável, ou irmãos com o mesmo CPF) bloqueia a MARCAÇÃO direta com o aviso "cpf_repetido" (e com quem repete), para a pessoa atualizar o cadastro; remarcar e cancelar não são barrados.
 // Versão 1.1 — 01/12/2026 / Mudança: paciente NOVO (sem cadastro no Klingo): pergunta uma vez o sexo e o nome da mãe (salvar_dados), cria o PRÉ-CADASTRO no Klingo (mesmas travas da página pública: uma marca por CPF, teto diário) e marca; devolve primeira_vez. Criança com o CPF do responsável nunca é cadastrada (evita CPF repetido).
 // Versão 1.0 — 01/12/2026 / Mudança: função NOVA. Marca, remarca e cancela DE VERDADE no Klingo, só quando o administrador desliga o "ambiente de teste" no painel (config pre_marcacao_ambiente_teste = nao).
@@ -64,6 +65,12 @@ const MSG: Record<string, string> = {
   cadastro_incerto: "Não conseguimos confirmar se o cadastro foi criado. A equipe confere e continua com você.",
   bloqueado: "Digite o seu PIN de novo para continuar.",
   sessao: "Entre de novo com o seu acesso.",
+  pedido_nao_encontrado: "Não achei este pedido.",
+  pedido_cancelado: "O paciente cancelou este pedido.",
+  ja_marcado_klingo: "Este pedido já tem uma marcação ativa no Klingo. Cancele antes de marcar outra.",
+  paciente_nao_identificado: "Não achei o cadastro deste paciente no aplicativo (telefone e nome do pedido).",
+  paciente_ambiguo: "Mais de um cadastro do aplicativo combina com este pedido.",
+  horario_passado: "Este horário já passou.",
   dados_invalidos: "Dados inválidos.",
   erro: "Não foi possível concluir agora.",
 };
@@ -101,7 +108,7 @@ function slotDe(v: unknown): { data: string; hora: string; profissionalId: strin
 }
 /** Início do horário em milissegundos. A Bahia é UTC-3 o ano todo (sem horário de verão). */
 const quandoMs = (data: string, hora: string): number => { const [y, m, d] = data.split("-").map(Number), [H, M] = hora.split(":").map(Number); return Date.UTC(y, m - 1, d, H + 3, M); };
-const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
 // ----------------------------------------------------------------------------------------------------------------------------- Klingo
 const dia10 = (v: Voucher): Voucher => ({ ...v, data: v.data ? String(v.data).slice(0, 10) : null });   // o Klingo pode mandar a data com hora junto
@@ -425,7 +432,8 @@ async function checarMedico(c: Ctx, b: Record<string, unknown>): Promise<R> {
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- equipe
-async function cancelarEquipe(c: Ctx, req: Request, b: Record<string, unknown>): Promise<R> {
+/** Login do painel + papel ativo (admin ou atendente). Devolve quem é, ou a resposta de recusa. */
+async function equipeDe(c: Ctx, req: Request): Promise<{ uid: string; nome: string } | R> {
   const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!jwt) return nega("sessao", {}, 401);
   const { data: u, error } = await c.sb.auth.getUser(jwt);
@@ -434,6 +442,82 @@ async function cancelarEquipe(c: Ctx, req: Request, b: Record<string, unknown>):
   const { data: ag } = await c.sb.from("agentes").select("nome, papel, ativo").eq("id", uid).maybeSingle();
   const a = ag as { nome?: string; papel?: string; ativo?: boolean } | null;
   if (!a || a.ativo !== true || (a.papel !== "admin" && a.papel !== "atendente")) return nega("sessao", {}, 403);
+  return { uid, nome: a.nome ?? "equipe" };
+}
+
+/** A EQUIPE marca no Klingo, DE VERDADE, o horário escolhido no painel, para o paciente do pedido.
+ *  Mesmas travas do paciente (cota, plano, horário ainda livre, sem marcação repetida), mas: a identidade vem do cadastro ligado ao pedido
+ *  (telefone + nome, 1 só cadastro), NÃO cria cadastro novo no Klingo e NÃO aplica as regras "primeira consulta / retorno recente" (a equipe é quem decide).
+ *  Qualquer falha devolve o motivo e NÃO marca nada; resultado incerto devolve "incerto" (a equipe confere no Klingo; nunca marca de novo sozinho). */
+async function agendarEquipe(c: Ctx, req: Request, b: Record<string, unknown>): Promise<R> {
+  if (c.modo.teste !== false) return nega("ambiente_teste");
+  const eq = await equipeDe(c, req); if (ehR(eq)) return eq;
+  const protocolo = protocoloDe(b.protocolo), consulta = inteiro(b.consulta), pagador = curto(b.pagador, 80), slot = slotDe(b.slot);
+  if (!protocolo) return invalido("protocolo"); if (!consulta) return invalido("consulta"); if (!pagador) return invalido("pagador"); if (!slot) return invalido("slot");
+  if (quandoMs(slot.data, slot.hora) < Date.now()) return nega("horario_passado");
+
+  const { data: ped } = await c.sb.from("pre_marcacao").select("protocolo, chave_cliente, situacao").eq("protocolo", protocolo).maybeSingle();
+  const p0 = ped as { chave_cliente?: string; situacao?: string } | null;
+  if (!p0 || !chaveDe(p0.chave_cliente)) return nega("pedido_nao_encontrado");
+  if (p0.situacao === "cancelado") return nega("pedido_cancelado");
+  const chave = String(p0.chave_cliente);
+  const { data: real } = await c.sb.from("pre_marcacao_real").select("*").eq("protocolo", protocolo).maybeSingle();
+  const r0 = real as Record<string, unknown> | null;
+  if (r0?.estado === "marcado") return nega("ja_marcado_klingo");   // já existe marcação ativa: cancele antes de marcar outra
+
+  // quem é o paciente (CPF e nascimento vêm do cadastro, nunca do navegador)
+  const { data: idRaw, error: eId } = await c.sb.rpc("pre_marcacao_identidade_pedido", { p_protocolo: protocolo });
+  if (eId || !idRaw || typeof idRaw !== "object") return nega("erro", {}, 500);
+  const idt = idRaw as Idt & { ok?: boolean; erro?: string };
+  if (idt.ok !== true) return nega(idt.erro === "ambiguo" ? "paciente_ambiguo" : "paciente_nao_identificado");
+  const cpf = cpfValido(idt.cpf), nasc = dataIso(idt.nascimento);
+  if (!cpf) return nega("sem_cpf");
+  if (!nasc) return nega("nao_confere");
+  if (idt.repetido_com) return nega("cpf_repetido", { com: String(idt.repetido_com) });
+  const bloq = await passar(c, `equipe:${eq.uid}`, "marcar", cpf); if (bloq) return bloq;
+
+  const { data: esps } = await c.sb.from("klingo_especialidade").select("cbos, procedimentos").eq("liberada_api", true);
+  const esp = ((esps ?? []) as Array<{ cbos: string; procedimentos: number[] }>).find((e) => Array.isArray(e.procedimentos) && e.procedimentos.includes(consulta));
+  if (!esp) return nega("fora_do_escopo");
+  const { data: ativo } = await c.sb.rpc("convenio_ativo", { p_operadora: pagador });
+  if (ativo === false) return nega("convenio_inativo");
+
+  const s = await abrirSessao(c, cpf, nasc);   // nunca cria cadastro: sem cadastro no Klingo, a equipe cadastra lá
+  if (ehR(s)) return idt.cpf_compartilhado && s.corpo.motivo === "nao_confere" ? nega("sem_cpf_proprio") : s;
+  const { data: pl } = await c.sb.rpc("klingo_plano_resolver", { p_operadora: pagador, p_plano_cadastro: Number((s.user.plano as Record<string, unknown> | undefined)?.id) || null });
+  const plano = Number((pl as { plano_id?: number | null } | null)?.plano_id) || null;
+  if (!plano) return nega("plano_nao_resolvido");
+
+  let lista: Horario[];
+  try {
+    try { lista = await c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data }, s.token); }
+    catch (e) { if (e instanceof KlingoErro && e.status === 403 && e.tipo === "outro") lista = await c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data, ...(idt.sexo ? { sexo: String(idt.sexo).toUpperCase(), nascimento: nasc } : {}) }); else throw e; }
+  } catch (e) { return traduzir(e); }
+  const cand = lista.filter((h) => h.data === slot.data && h.hora === slot.hora && String(h.profissional?.id ?? "") === slot.profissionalId);
+  const h = cand.length > 1 ? (cand.find((x) => norm(x.unidade?.nome ?? x.unidade?.sigla) === norm(slot.unidade)) ?? cand[0]) : cand[0];
+  if (!h) return nega("horario_ocupado");
+
+  let ativos: Array<Record<string, unknown>>;
+  try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); }
+  const meus = ativos.map(resumoVoucher).map(dia10);
+  const gravarMarcado = (voucher: string, idExterno: string, extra: Record<string, unknown> = {}) => gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: Number(r0?.remarcacoes ?? 0), por: eq.nome, texto: `Marcado no Klingo pela equipe (${eq.nome}).`, ...extra });
+  const resposta = (voucher: string, gravou: boolean, extra: Record<string, unknown> = {}) => ok({ voucher, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", ...extra, ...(gravou ? {} : { aviso: "registro_pendente" }) });
+  const marcarDonoPedido = async () => { try { await c.sb.from("pre_marcacao").update({ atendido_por: eq.uid, atendido_em: new Date().toISOString(), agendado_por: eq.uid, agendado_em: new Date().toISOString() }).eq("protocolo", protocolo); } catch { /* o registro principal já foi gravado */ } };
+  // este mesmo pedido já tem esta marcação ativa no Klingo (toque repetido, resposta perdida): só acerta o registro, sem marcar de novo
+  const jaDoPedido = meus.find((v) => v.idExterno?.startsWith(`premarc-${protocolo}`) && v.data === slot.data && String(v.hora ?? "") === slot.hora);
+  if (jaDoPedido?.id) { const g = await gravarMarcado(jaDoPedido.id, jaDoPedido.idExterno ?? `premarc-${protocolo}`); if (g) await marcarDonoPedido(); return resposta(jaDoPedido.id, g, { repetido: true }); }
+  if (meus.some((v) => v.data === slot.data && String(v.hora ?? "").slice(0, 5) === slot.hora)) return nega("ja_tem_marcacao_horario");
+
+  const idExterno = `premarc-${protocolo}-eq${Math.floor(Date.now() / 1000)}`;
+  const m = await marcarNoKlingo(c, s.token, { id: h.id, procedimento: h.procedimento ?? String(consulta), plano, email: false, id_externo: idExterno, obs: `Marcado pelo painel da equipe (${eq.nome})` }, null, idExterno);
+  if (ehR(m)) return m;
+  const g = await gravarMarcado(m.voucher.id as string, idExterno);
+  if (g) await marcarDonoPedido();
+  return resposta(m.voucher.id as string, g);
+}
+
+async function cancelarEquipe(c: Ctx, req: Request, b: Record<string, unknown>): Promise<R> {
+  const a = await equipeDe(c, req); if (ehR(a)) return a;
   const protocolo = protocoloDe(b.protocolo); if (!protocolo) return invalido("protocolo");
   const { data: real } = await c.sb.from("pre_marcacao_real").select("*").eq("protocolo", protocolo).maybeSingle();
   const r0 = real as Record<string, unknown> | null;
@@ -442,16 +526,16 @@ async function cancelarEquipe(c: Ctx, req: Request, b: Record<string, unknown>):
   const { data: p } = await c.sb.rpc("pre_marcacao_identidade_ref", { p_titular: r0.titular_id, p_filho: r0.filho_id ?? null });
   const cpf = cpfValido((p as { cpf?: string } | null)?.cpf), nasc = dataIso((p as { nascimento?: string } | null)?.nascimento);
   if (!cpf || !nasc) return nega("sem_cpf");
-  const bloq = await passar(c, `equipe:${uid}`, "cancelar", cpf); if (bloq) return bloq;
+  const bloq = await passar(c, `equipe:${a.uid}`, "cancelar", cpf); if (bloq) return bloq;
   const s = await abrirSessao(c, cpf, nasc); if (ehR(s)) return s;
   let meus: Voucher[];
   try { meus = (await vouchersAtivos(c, s.token)).map(resumoVoucher).map(dia10); } catch (e) { return traduzir(e); }
   if (!meus.some((v) => v.id === String(r0.voucher))) {   // já não está ativa no Klingo (cancelada lá): só acerta o nosso registro
-    await gravar(c, { modo: "estado", protocolo, chave: r0.chave_cliente, estado: "cancelado", por: a.nome ?? "equipe", texto: "Marcação já não estava ativa no Klingo; registro acertado pela equipe." });
+    await gravar(c, { modo: "estado", protocolo, chave: r0.chave_cliente, estado: "cancelado", por: a.nome, texto: "Marcação já não estava ativa no Klingo; registro acertado pela equipe." });
     return ok({ cancelado: r0.voucher, ja_estava: true });
   }
   const r = await cancelarNoKlingo(c, s.token, String(r0.voucher));
-  if (r.corpo.ok === true) await gravar(c, { modo: "estado", protocolo, chave: r0.chave_cliente, estado: "cancelado", por: a.nome ?? "equipe", texto: "Cancelado no Klingo pela equipe." });
+  if (r.corpo.ok === true) await gravar(c, { modo: "estado", protocolo, chave: r0.chave_cliente, estado: "cancelado", por: a.nome, texto: "Cancelado no Klingo pela equipe." });
   return r;
 }
 
@@ -470,7 +554,7 @@ Deno.serve(async (req: Request) => {
   let b: Record<string, unknown>;
   try { const x = JSON.parse(texto); if (!x || typeof x !== "object" || Array.isArray(x)) throw new Error("x"); b = x; } catch { return json({ status: 400, corpo: { ok: false, motivo: "json_invalido" } }); }
   const acao = String(b.acao ?? "");
-  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "salvar_dados", "conferir", "checar_medico"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
+  if (!["marcar", "remarcar", "cancelar", "cancelar_equipe", "agendar_equipe", "salvar_dados", "conferir", "checar_medico"].includes(acao)) return json({ status: 400, corpo: { ok: false, motivo: "acao_invalida" } });
 
   const sb: Sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const rpc = (n: string, a: Record<string, unknown>) => sb.rpc(n, a);
@@ -487,6 +571,7 @@ Deno.serve(async (req: Request) => {
     r = acao === "marcar" ? await marcarOuRemarcar(c, b, ip, false)
       : acao === "remarcar" ? await marcarOuRemarcar(c, b, ip, true)
       : acao === "cancelar" ? await cancelarPaciente(c, b, ip)
+      : acao === "agendar_equipe" ? await agendarEquipe(c, req, b)
       : acao === "salvar_dados" ? await salvarDados(c, b, ip)
       : acao === "conferir" ? await conferirPaciente(c, b)
       : acao === "checar_medico" ? await checarMedico(c, b)

@@ -1,7 +1,7 @@
 /* Painel da equipe (TESTE) — controle das pré-marcações e agendamento sem sair da tela.
    FLUXOGRAMA: entrada (login da equipe; cliques) -> validação (o banco confere o papel admin/atendente em TODA chamada; aqui só se evita enviar o que é inválido)
    -> processamento (lista; busca horários livres no Klingo, SÓ LEITURA, pela função teste-agenda-klingo; monta mensagens de WhatsApp)
-   -> persistência (funções do banco pre_marcacao_atender / pre_marcacao_agendar / pre_marcacao_desagendar / pre_marcacao_modo_definir; este painel NÃO lança agendamento no Klingo: só cancela, pela função pre-marcacao-klingo, o que o paciente marcou de verdade)
+   -> persistência (funções do banco pre_marcacao_atender / pre_marcacao_agendar / pre_marcacao_desagendar / pre_marcacao_modo_definir; em PRODUÇÃO, "Agendar este horário" MARCA no Klingo de verdade pela função pre-marcacao-klingo (ação agendar_equipe) e, se não marcar, avisa o motivo; no TESTE e no "Registrar à mão" só grava aqui; o cancelamento também passa por essa função)
    -> saída (lista, ficha, avisos). Dados de pacientes ficam só na memória da página; no navegador guarda-se apenas a sessão de login e a opção "Som".
    Sem innerHTML: todo texto vindo do banco entra por textContent. */
 (function () {
@@ -337,7 +337,7 @@
   }
   function iniciarAg(r) {
     const p = prefDe(r);
-    S.ag = { id: r.id, procId: r.proc_id || '', pagador: r.pagador || 'Particular', janelas: 0, slots: [], estado: '', motivo: '', carregando: false, erro: '', medico: '', periodo: '', dias: new Set(), escolhidos: [], busca: 0, pref: p, manual: { data: '', hora: '', medico: r.medico || '', local: '' } };
+    S.ag = { id: r.id, procId: r.proc_id || '', pagador: r.pagador || 'Particular', janelas: 0, slots: [], estado: '', motivo: '', carregando: false, erro: '', medico: '', periodo: '', dias: new Set(), escolhidos: [], falha: null, busca: 0, pref: p, manual: { data: '', hora: '', medico: r.medico || '', local: '' } };
   }
   const chaveSlot = (s) => `${s.data}|${s.hora}|${norm(s.medico)}`;
   const mapaOcupados = (idAtual) => { const m = new Map(); for (const x of S.linhas) if (x.id !== idAtual && agendadaEquipe(x) && x.horario_data) m.set(`${x.horario_data}|${String(x.horario_hora).slice(0, 5)}|${norm(x.medico)}`, x); return m; };
@@ -378,14 +378,17 @@
     return caixa;
   }
   function desenharAgenda(r) { const c = $('#blocoAgenda'); if (c) desenharAgendaEm(c, achar(r.id) || r); }
+  const marcouPelaEquipe = (r) => { const x = (r.historico || []).slice().reverse().find((e) => e.acao === 'marcou_klingo'); return x && x.por && x.por !== 'paciente' ? x.por : ''; };
   function textoAgendado(r) { return `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.medico ? ' · ' + r.medico : ''}${r.horario_local ? ' · ' + r.horario_local : ''}`; }
   function desenharAgendaEm(caixa, r) {
     const ag = S.ag, filhos = [h('h3', {}, 'Agendar sem sair do painel')];
+    if (S.ag && S.ag.falha) filhos.push(h('div', { class: 'box-ruim', role: 'alert' }, h('b', {}, S.ag.falha.titulo), h('div', {}, S.ag.falha.texto), h('div', { class: 'acoes', style: 'margin-top:6px' }, h('button', { class: 'bt peq', type: 'button', onclick: () => { S.ag.falha = null; desenharAgenda(r); } }, 'Entendi'))));
     if (r.situacao === 'cancelado') { filhos.push(h('div', { class: 'box-ruim' }, r.klingo ? 'Esta marcação foi cancelada no Klingo. Não dá para agendar neste pedido.' : 'O paciente cancelou este pedido. Não dá para agendar.')); caixa.replaceChildren(...filhos); return; }
     if (r.klingo && r.klingo.estado === 'marcado' && r.situacao === 'marcado') {   // o paciente marcou DIRETO no Klingo: trocar o horário aqui desencontraria o painel e a agenda
-      filhos.push(h('div', { class: 'box-ok' }, '✅ Marcado no Klingo pelo paciente: ', h('b', {}, textoAgendado(r)), h('div', { class: 'peq' }, `Voucher ${r.klingo.voucher}${r.klingo.remarcacoes ? ' · remarcado ' + r.klingo.remarcacoes + ' vez(es)' : ''}`)),
+      const porEq = marcouPelaEquipe(r);
+      filhos.push(h('div', { class: 'box-ok' }, porEq ? `✅ Marcado no Klingo pela equipe (${porEq}): ` : '✅ Marcado no Klingo pelo paciente: ', h('b', {}, textoAgendado(r)), h('div', { class: 'peq' }, `Voucher ${r.klingo.voucher}${r.klingo.remarcacoes ? ' · remarcado ' + r.klingo.remarcacoes + ' vez(es)' : ''}`)),
         h('div', { class: 'acoes' }, h('button', { class: 'bt perigo peq', type: 'button', onclick: () => modalCancelarKlingo(r) }, 'Cancelar no Klingo')),
-        h('p', { class: 'mudo peq' }, 'O paciente marcou direto na agenda do Klingo. Para trocar o horário, cancele aqui (a vaga volta para a agenda e ele pode marcar outra) ou peça que remarque pelo site.'));
+        h('p', { class: 'mudo peq' }, porEq ? 'A equipe marcou esta vaga no Klingo. Para trocar o horário, cancele aqui (a vaga volta para a agenda) e agende outro.' : 'O paciente marcou direto na agenda do Klingo. Para trocar o horário, cancele aqui (a vaga volta para a agenda e ele pode marcar outra) ou peça que remarque pelo site.'));
       caixa.replaceChildren(...filhos); return;
     }
     if (agendadaEquipe(r)) {
@@ -430,7 +433,7 @@
     const escolhidos = ag.escolhidos.map((k) => ag.slots.find((s) => chaveSlot(s) === k)).filter(Boolean);
     if (escolhidos.length) filhos.push(h('div', { class: 'box-info' }, h('b', {}, escolhidos.length === 1 ? 'Horário escolhido: ' : 'Horários escolhidos: '), escolhidos.map((s) => `${dataCurta(s.data)} ${s.hora} (${primeiro(s.medico)})`).join(' · ')),
       h('div', { class: 'acoes' },
-        h('button', { class: 'bt prim', type: 'button', disabled: escolhidos.length !== 1, onclick: () => confirmarAgendar(r, escolhidos[0]) }, 'Agendar este horário'),
+        h('button', { class: 'bt prim', type: 'button', disabled: escolhidos.length !== 1, onclick: () => confirmarAgendar(r, escolhidos[0]) }, ehProducao() ? 'Marcar este horário no Klingo' : 'Agendar este horário'),
         h('button', { class: 'bt', type: 'button', onclick: () => { S.rascunho.modelo = 'opcoes'; S.rascunho.slots = escolhidos; desenharFicha(); const w = $('#blocoWhats'); if (w) w.scrollIntoView({ block: 'center' }); } }, 'Mandar como opções no WhatsApp'),
         escolhidos.length > 1 ? h('span', { class: 'mudo peq', style: 'align-self:center' }, 'Para agendar, deixe só 1 horário marcado.') : null));
     // à mão
@@ -450,28 +453,76 @@
   }
   const fecharModal = () => { $('#modal').hidden = true; };
   let avisouMudanca = '';
+  /* Em PRODUÇÃO, um horário da lista do Klingo é MARCADO de verdade no Klingo (função pre-marcacao-klingo, ação agendar_equipe).
+     "Registrar à mão" e o ambiente de TESTE só gravam aqui, como sempre. */
+  const MSG_AGENDAR = {
+    ambiente_teste: 'O ambiente de teste está ligado: nada é marcado no Klingo.', sessao: 'Sua sessão expirou ou você não tem permissão. Entre de novo.',
+    paciente_nao_identificado: 'Não achei o cadastro deste paciente no aplicativo (pelo telefone e nome do pedido). Marque direto no Klingo e use "Registrar à mão".',
+    paciente_ambiguo: 'Mais de um cadastro do aplicativo combina com este pedido. Marque direto no Klingo e use "Registrar à mão".',
+    sem_cpf: 'Falta o CPF no cadastro do paciente. Marque direto no Klingo e use "Registrar à mão".', sem_cpf_proprio: 'A criança usa o CPF do responsável. Cadastre-a no Klingo, marque lá e use "Registrar à mão".',
+    cpf_repetido: 'O CPF deste paciente aparece em mais de um cadastro do aplicativo. Marque direto no Klingo e use "Registrar à mão".',
+    nao_confere: 'O CPF e a data de nascimento do cadastro não batem com o cadastro do Klingo. Confira os dados e marque direto no Klingo.',
+    sem_cadastro_klingo: 'O paciente ainda não tem cadastro no Klingo. Cadastre-o lá, marque e use "Registrar à mão".', sem_cadastro_definitivo: 'O cadastro do paciente no Klingo precisa ser conferido pela recepção antes de marcar.',
+    sessao_nao_confere: 'O Klingo abriu outro cadastro, não o do paciente. Marque direto no Klingo.',
+    fora_do_escopo: 'Esta consulta só a equipe agenda: marque direto no Klingo e use "Registrar à mão".', convenio_inativo: 'Este convênio não está disponível para marcação agora.', plano_nao_resolvido: 'Não consegui usar este convênio/plano na agenda. Tente "Particular" ou marque direto no Klingo.',
+    horario_ocupado: 'Este horário acabou de ser ocupado no Klingo. Atualizei a lista: escolha outro.', horario_passado: 'Este horário já passou.', ja_tem_marcacao_horario: 'O paciente já tem outra marcação neste mesmo horário no Klingo.',
+    ja_marcado_klingo: 'Este pedido já tem uma marcação ativa no Klingo. Cancele antes de marcar outra.', pedido_cancelado: 'O paciente cancelou este pedido.', pedido_nao_encontrado: 'Não achei este pedido. Atualize o painel.',
+    indisponivel: 'O Klingo não respondeu agora. Tente de novo.', limite: 'O Klingo está muito ocupado. Tente de novo em instantes.', limite_servidor: 'Muitas tentativas. Aguarde um pouco e tente de novo.', desligado: 'A marcação direta está desligada no servidor.',
+    dados_invalidos: 'Dados do horário inválidos. Atualize os horários e tente de novo.',
+    incerto: 'O Klingo não confirmou se a vaga foi marcada. Confira na agenda do Klingo ANTES de tentar de novo (para não marcar duas vezes).',
+    erro: 'Não foi possível concluir. Confira na agenda do Klingo se o horário foi marcado ANTES de tentar de novo.', rede: 'A conexão caiu durante a marcação. Confira na agenda do Klingo se o horário foi marcado ANTES de tentar de novo.',
+  };
+  const INCERTOS = new Set(['incerto', 'erro', 'rede']);
+  function avisarFalha(r, titulo, texto) {
+    if (S.ag) S.ag.falha = { titulo, texto };
+    abrirModal(titulo, h('div', {}, h('p', { class: 'box-ruim' }, texto)), [h('button', { class: 'bt prim', type: 'button', onclick: fecharModal }, 'Entendi')]);
+    if (S.sel === r.id) desenharAgenda(r);
+  }
+  async function agendarNoKlingo(r, s) {
+    const ag = S.ag; if (!ag) return;
+    ag.falha = null;
+    if (!s.medicoId) { fecharModal(); avisarFalha(r, 'NÃO foi marcado no Klingo', 'Este horário veio sem o código do médico. Toque em "Atualizar horários" e escolha de novo.'); return; }
+    let d;
+    try { d = await chamarKlingo({ acao: 'agendar_equipe', protocolo: r.protocolo, consulta: pid(ag.procId), pagador: ag.pagador, slot: { data: s.data, hora: s.hora, profissionalId: s.medicoId, unidade: s.unidade || '' } }); }
+    catch (e) { d = { ok: false, motivo: e && e.status === 0 ? 'rede' : 'erro' }; }
+    fecharModal();
+    if (d.ok) {
+      const where = `${dataLonga(s.data)} às ${s.hora}`;
+      S.ag = null; S.rascunho.modelo = 'confirmacao'; delete S.rascunho.slots; await carregar();
+      if (d.aviso === 'registro_pendente') { avisarFalha(r, 'Marcou no Klingo, mas o painel não registrou', `A vaga de ${where} FOI marcada no Klingo (voucher ${d.voucher}), mas o painel não conseguiu gravar o registro. NÃO marque de novo: avise a TI e confirme com o paciente.`); return; }
+      toast(d.repetido ? `Esta vaga já estava marcada no Klingo para o paciente. Registro acertado (voucher ${d.voucher}).` : `Marcado no Klingo! Voucher ${d.voucher}. O paciente já pode ver o horário.`, 'ok');
+      return;
+    }
+    const motivo = d.motivo || 'erro', texto = MSG_AGENDAR[motivo] || MSG_AGENDAR.erro + (d.mensagem ? ' (' + d.mensagem + ')' : '');
+    avisarFalha(r, INCERTOS.has(motivo) ? 'NÃO SEI se marcou no Klingo' : 'NÃO foi marcado no Klingo', texto);
+    if (motivo === 'horario_ocupado') { ag.escolhidos = []; buscarAgenda(r); }
+  }
   async function confirmarAgendar(r, s) {
     const ocupado = mapaOcupados(r.id).get(chaveSlot({ data: s.data, hora: s.hora, medico: s.medico || '' })), aviso = [];
+    const noKlingo = ehProducao() && !s.manual;
     if (ocupado) aviso.push(h('div', { class: 'box-ruim' }, `Atenção: este horário já foi agendado aqui para ${nomePedido(ocupado)}. Confirme só se for outra vaga.`));
-    if (agendadaEquipe(r)) aviso.push(h('div', { class: 'box-aviso' }, `Este pedido já está agendado (${textoAgendado(r)}). O novo horário substitui o anterior.`));
-    const corpo = h('div', {}, h('p', {}, h('b', {}, nomePedido(r)), ' — ', consultaDe(r)),
+    if (agendadaEquipe(r)) aviso.push(h('div', { class: 'box-aviso' }, `Este pedido já está agendado (${textoAgendado(r)}). O novo horário substitui o anterior.${noKlingo ? ' Se aquele foi marcado no Klingo, cancele-o lá.' : ''}`));
+    const consRot = (CONSULTAS.find((c) => c[0] === (S.ag && S.ag.procId)) || [])[1] || consultaDe(r);
+    const corpo = h('div', {}, h('p', {}, h('b', {}, nomePedido(r)), ' — ', noKlingo ? `${consRot} (${(S.ag && S.ag.pagador) || r.pagador || 'Particular'})` : consultaDe(r)),
       h('p', { style: 'font-size:18px;margin:6px 0' }, h('b', {}, `${dataLonga(s.data)} às ${s.hora}`), s.medico ? ` · ${s.medico}` : '', s.unidade ? ` · ${s.unidade}` : ''), aviso,
       h('p', { class: 'mudo peq' }, 'O paciente passa a ver este horário em "Acompanhar pedido" e o pedido sai da fila (resolvida).'),
-      ehProducao() ? h('p', { class: 'box-ruim' }, 'Atenção: o sistema está em PRODUÇÃO, mas este painel só registra o horário aqui. A vaga NÃO é lançada no Klingo: lance no Klingo antes de confirmar com o paciente.') : h('p', { class: 'box-aviso' }, 'Este painel registra o agendamento no sistema de pré-marcação. A vaga no Klingo continua sendo lançada pela equipe.'));
+      noKlingo ? h('p', { class: 'box-aviso' }, 'Será MARCADO AGORA no Klingo, de verdade, para o paciente deste pedido (cadastro achado pelo telefone e nome). Se não conseguir marcar, o motivo aparece aqui e nada é registrado.')
+        : ehProducao() ? h('p', { class: 'box-ruim' }, 'Atenção: este registro à mão só grava no painel. A vaga NÃO é lançada no Klingo: lance no Klingo antes de confirmar com o paciente.') : h('p', { class: 'box-aviso' }, 'Este painel registra o agendamento no sistema de pré-marcação. A vaga no Klingo continua sendo lançada pela equipe.'));
     const ok = h('button', { class: 'bt prim', type: 'button', onclick: async () => {
-      ok.disabled = true; ok.textContent = 'Agendando…';
+      ok.disabled = true; ok.textContent = noKlingo ? 'Marcando no Klingo…' : 'Agendando…';
       try {
         const nova = await rpc('pre_marcacao_listar', { p: { dias: 30 } }), atual = (nova || []).find((x) => x.id === r.id);
         if (atual && atual.atualizado_em !== r.atualizado_em && avisouMudanca !== r.id + atual.atualizado_em) {
           avisouMudanca = r.id + atual.atualizado_em; S.linhas = nova; fecharModal(); desenharTudo();
           toast(`Este pedido mudou enquanto você olhava${atual.atendido_por_nome ? ' (' + atual.atendido_por_nome + ')' : ''}. Confira a ficha e confirme de novo.`, 'ruim'); return;
         }
+        if (noKlingo) { await agendarNoKlingo(r, s); return; }
         await rpc('pre_marcacao_agendar', { p_id: r.id, p: { data: s.data, hora: s.hora, medico: s.medico || '', local: s.unidade || '' } });
         fecharModal(); toast('Agendado! O paciente já pode ver o horário.', 'ok');
         S.ag = null; S.rascunho.modelo = 'confirmacao'; delete S.rascunho.slots; await carregar();
-      } catch (e) { ok.disabled = false; ok.textContent = 'Confirmar agendamento'; fecharModal(); toast(msgErro(e), 'ruim'); }
-    } }, 'Confirmar agendamento');
-    abrirModal('Confirmar agendamento', corpo, [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
+      } catch (e) { ok.disabled = false; ok.textContent = noKlingo ? 'Marcar no Klingo' : 'Confirmar agendamento'; fecharModal(); toast(msgErro(e), 'ruim'); }
+    } }, noKlingo ? 'Marcar no Klingo' : 'Confirmar agendamento');
+    abrirModal(noKlingo ? 'Marcar no Klingo' : 'Confirmar agendamento', corpo, [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
   }
   function modalDesfazer(r) {
     const motivo = h('input', { type: 'text', maxlength: '200', placeholder: 'ex.: paciente pediu outro dia', 'aria-label': 'Motivo', style: 'width:100%' });

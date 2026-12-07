@@ -10,6 +10,7 @@ node marcacao-medico.test.cjs              # tela de médicos (lista ao vivo, ca
 node pre-marcacao-prazo.test.cjs           # aviso de 24 h, plano → produto, pop-up ao voltar ao link, dia e horário
 node pre-marcacao-cpf.test.cjs             # problema de CPF: aviso ao responsável, pendência, Completar agora, pedidos antigos, motivo no painel
 node painel-modo-teste.test.cjs            # painel: ligar/desligar o teste e cancelar no Klingo
+node painel-agendar-klingo.test.cjs        # painel: agendar no Klingo de verdade e AVISAR quando não marca
 node painel-indicadores.test.cjs          # painel: aba Indicadores (números, período, origem, rankings)
 node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, mãe, CPF repetido, Meus dados
 ./rodar-funcao.sh                          # função de servidor pre-marcacao-klingo (precisa de Node 22+)
