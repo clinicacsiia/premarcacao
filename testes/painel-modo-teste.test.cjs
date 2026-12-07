@@ -1,6 +1,6 @@
 const { JSDOM } = require('jsdom'), fs = require('fs'), assert = require('node:assert/strict');
 const R = __dirname + '/../painel/';
-const HTML = fs.readFileSync(R + 'index.html', 'utf8').replace(/<script src="painel.js"><\/script>/, ''), JS = fs.readFileSync(R + 'painel.js', 'utf8');
+const HTML = fs.readFileSync(R + 'index.html', 'utf8').replace(/<script src="painel.js[^"]*"><\/script>/, ''), JS = fs.readFileSync(R + 'painel.js', 'utf8');
 const amanha = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), agora = new Date().toISOString();
 const base = { origem: 'teste', fila: 'novo', tipo_ident: 'proprio', responsavel: '', email: '', pagamento: 'particular', convenio: '', plano: '', horario_local: '', periodo: '', dias: [], pendencias: [], motivo: '', carteirinha: false, obs: '', atendido_em: null, agendado_em: null, historico: [], criado_em: agora, atualizado_em: agora, proc_id: 'c-1132', pagador: 'Particular', telefone: '71999990000' };
 const LINHAS = [

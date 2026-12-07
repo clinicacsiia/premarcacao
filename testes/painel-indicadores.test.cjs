@@ -1,7 +1,7 @@
 // Aba "Indicadores" do painel: números, filtros e carregamento (respostas inventadas; sem rede).
 const { JSDOM } = require('jsdom'), fs = require('fs'), assert = require('node:assert/strict');
 const R = __dirname + '/../painel/';
-const HTML = fs.readFileSync(R + 'index.html', 'utf8').replace(/<script src="painel.js"><\/script>/, ''), JS = fs.readFileSync(R + 'painel.js', 'utf8');
+const HTML = fs.readFileSync(R + 'index.html', 'utf8').replace(/<script src="painel.js[^"]*"><\/script>/, ''), JS = fs.readFileSync(R + 'painel.js', 'utf8');
 const hojeBA = new Date().toLocaleString('sv-SE', { timeZone: 'America/Bahia' }).slice(0, 10), somaDias = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const iso = (diasAtras, h = 15) => `${somaDias(hojeBA, -diasAtras)}T${String(h).padStart(2, '0')}:00:00.000Z`;   // 15 h UTC = 12 h na Bahia, no mesmo dia
 const base = { origem: 'piloto', fila: 'novo', tipo_ident: 'proprio', responsavel: '', email: '', pagamento: 'particular', convenio: '', plano: '', horario_local: '', periodo: '', dias: [], pendencias: [], motivo: '', carteirinha: false, obs: '', atendido_em: null, agendado_em: null, historico: [], proc_id: 'c-1132', pagador: 'Particular', telefone: '71999990000', horario_data: null, horario_hora: '', medico: '', klingo: null, vence_em: null };
