@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 const m = await import('./.gerado/idx_test.ts');
-const { checarMedico, marcarOuRemarcar, cancelarPaciente, conferirPaciente, cancelarEquipe, quandoMs } = m;
+const { checarMedico, marcarOuRemarcar, cancelarPaciente, conferirPaciente, cancelarEquipe, agendarEquipe, quandoMs } = m;
 const CPF = '52998224725';
 const dia = (n) => new Date(Date.now() + n * 864e5 - 3 * 3600e3).toISOString().slice(0, 10);   // data na Bahia
 const q = (data) => { const o = { select: () => o, eq: () => o, maybeSingle: async () => ({ data: Array.isArray(data) ? data[0] ?? null : data }), then: (res) => res({ data }) }; return o; };
@@ -18,10 +18,11 @@ function fakeSb(o = {}) {
       case 'pre_marcacao_regras': return { data: o.regra ?? { bloqueia: false }, error: null };
       case 'pre_marcacao_dados_salvar': return { data: o.salvar ?? { ok: true }, error: null };
       case 'klingo_pre_gravar': return { data: null, error: o.erroGravarPre ?? null };
+      case 'pre_marcacao_identidade_pedido': return { data: o.idPedido ?? { ...idt, chave: 'chavechavechavechave' }, error: null };
       case 'pre_marcacao_identidade_ref': return { data: { ok: true, nome: 'X', nascimento: '2018-05-04', cpf: CPF } };
       case 'klingo_hash': return { data: 'hash' };
       default: return { data: null, error: null }; } },
-    from: (t) => t === 'klingo_especialidade' ? q(o.esps ?? [{ cbos: '225124', procedimentos: [1132] }]) : t === 'pre_marcacao_real' ? q(o.real ?? null) : t === 'agentes' ? q(o.agente ?? null) : t === 'klingo_identidade' ? qi(o, calls) : q(null),
+    from: (t) => t === 'klingo_especialidade' ? q(o.esps ?? [{ cbos: '225124', procedimentos: [1132] }]) : t === 'pre_marcacao_real' ? q(o.real ?? null) : t === 'pre_marcacao' ? Object.assign(q(o.pedido === undefined ? { protocolo: 'PM-123456', chave_cliente: 'chavechavechavechave', situacao: 'em_contato' } : o.pedido), { update: (v) => { calls.push(['update_pedido', v]); return { eq: async () => ({}) }; } }) : t === 'agentes' ? q(o.agente ?? null) : t === 'klingo_identidade' ? qi(o, calls) : q(null),
     auth: { getUser: async () => ({ data: { user: o.user ?? null }, error: null }) },
   };
   return sb;
@@ -324,4 +325,110 @@ await t('conferir: só acerta o que sumiu da lista ativa; o que está ativo fica
   const r2 = await conferirPaciente({ sb: sb2, api: api2, modo: modo() }, corpo());
   assert.equal(r2.corpo.conferidas, 0); assert.equal(api2.log.length, 0);
 });
+// ---------------------------------------------------------------- agendar pela equipe (painel): marca no Klingo de verdade, ou avisa por quê não marcou
+const reqEq = new Request('https://x', { headers: { authorization: 'Bearer abc' } });
+const ATEND = { nome: 'Ana', papel: 'atendente', ativo: true };
+const corpoEq = (o = {}) => ({ protocolo: 'PM-123456', consulta: 1132, pagador: 'Particular', slot: { data: dia(5), hora: '10:00', profissionalId: '63', unidade: 'Desenvoar' }, ...o });
+const sbEq = (o = {}) => fakeSb({ user: { id: 'u1' }, agente: ATEND, ...o });
+const marcouNoKlingo = (api) => api.log.some((l) => l[1] === '/agenda/horario');
+await t('equipe agenda: marca no Klingo com os dados do cadastro ligado ao pedido, grava e identifica quem marcou', async () => {
+  const sb = sbEq(), api = fakeApi({ horarios: [H(dia(5))] });
+  const r = await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.voucher, '9001'); assert.equal(r.corpo.aviso, undefined);
+  const post = api.log.find((l) => l[1] === '/agenda/horario'); assert.ok(post, 'POST /agenda/horario');
+  assert.equal(post[2].id, `${dia(5)}|63|308|2|10:00`); assert.equal(post[2].plano, 77); assert.equal(post[2].procedimento, '1132'); assert.match(post[2].id_externo, /^premarc-PM-123456-eq\d+$/); assert.equal(post[2].remarcacao, undefined);
+  assert.ok(api.log.some((l) => l[1] === '/agenda/reservar' && l[0] === 'POST'), 'reservou antes de marcar');
+  const g = gravou(sb)[0]; assert.equal(g.estado, 'marcado'); assert.equal(g.voucher, '9001'); assert.equal(g.titular_id, 't1'); assert.equal(g.por, 'Ana'); assert.equal(g.chave, 'chavechavechavechave'); assert.equal(g.profissional, 'MARIA SOUZA');
+  assert.ok(sb.calls.some((x) => x[0] === 'update_pedido' && x[1].agendado_por === 'u1'), 'registra quem agendou no pedido');
+  assert.equal(JSON.stringify(gravou(sb)).includes(CPF), false, 'CPF não vai para a gravação');
+});
+await t('equipe agenda: o CPF e o nascimento vêm do cadastro (servidor), nunca do navegador', async () => {
+  const sb = sbEq(), api = fakeApi({ horarios: [H(dia(5))] });
+  await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq({ cpf: '11111111111', nascimento: '1990-01-01' }));
+  const idRpc = sb.calls.find((x) => x[0] === 'pre_marcacao_identidade_pedido'); assert.deepEqual(idRpc[1], { p_protocolo: 'PM-123456' });
+});
+await t('equipe agenda: sem login de equipe (ou papel sem permissão) não marca nada', async () => {
+  for (const o of [{ agente: null }, { agente: { nome: 'X', papel: 'visitante', ativo: true } }, { user: null }]) {
+    const api = fakeApi({ horarios: [H(dia(5))] }), r = await agendarEquipe({ sb: sbEq(o), api, modo: modo() }, reqEq, corpoEq());
+    assert.equal(r.corpo.motivo, 'sessao'); assert.equal(api.log.length, 0);
+  }
+  const api = fakeApi(); const r = await agendarEquipe({ sb: sbEq(), api, modo: modo() }, new Request('https://x'), corpoEq()); assert.equal(r.corpo.motivo, 'sessao'); assert.equal(api.log.length, 0);
+});
+await t('equipe agenda: com o ambiente de teste ligado não toca no Klingo', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))] }), r = await agendarEquipe({ sb: sbEq(), api, modo: modo({ teste: true }) }, reqEq, corpoEq());
+  assert.equal(r.corpo.motivo, 'ambiente_teste'); assert.equal(api.log.length, 0);
+});
+await t('equipe agenda: paciente não identificado / ambíguo -> avisa e NÃO marca', async () => {
+  for (const [erro, motivo] of [['nao_identificado', 'paciente_nao_identificado'], ['ambiguo', 'paciente_ambiguo']]) {
+    const api = fakeApi({ horarios: [H(dia(5))] }), r = await agendarEquipe({ sb: sbEq({ idPedido: { ok: false, erro } }), api, modo: modo() }, reqEq, corpoEq());
+    assert.equal(r.corpo.ok, false); assert.equal(r.corpo.motivo, motivo); assert.ok(r.corpo.mensagem); assert.equal(marcouNoKlingo(api), false); assert.equal(api.log.length, 0);
+  }
+});
+await t('equipe agenda: sem CPF, CPF repetido, criança com o CPF do responsável -> avisa e NÃO marca', async () => {
+  const base = { ok: true, titular_id: 't1', filho_id: null, nome: 'Fulano', nascimento: '2018-05-04', cpf: CPF, chave: 'chavechavechavechave' };
+  const casos = [[{ ...base, cpf: null }, 'sem_cpf'], [{ ...base, repetido_com: 'Irmão' }, 'cpf_repetido']];
+  for (const [idPedido, motivo] of casos) { const api = fakeApi({ horarios: [H(dia(5))] }), r = await agendarEquipe({ sb: sbEq({ idPedido }), api, modo: modo() }, reqEq, corpoEq()); assert.equal(r.corpo.motivo, motivo); assert.equal(api.log.length, 0); }
+  const api = fakeApi({ pac: { id: 'P100', dt_nasc: '1985-01-01' }, horarios: [H(dia(5))] });
+  const r = await agendarEquipe({ sb: sbEq({ idPedido: { ...base, filho_id: 'f1', cpf_compartilhado: true } }), api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.motivo, 'sem_cpf_proprio'); assert.equal(marcouNoKlingo(api), false);
+});
+await t('equipe agenda: paciente sem cadastro no Klingo -> avisa e NÃO cria cadastro nem marca', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] }), sb = sbEq();
+  const r = await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.ok, false); assert.equal(r.corpo.motivo, 'sem_cadastro_klingo'); assert.equal(chamadasRegistrar(api).length, 0); assert.equal(marcouNoKlingo(api), false); assert.equal(gravou(sb).length, 0);
+});
+await t('equipe agenda: nascimento não confere com o Klingo -> avisa e NÃO marca', async () => {
+  const api = fakeApi({ pac: { id: 'P100', dt_nasc: '1999-09-09' }, horarios: [H(dia(5))] }), r = await agendarEquipe({ sb: sbEq(), api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.motivo, 'nao_confere'); assert.equal(marcouNoKlingo(api), false);
+});
+await t('equipe agenda: horário que sumiu da agenda -> "horario_ocupado" e NÃO marca; ocupado na hora de marcar solta a reserva', async () => {
+  let api = fakeApi({ horarios: [] }); let r = await agendarEquipe({ sb: sbEq(), api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.motivo, 'horario_ocupado'); assert.equal(marcouNoKlingo(api), false);
+  api = fakeApi({ horarios: [H(dia(5))], erroHorario: new m.KlingoErro(422, '/agenda/horario', 'horario_ocupado') }); const sb = sbEq();
+  r = await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.motivo, 'horario_ocupado'); assert.ok(api.log.some((l) => l[0] === 'DELETE' && l[1] === '/agenda/reservar'), 'soltou a reserva'); assert.equal(gravou(sb).length, 0);
+});
+await t('equipe agenda: resposta perdida do Klingo -> "incerto" (não marca de novo e não grava como marcado)', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))], erroHorario: new m.KlingoErro(0, '/agenda/horario', 'timeout') }), sb = sbEq();
+  const r = await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.ok, false); assert.equal(r.corpo.motivo, 'incerto'); assert.equal(api.log.filter((l) => l[1] === '/agenda/horario').length, 1); assert.equal(gravou(sb).length, 0);
+});
+await t('equipe agenda: Klingo marcou mas o registro não gravou -> ok com aviso "registro_pendente" (a equipe é avisada)', async () => {
+  const sb = sbEq(), api = fakeApi({ horarios: [H(dia(5))] }); const orig = sb.rpc;
+  sb.rpc = async (n, a) => (n === 'pre_marcacao_real_gravar' ? { data: null, error: { message: 'x' } } : orig(n, a));
+  const r = await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.ok, true); assert.equal(r.corpo.aviso, 'registro_pendente'); assert.ok(marcouNoKlingo(api));
+});
+await t('equipe agenda: já tem marcação ativa neste pedido -> não marca por cima; mesmo horário já marcado por ele -> só acerta o registro', async () => {
+  let api = fakeApi({ horarios: [H(dia(5))] }); let r = await agendarEquipe({ sb: sbEq({ real: { estado: 'marcado', voucher: '9000', remarcacoes: 0 } }), api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.motivo, 'ja_marcado_klingo'); assert.equal(api.log.length, 0);
+  api = fakeApi({ horarios: [H(dia(5))], vouchers: [{ id: 9005, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456-eq1' }] }); const sb = sbEq();
+  r = await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.ok, true); assert.equal(r.corpo.repetido, true); assert.equal(r.corpo.voucher, '9005'); assert.equal(marcouNoKlingo(api), false); assert.equal(gravou(sb)[0].voucher, '9005');
+});
+await t('equipe agenda: outro atendimento do paciente no mesmo horário -> avisa e NÃO marca', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))], vouchers: [{ id: 1, data: dia(5), hora: '10:00:00', id_externo: 'outro' }] }), r = await agendarEquipe({ sb: sbEq(), api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.motivo, 'ja_tem_marcacao_horario'); assert.equal(marcouNoKlingo(api), false);
+});
+await t('equipe agenda: pedido cancelado, inexistente ou horário passado -> não marca; primeira consulta/retorno NÃO bloqueiam a equipe', async () => {
+  let api = fakeApi({ horarios: [H(dia(5))] });
+  assert.equal((await agendarEquipe({ sb: sbEq({ pedido: { protocolo: 'PM-123456', chave_cliente: 'chavechavechavechave', situacao: 'cancelado' } }), api, modo: modo() }, reqEq, corpoEq())).corpo.motivo, 'pedido_cancelado');
+  assert.equal((await agendarEquipe({ sb: sbEq({ pedido: null }), api, modo: modo() }, reqEq, corpoEq())).corpo.motivo, 'pedido_nao_encontrado');
+  assert.equal((await agendarEquipe({ sb: sbEq(), api, modo: modo() }, reqEq, corpoEq({ slot: { data: dia(-1), hora: '10:00', profissionalId: '63', unidade: '' } }))).corpo.motivo, 'horario_passado');
+  assert.equal(api.log.length, 0);
+  const sb = sbEq({ regra: { bloqueia: true, motivo: 'primeira_consulta' } }); api = fakeApi({ horarios: [H(dia(5))] });
+  const r = await agendarEquipe({ sb, api, modo: modo() }, reqEq, corpoEq()); assert.equal(r.corpo.ok, true); assert.ok(!sb.calls.some((x) => x[0] === 'pre_marcacao_regras'), 'a equipe não passa pela regra do paciente');
+});
+await t('equipe agenda: consulta só da equipe (fora da API), convênio inativo e plano não resolvido -> avisa e NÃO marca', async () => {
+  let api = fakeApi({ horarios: [H(dia(5))] });
+  assert.equal((await agendarEquipe({ sb: sbEq({ esps: [] }), api, modo: modo() }, reqEq, corpoEq())).corpo.motivo, 'fora_do_escopo');
+  assert.equal((await agendarEquipe({ sb: sbEq({ ativo: false }), api, modo: modo() }, reqEq, corpoEq())).corpo.motivo, 'convenio_inativo');
+  assert.equal((await agendarEquipe({ sb: sbEq({ plano: null }), api, modo: modo() }, reqEq, corpoEq())).corpo.motivo, 'plano_nao_resolvido');
+  assert.equal(marcouNoKlingo(api), false);
+});
+await t('equipe agenda: trava de uso (limite) do servidor -> avisa e NÃO marca', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))] }), r = await agendarEquipe({ sb: sbEq({ passar: { ok: false, motivo: 'limite' } }), api, modo: modo() }, reqEq, corpoEq());
+  assert.equal(r.corpo.ok, false); assert.equal(marcouNoKlingo(api), false);
+});
+
 console.log(`\n${n} testes passaram`);
