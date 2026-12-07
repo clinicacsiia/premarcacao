@@ -45,11 +45,6 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     b.click(); await espera(60); assert.equal(c.doc.getElementById('indicadores').hidden, false); assert.match(b.textContent, /Pedidos/); assert.ok(c.doc.querySelector('.kpis'));
     b.click(); await espera(30); assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(b.textContent, /Indicadores/);
   });
-  await t('botão "Indicadores" no topo abre o painel e vira "Pedidos" para voltar', async () => {
-    const c = await cenario(); const b = c.doc.getElementById('btIndic'); assert.match(b.textContent, /Indicadores/); assert.equal(b.closest('header').className, 'topo');
-    b.click(); await espera(60); assert.equal(c.doc.getElementById('indicadores').hidden, false); assert.match(b.textContent, /Pedidos/); assert.ok(c.doc.querySelector('.kpis'));
-    b.click(); await espera(30); assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(b.textContent, /Indicadores/);
-  });
   await t('30 dias, todos: conta pedidos, marcações, conversão, cancelados e vencidos', async () => {
     const c = await cenario(); await abrirInd(c);
     assert.equal(kpi(c, 'Pedidos recebidos'), '7');            // P8 (40 dias atrás) fica de fora
