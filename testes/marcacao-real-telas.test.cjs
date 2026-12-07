@@ -120,7 +120,7 @@ const OK = { ok: true, voucher: '9001', data: dia, hora: '10:00', profissional: 
     c.w.document.getElementById('marcConfirmar').click(); await espera(150);
     assert.match(c.texto(), /Atualize o cadastro para marcar direto/); assert.match(c.texto(), /usa o CPF do responsável/);   // primeiro pede para atualizar
     c.w.document.getElementById('marcSeguirPre').click(); await espera(60);
-    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /A criança usa o CPF do responsável/);   // e, se a pessoa preferir, segue como pré-marcação
+    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /O que falta você informar:\s*CPF próprio de Ana Souza/); assert.match(c.texto(), /Ana Souza usa o CPF do responsável/);   // e, se a pessoa preferir, segue como pré-marcação: com o que falta e a explicação
   });
   await t('quem já é cadastrado não vê o aviso de primeira vez', async () => {
     const c = await cenario(REAL, OK); c.w.document.getElementById('marcConfirmar').click(); await espera(150);
@@ -141,7 +141,7 @@ const OK = { ok: true, voucher: '9001', data: dia, hora: '10:00', profissional: 
     c.w.document.getElementById('marcConfirmar').click(); await espera(150);
     [...c.w.document.querySelectorAll('#marc button')].find((b) => b.textContent === 'Voltar').click(); await espera(60); assert.match(c.texto(), /Confira os dados/);
     c.w.document.getElementById('marcConfirmar').click(); await espera(150); c.w.document.getElementById('marcSeguirPre').click(); await espera(60);
-    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /aparece em mais de um cadastro/);
+    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /O que falta você informar:\s*CPF próprio de Ana Souza \(o atual é repetido\)/); assert.match(c.texto(), /também está cadastrado para Alisson/);
   });
   await t('sem CPF / dados que não batem com a clínica: cada um com a sua explicação', async () => {
     for (const [motivo, re] of [['sem_cpf', /Falta o CPF de Ana Souza no cadastro/], ['nao_confere', /não batem com o cadastro da clínica/], ['sem_cpf_proprio', /Ana Souza usa o CPF do responsável/]]) {

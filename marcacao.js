@@ -42,6 +42,7 @@
   // O que a equipe precisa confirmar (vira a lista da pré-marcação). Vazio = dá para marcar.
   const pendIds = (s) => {
     const l = [], c = S.config();
+    if (s.cpfPend && s.semHorario) l.push({ id: 'cpf', rotulo: s.cpfPend.rotulo });   // CPF ausente/repetido/divergente: o responsável pode acertar em "Meus dados" dentro do prazo (some se o pedido voltar a ser marcação direta)
     if (!s.procAtivo) l.push({ id: 'procedimento', rotulo: 'Consulta que só a equipe agenda' });
     if (s.pagto === NAO_SEI) l.push({ id: 'pagamento', rotulo: 'Forma de pagamento' });
     if (s.pagto === 'convenio') {
@@ -571,7 +572,7 @@
       const causas = pendIds(st).filter((x) => x.id !== 'medico_horario').map((x) => x.rotulo), precisa = precisaCompletar(st);
       mostrar('Quer deixar uma pré-marcação?', 'Ainda não dá para marcar o horário.', h('div', {},
         h('div', { class: 'marc-aviso', id: 'marcNaoGarante' }, 'A pré-marcação ', h('b', {}, 'não garante o horário'), '. ', precisa ? 'Ela só continua valendo se você completar o que falta dentro do prazo.' : 'A equipe vai conferir o seu pedido e falar com você.'),
-        h('div', { class: 'marc-aviso' }, h('b', {}, precisa ? 'O que falta você informar:' : 'Por que não dá para marcar agora:'), h('ul', { class: 'marc-regras', style: 'margin:6px 0 0' }, ...(causas.length ? causas : [motivoPre(st)]).map((t) => h('li', {}, t)))),
+        h('div', { class: 'marc-aviso' }, h('b', {}, precisa ? 'O que falta você informar:' : 'Por que não dá para marcar agora:'), h('ul', { class: 'marc-regras', style: 'margin:6px 0 0' }, ...(causas.length ? causas : [motivoPre(st)]).map((t) => h('li', {}, t))), st.cpfPend ? h('p', { class: 'sub', id: 'marcCpfPorque', style: 'margin:8px 0 0' }, textoCpf(st.cpfPend.motivo, st.ident, st.cpfPend.com) + ' Atualize em Meus dados e volte a este link.') : null),
         h('div', { class: 'marc-lista', role: 'radiogroup' },
           opcao({ icone: '✅', titulo: 'Sim, quero a pré-marcação', detalhe: st.passo === 'pre2' ? 'Você diz o melhor horário ou período' : 'Você escolhe consulta, médico(a) e horário preferido', sel: st.pre.aceita === 'sim', onclick: () => { st.pre.aceita = 'sim'; salvar(); if (st.pre.ciencia) redesenhar(); else { redesenhar(); abrirCiencia(); } } }),
           opcao({ icone: '✖️', titulo: 'Não, obrigado(a)', detalhe: st.completando ? 'A pré-marcação continua pendente até o prazo' : 'Nada é enviado à equipe', sel: st.pre.aceita === 'nao', onclick: () => { st.pre.aceita = 'nao'; salvar(); redesenhar(); } })),
@@ -653,7 +654,8 @@
   // Não deu para marcar na hora (falta CPF, regra da clínica, convênio, etc.): oferece a pré-marcação. O horário escolhido vira "horário desejado (provisório)".
   function virarPreMarcacao(f) {
     st.semHorario = f.motivo === 'incerto' ? `A confirmação do horário não chegou. A equipe confere no Klingo se ele foi marcado${f.protocolo ? ' (código ' + f.protocolo + ')' : ''}.` : textoReal(f);
-    st.pre = Object.assign({ periodo: '', dias: [] }, st.pre, { aceita: '', ciencia: null }); st.retorno = true; salvar(); irPara('pre2');
+    st.cpfPend = REAL_ATUALIZAR.has(f.motivo) ? { motivo: f.motivo, com: f.com || '', rotulo: rotuloCpf(f.motivo, st.ident) } : null;   // vira "O que falta você informar" + prazo de 24 h, em vez de "a equipe confere"
+    st.pre =Object.assign({ periodo: '', dias: [] }, st.pre, { aceita: '', ciencia: null }); st.retorno = true; salvar(); irPara('pre2');
   }
   // Paciente novo na clínica: pergunta UMA vez o sexo e o nome da mãe (o Klingo exige o sexo para criar o cadastro), guarda no cadastro do acesso rápido e segue com a marcação.
   function telaDadosCadastro() {
@@ -681,20 +683,37 @@
   // CPF repetido, ausente ou que não bate com a clínica: pede para a pessoa ATUALIZAR o cadastro, avisando que sem isso o pedido vira pré-marcação (não marca direto).
   const REAL_ATUALIZAR = new Set(['cpf_repetido', 'sem_cpf', 'nao_confere', 'sem_cpf_proprio']);
   const navegar = (url) => (window.CSI_NAV ? window.CSI_NAV(url) : (location.href = url));
+  const eFilho = (ident) => !!ident && ident.tipo === 'filho', quemCpf = (ident) => (eFilho(ident) ? (ident.nomeCrianca || 'a criança') : 'você');
+  // O que a pessoa lê na tela (explicação completa) e o que vai na lista "O que falta você informar" (curto: o servidor guarda 120 letras).
+  const textoCpf = (motivo, ident, com) => { const crianca = eFilho(ident), quem = quemCpf(ident); return {
+    cpf_repetido: `O CPF de ${quem} também está cadastrado para ${com || 'outra pessoa'}. Cada pessoa precisa do próprio CPF.`,
+    sem_cpf_proprio: `${crianca ? quem + ' usa' : 'O cadastro usa'} o CPF do responsável. Cada pessoa precisa do próprio CPF.`,
+    sem_cpf: `Falta o CPF de ${quem} no cadastro.`,
+    nao_confere: `Os dados de ${quem} (CPF ou data de nascimento) não batem com o cadastro da clínica. Confira o CPF e a data de nascimento.`
+  }[motivo]; };
+  const rotuloCpf = (motivo, ident) => { const crianca = eFilho(ident), quem = quemCpf(ident); return {
+    sem_cpf: crianca ? `CPF de ${quem} no cadastro` : 'Seu CPF no cadastro',
+    cpf_repetido: crianca ? `CPF próprio de ${quem} (o atual é repetido)` : 'Seu CPF próprio (o atual é repetido)',
+    sem_cpf_proprio: crianca ? `CPF próprio de ${quem} (hoje usa o do responsável)` : 'Seu CPF próprio (hoje usa o de outra pessoa)',
+    nao_confere: crianca ? `CPF e nascimento de ${quem} (não batem com a clínica)` : 'Seu CPF e nascimento (não batem com a clínica)'
+  }[motivo]; };
   function telaAtualizarCadastro(f) {
-    const crianca = st.ident.tipo === 'filho', quem = crianca ? (st.ident.nomeCrianca || 'a criança') : 'você';
-    const motivo = {
-      cpf_repetido: `O CPF de ${quem} também está cadastrado para ${f.com || 'outra pessoa'}. Cada pessoa precisa do próprio CPF.`,
-      sem_cpf_proprio: `${crianca ? quem + ' usa' : 'O cadastro usa'} o CPF do responsável. Cada pessoa precisa do próprio CPF.`,
-      sem_cpf: `Falta o CPF de ${quem} no cadastro.`,
-      nao_confere: `Os dados de ${quem} (CPF ou data de nascimento) não batem com o cadastro da clínica. Confira o CPF e a data de nascimento.`
-    }[f.motivo];
+    const motivo = textoCpf(f.motivo, st.ident, f.com);
     mostrar('Atualize o cadastro para marcar direto', null, h('div', {},
       h('div', { class: 'marc-aviso', role: 'alert', id: 'marcAtualizarMotivo' }, h('b', {}, 'Precisamos atualizar o cadastro. '), motivo),
       h('div', { class: 'marc-aviso', id: 'marcAtualizarAviso' }, 'Sem atualizar, o seu pedido vira ', h('b', {}, 'pré-marcação'), ': a equipe confirma com você e ', h('b', {}, 'não dá para marcar direto'), ' até o cadastro estar certo. Depois de atualizar, é só voltar aqui e marcar de novo.'),
       h('button', { class: 'marc-bt', type: 'button', id: 'marcAtualizar', style: 'width:100%;margin-top:8px', onclick: () => { salvar(); navegar('acesso/?ir=dados'); } }, 'Atualizar o cadastro agora'),
       h('button', { class: 'marc-link', type: 'button', id: 'marcSeguirPre', onclick: () => virarPreMarcacao(f) }, 'Seguir como pré-marcação')),
       { progresso: false, foco: false, botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: () => desenhar() }, 'Voltar')] });
+  }
+  // "Completar agora" num pedido que parou por causa do CPF: primeiro leva a acertar o cadastro; ao voltar, o horário é conferido de novo e o pedido vira marcação.
+  function telaCompletarCpf(cp) {
+    mostrar('Acerte o CPF para confirmar', null, h('div', {},
+      h('div', { class: 'marc-aviso', role: 'alert', id: 'marcCpfPendMotivo' }, h('b', {}, 'Falta acertar o cadastro. '), textoCpf(cp.motivo, st.ident, cp.com)),
+      h('div', { class: 'marc-aviso', id: 'marcCpfPendAviso' }, 'Atualize em ', h('b', {}, 'Meus dados'), ' e volte aqui: o horário é conferido de novo e o pedido vira ', h('b', {}, 'marcação'), '. O pedido continua de onde parou.'),
+      h('button', { class: 'marc-bt', type: 'button', id: 'marcAtualizar', style: 'width:100%;margin-top:8px', onclick: () => { salvar(); navegar('acesso/?ir=dados'); } }, 'Atualizar o cadastro agora'),
+      h('button', { class: 'marc-link', type: 'button', id: 'marcCpfJaAtualizei', onclick: () => desenhar() }, 'Já atualizei: continuar')),
+      { progresso: false, foco: false, botoes: [h('button', { class: 'marc-bt sec', type: 'button', id: 'marcCpfAgoraNao', onclick: () => { limpar(); st = null; acompanhar(); } }, 'Agora não')] });
   }
   function falhaReal(f, botao) {
     if (f.motivo === 'precisa_dados_cadastro') { telaDadosCadastro(); return; }
@@ -769,7 +788,8 @@
       tipo === 'pre' && solPrecisa(s) && s.venceEm ? h('div', { class: 'marc-aviso', id: 'marcPrazoFinal' }, h('b', {}, 'Você tem até ' + prazoTxt(s.venceEm) + ' para confirmar o que falta.'), ' Volte a este link, toque em Acompanhar e depois em Completar agora. Se o prazo passar, o pedido é cancelado e você precisa fazer uma nova pré-marcação.') : null,
       tipo === 'whats' && d && d.motivo ? h('div', { class: 'marc-aviso' }, h('b', {}, 'Por que a equipe vai chamar: '), d.motivo) : null,
       d && d.pendencias && d.pendencias.length ? h('div', { class: 'marc-aviso' }, h('b', {}, tipo === 'pre' && solPrecisa(s) ? 'O que falta você informar: ' : tipo === 'whats' ? 'Faltou informar: ' : 'A equipe vai conferir: '), d.pendencias.join('; ')) : null,
-      tipo === 'pre' && s && s.venceEm && !solPrecisa(s) ? h('div', { class: 'marc-aviso' }, 'A equipe vai conferir o seu pedido e falar com você. Ele fica guardado até ', h('b', {}, prazoTxt(s.venceEm)), '.') : null,
+      tipo === 'pre' && solPrecisa(s) && (d.pendIds || []).includes('cpf') ? h('div', { class: 'marc-aviso', id: 'marcCpfFim' }, h('b', {}, 'Para confirmar, acerte o CPF. '), 'Atualize em ', h('b', {}, 'Meus dados'), ' e volte a este link: o horário é conferido de novo e o pedido vira marcação.', h('button', { class: 'marc-bt', type: 'button', id: 'marcCpfFimBt', style: 'width:100%;margin-top:8px', onclick: () => navegar('acesso/?ir=dados') }, 'Atualizar o cadastro agora')) : null,
+      tipo === 'pre' && s && s.venceEm && !solPrecisa(s) ?h('div', { class: 'marc-aviso' }, 'A equipe vai conferir o seu pedido e falar com você. Ele fica guardado até ', h('b', {}, prazoTxt(s.venceEm)), '.') : null,
       tipo === 'pre' && d && d.preferencia && d.preferencia.ciencia ? blocoCiencia(d.preferencia.ciencia) : null,
       tipo !== 'nao' && tipo !== 'whats' ? h('div', { class: 'marc-card' }, h('b', {}, 'Cancelar ou remarcar'), h('ul', { class: 'marc-regras' }, ...S.config().politica.slice(0, 3).map((t) => h('li', {}, t)))) : null),
       { progresso: false, cenaNome: tipo === 'ok' ? 'ok' : null, botoes: [h('button', { class: 'marc-bt', type: 'button', onclick: acompanhar }, 'Acompanhar')] });
@@ -792,10 +812,13 @@
     if (ids.includes('plano')) { st.plano = ''; st.planoId = ''; }
     if (ids.includes('carteirinha')) st.cart.semAgora = false;
     if (ids.includes('medico_horario')) { st.semHorario = ''; st.slot = null; st.medico = ''; st.medicoNome = ''; }
+    const cp = ids.includes('cpf') ? st.cpfPend : null;   // CPF: tira a pendência e o motivo antigo; o servidor confere o cadastro de novo na hora de marcar
+    if (ids.includes('cpf')) { st.cpfPend = null; st.semHorario = ''; }
     st.pre = Object.assign({ periodo: '', dias: [] }, st.pre, { aceita: '', ciencia: null });   // pergunta Sim/Não e a ciência de novo, mas mantém período e dias já informados
     const alvos = ids.map((x) => ALVO[x]).filter(Boolean);
     st.passo = ORDEM.find((p) => alvos.includes(p) && aplica[p](st)) || ORDEM.find((p) => !completo[p](st) && aplica[p](st)) || 'resumo';
-    salvar(); abrirCasca(); desenhar();
+    salvar(); abrirCasca();
+    if (cp) telaCompletarCpf(cp); else desenhar();
   }
   const ENCERRADAS = new Set(['cancelado', 'vencido', 'recusado_equipe', 'encerrado_equipe', 'resolvido_equipe']);   // pedidos que já acabaram: o paciente pode apagar da lista
   // Pré-marcação cujo prazo passou: foi cancelada (mesmo que o servidor ainda não tenha atualizado o status). Para marcar, só fazendo uma nova.
@@ -990,6 +1013,20 @@
   }
   document.addEventListener('csi-modo', aplicarModoUI);
   S.modo().then(aplicarModoUI);
+  // Pedidos guardados ANTES desta mudança que pararam por causa do CPF (ficaram com "a equipe confere" e sem pendência): passam a mostrar o que falta e o prazo,
+  // e o pedido é reenviado à equipe com a pendência. Só mexe em pré-marcação aberta, dentro do prazo e que a equipe ainda não pegou.
+  const CPF_POR_TEXTO = [[/^Falta o CPF/i, 'sem_cpf'], [/aparece em mais de um cadastro|tamb[eé]m est[aá] cadastrado para/i, 'cpf_repetido'], [/usa o CPF do respons[aá]vel/i, 'sem_cpf_proprio'], [/n[aã]o batem com o cadastro da cl[ií]nica/i, 'nao_confere']];
+  function repararCpfAntigo() {
+    let l; try { l = S.solicitacoes(); } catch { return; }
+    for (const s of l) {
+      const d = s.dados || {}, e = d.estado;
+      if (s.status !== 'aguardando_equipe' || s.tipo !== 'pre_marcacao' || !e || e.cpfPend || (d.pendencias || []).length || s.equipe || !s.venceEm || expirada(s)) continue;
+      const m = CPF_POR_TEXTO.find(([re]) => re.test(String(s.motivo || ''))); if (!m) continue;
+      const rotulo = rotuloCpf(m[1], e.ident || d.paciente); if (!rotulo) continue;
+      try { S.solicitacaoAtualizar(s.protocolo, (x) => { const xe = x.dados.estado; xe.cpfPend = { motivo: m[1], com: '', rotulo }; xe.semHorario = xe.semHorario || x.motivo; x.dados.pendencias = [rotulo]; x.dados.pendIds = ['cpf']; }); } catch { /* sem espaço: tenta na próxima abertura */ }
+    }
+  }
+  repararCpfAntigo();
   setTimeout(async () => { try { await S.atualizarStatus(); } catch { /* sem rede: usa o que está guardado */ } avisarRetorno(); }, 1200);   // ao abrir o link
   window.CSI_MARCACAO = { abrir, acompanhar, configuracoes, avisarRetorno };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepararEntrada); else prepararEntrada();
