@@ -94,5 +94,26 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const c = await cenario({ linhas: [l] }); [...c.doc.querySelectorAll('.aba')].find((b) => b.textContent.startsWith('Agendadas')).click(); await espera(40); c.doc.querySelector('[data-id="b2"]').click(); await espera(100);
     assert.match(c.txt('#blocoAgenda'), /Marcado no Klingo pela equipe \(Ana\)/); assert.ok(!/pelo paciente:/.test(c.txt('#blocoAgenda')));
   });
+  await t('produção: "Usar este horário" escolhe NA LISTA do Klingo e o botão marca de verdade (não preenche à mão)', async () => {
+    const l = { ...LINHAS[0], horario_data: dia(5), horario_hora: '14:20', medico: 'Maria Celeste Cunha' };
+    const c = await cenario({ linhas: [l] }); c.doc.querySelector('[data-id="b2"]').click(); await espera(150);
+    botao(c, 'Usar este horário').click(); await espera(300);
+    assert.ok(!c.doc.querySelector('#blocoAgenda details').open || !c.doc.querySelector('#blocoAgenda details input[type=date]').value, 'não preencheu o formulário à mão');
+    assert.match(c.txt('#blocoAgenda'), /Horário escolhido: .*14:20/);
+    botao(c, 'Marcar este horário no Klingo').click(); await espera(40); await confirmar(c, 'Marcar no Klingo');
+    assert.equal(c.log.klingo.length, 1); assert.equal(c.log.klingo[0][0].acao, 'agendar_equipe'); assert.equal(c.log.agendarRpc.length, 0, 'não gravou só no painel');
+  });
+  await t('produção: "Usar este horário" com a vaga fora da agenda do Klingo avisa e NÃO cai no registro à mão', async () => {
+    const l = { ...LINHAS[0], horario_data: dia(5), horario_hora: '07:00', medico: 'Maria Celeste Cunha' };
+    const c = await cenario({ linhas: [l] }); c.doc.querySelector('[data-id="b2"]').click(); await espera(150);
+    botao(c, 'Usar este horário').click(); await espera(300);
+    assert.ok(!/Horário escolhido:/.test(c.txt('#blocoAgenda'))); assert.equal(c.doc.querySelector('#blocoAgenda details input[type=date]').value, '');
+  });
+  await t('ambiente de TESTE: "Usar este horário" continua preenchendo à mão', async () => {
+    const l = { ...LINHAS[0], horario_data: dia(5), horario_hora: '14:20', medico: 'Maria Celeste Cunha' };
+    const c = await cenario({ teste: true, linhas: [l] }); c.doc.querySelector('[data-id="b2"]').click(); await espera(150);
+    botao(c, 'Usar este horário').click(); await espera(60);
+    assert.equal(c.doc.querySelector('#blocoAgenda details input[type=date]').value, dia(5));
+  });
   console.log(`\n${n} testes do painel (agendar no Klingo) passaram`); process.exit(process.exitCode || 0);
 })().catch((e) => { console.log('ERRO', e.stack); process.exit(1); });

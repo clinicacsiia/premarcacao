@@ -70,6 +70,12 @@ await t('marcar: regra da clínica bloqueia e NÃO marca', async () => {
   const r = await marcarOuRemarcar({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'primeira_consulta' } }), api, modo: modo() }, corpo(), 'ip', false);
   assert.equal(r.corpo.motivo, 'regra_clinica'); assert.equal(r.corpo.regra, 'primeira_consulta'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
 });
+await t('marcar: "retorno recente" recebe a DATA ESCOLHIDA (conta da última consulta até ela, não até hoje)', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))] }), sb = fakeSb();
+  await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  const c = sb.calls.find((x) => x[0] === 'pre_marcacao_regras');
+  assert.ok(c, 'a regra foi consultada'); assert.equal(c[1].p_data, dia(5)); assert.ok('p_agendadas' in c[1], 'a função de 6 parâmetros exige p_agendadas');
+});
 await t('checar_medico: avisa cedo quando a regra manda para a equipe, e libera quem já foi atendido', async () => {
   const api = fakeApi();
   const b = { ...corpo(), medico: 'Geanne Christina Pinheiro', consulta: 1132 };

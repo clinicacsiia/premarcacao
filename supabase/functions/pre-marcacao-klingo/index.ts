@@ -332,7 +332,7 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   if (!h) return nega("horario_ocupado");
 
   if (!remarcar) {   // regras da clínica (primeira consulta só com atendente; retorno recente): na dúvida, a equipe decide. Vêm ANTES de criar qualquer cadastro novo.
-    const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "" });
+    const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "", p_data: slot.data, p_agendadas: null });   // "retorno recente" conta da última consulta até a DATA ESCOLHIDA (versão de 6 parâmetros que já está no banco)
     if (eRg) return nega("erro", {}, 500);
     if ((rg as { bloqueia?: boolean } | null)?.bloqueia) {
       const regra = (rg as { motivo?: string }).motivo ?? "";
