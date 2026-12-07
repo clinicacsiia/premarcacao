@@ -68,16 +68,22 @@
 
   <main id="principal">
     <p id="faixaModo" class="faixa-modo" role="status" hidden></p>
-    <section class="resumo" id="resumo" aria-label="Resumo"></section>
+    <p id="aviso" class="aviso" role="status" hidden></p>
+    <div class="visoes" id="visoes" role="tablist" aria-label="Seção do painel"></div>
 
-    <div class="barra-filtros">
-      <div class="abas" id="abas" role="tablist" aria-label="Filtro"></div>
-      <input id="busca" type="search" placeholder="Buscar por nome, telefone ou protocolo" aria-label="Buscar">
+    <div id="paginaPedidos">
+      <section class="resumo" id="resumo" aria-label="Resumo"></section>
+
+      <div class="barra-filtros">
+        <div class="abas" id="abas" role="tablist" aria-label="Filtro"></div>
+        <input id="busca" type="search" placeholder="Buscar por nome, telefone ou protocolo" aria-label="Buscar">
+      </div>
+
+      <ul id="lista" class="lista" aria-live="polite"></ul>
+      <p id="vazio" class="vazio" hidden>Nenhum pedido neste filtro.</p>
     </div>
 
-    <p id="aviso" class="aviso" role="status" hidden></p>
-    <ul id="lista" class="lista" aria-live="polite"></ul>
-    <p id="vazio" class="vazio" hidden>Nenhum pedido neste filtro.</p>
+    <section id="indicadores" class="indic" aria-label="Indicadores" hidden></section>
   </main>
 
   <aside id="ficha" class="ficha" hidden aria-label="Ficha do pedido"></aside>
