@@ -15,7 +15,7 @@ const SOLICITACAO = (horas, extra = {}) => ({ protocolo: 'TESTE-1', criadoEm: ne
   dados: { paciente: IDENT, procId: 'c-1132', procNome: 'Consulta com pediatra', pagto: 'convenio', convenio: 'Amil', convId: 'AMIL', plano: 'nao_sei', planoId: '', pendencias: ['Produto do plano', 'Médico(a) e horário'], pendIds: ['plano', 'medico_horario'],
     estado: ESTADO({ passo: 'resumo', ...PRE_CONV, pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA }, regras: true }) }, ...extra });
 
-async function cenario({ estado, solicitacoes, abrir = true } = {}) {
+async function cenario({ estado, solicitacoes, abrir = true, umProduto = false } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="faixaTeste">AMBIENTE DE TESTE</div><form id="formInicio"></form></body>', { runScripts: 'outside-only', url: 'https://clinicacsiia.github.io/premarcacao/' });
   const w = dom.window;
   if (estado) w.localStorage.setItem('teste_marc_estado_v1', JSON.stringify(ESTADO(estado)));
@@ -25,6 +25,7 @@ async function cenario({ estado, solicitacoes, abrir = true } = {}) {
     if (/pre_marcacao_modo/.test(url)) return j({ teste: true });
     if (/teste-opcoes-klingo/.test(url)) return j({ ok: true, convenios: ['AMIL'], consultasNaApi: [1132] });
     if (/teste-agenda-klingo/.test(url)) return j({ ok: true, estado: 'com_horarios', consultadoEm: new Date().toISOString(), horarios: HORARIOS });
+    if (/teste-planos-klingo/.test(url) && umProduto) return j({ ok: true, total: 1, itens: [{ valor: 'PLANSERV#28', rotulo: 'PLANSERV' }] });
     if (/teste-planos-klingo/.test(url)) return j({ ok: true, total: 2, itens: [{ valor: 'AMIL#1', rotulo: 'Amil 400' }, { valor: 'AMIL#2', rotulo: 'Amil 500' }] });
     if (/consulta_medicos/.test(url)) return j([]);
     return j({});
@@ -75,6 +76,14 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.doesNotMatch(a.texto(), /Qual é o seu plano\?/); assert.match(a.texto(), /Etapa \d+ de \d+ · Produto/);
     a.botao('Amil 400').click(); await espera(60); a.botao('Continuar').click(); await espera(150);   // na tela seguinte, a escolha aparece no topo
     assert.ok([...a.doc.querySelectorAll('.marc-chip')].some((b) => b.textContent === 'Produto Amil 400'), 'a escolha no topo vira "Produto …"');
+  });
+  await t('convênio com um produto só (PLANSERV, SUS): não pergunta o produto, segue sozinho e o "Voltar" pula essa etapa', async () => {
+    const a = await cenario({ estado: { passo: 'conv', pagto: 'convenio' }, umProduto: true }); await espera(100);
+    a.botao('Amil').click(); await espera(60); a.botao('Continuar').click(); await espera(300);
+    assert.doesNotMatch(a.texto(), /Qual é o seu produto\?/);
+    const e = a.estado(); assert.equal(e.planoId, 'PLANSERV#28'); assert.equal(e.plano, 'PLANSERV'); assert.notEqual(e.passo, 'plano');
+    a.botao('Voltar').click(); await espera(150);
+    assert.match(a.texto(), /Qual é o seu plano de saúde\?/); assert.doesNotMatch(a.texto(), /Qual é o seu produto\?/);
   });
   await t('"Não sei" no produto: a pendência se chama "Produto do plano" e o resumo diz plano/produto', async () => {
     const c = await cenario({ estado: { passo: 'resumo', ...PRE_CONV, semHorario: 'x', pre: { aceita: 'sim', periodo: 'tarde', dias: ['sab'], ciencia: CIENCIA }, regras: true } });

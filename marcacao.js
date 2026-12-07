@@ -179,7 +179,9 @@
   function irPara(p, { empilhar = true } = {}) { if (empilhar && st.passo && st.passo !== p) st.hist.push(st.passo); st.passo = p; salvar(); desenhar(); }
   function voltar() {
     if (!st || !st.hist.length) { fechar(); return; }
-    st.retorno = false; st.passo = st.hist.pop(); salvar(); desenhar();
+    st.retorno = false; st.passo = st.hist.pop();
+    while (st.passo === 'plano' && st.planoAuto && st.hist.length) st.passo = st.hist.pop();   // produto escolhido sozinho (convênio com um só): não volta para ele
+    salvar(); desenhar();
   }
   // Registro de ciência da pré-marcação: data/hora e aparelho.
   function registrarCiencia() {
@@ -485,6 +487,12 @@
       mostrar('Qual é o seu produto?', `Plano: ${nomeConv}. Carregando os produtos…`, h('div', { class: 'marc-lista' }, h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false });
       const primeira = await S.planos(op, '');
       if (st.passo !== 'plano') return;
+      if (!primeira.erro && primeira.total === 1 && primeira.itens.length === 1) {   // o convênio só tem um produto (ex.: PLANSERV, SUS): escolhe sozinho e pula a etapa
+        const u = primeira.itens[0];
+        if (st.planoId !== u.valor || st.plano !== u.rotulo) { invalidarHorario(); st.medico = ''; st.medicoNome = ''; }
+        st.planoId = u.valor; st.plano = u.rotulo; st.planoAuto = true; salvar(); continuar(); return;
+      }
+      st.planoAuto = false;
       if (!primeira.itens.length) {   // sem lista de planos (ex.: "Outro convênio" ou falha): texto livre
         const campo = h('input', { class: 'marc-busca', type: 'text', id: 'marcPlano', placeholder: 'Ex.: Nacional Flex, Básico', 'aria-label': 'Nome do produto', autocomplete: 'off', maxlength: 60, value: st.plano && st.plano !== NAO_SEI ? st.plano : '' });
         campo.addEventListener('input', () => { st.plano = campo.value.trim(); st.planoId = ''; salvar(); erro(''); });
