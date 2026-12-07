@@ -47,7 +47,7 @@
   const telBonito = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(t || ''); };
 
   /* ---------- estado (só em memória) ---------- */
-  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, atividade: Date.now(), opcoes: null, novosNaoVistos: 0, modo: null };
+  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, atividade: Date.now(), opcoes: null, novosNaoVistos: 0, modo: null, visao: 'pedidos', ind: { dias: 30, origem: 'todos', linhas: null, em: 0, carregando: false, erro: false } };
   const ROT_FILA = { novo: 'Nova', em_contato: 'Em contato', resolvido: 'Resolvida', descartado: 'Descartada' };
   const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado', vencido: 'Prazo encerrado' };
 
@@ -93,7 +93,7 @@
     return d;
   }
   function sair(motivo) {
-    S.sessao = null; gravarLS(K_SESSAO, null); S.linhas = []; S.vistos = null; S.sel = null; S.ag = null; S.rascunho = {};
+    S.sessao = null; gravarLS(K_SESSAO, null); S.linhas = []; S.ind.linhas = null; S.ind.em = 0; S.visao = 'pedidos'; S.vistos = null; S.sel = null; S.ag = null; S.rascunho = {};
     $('#app').hidden = true; $('#ficha').hidden = true; $('#fundoFicha').hidden = true; $('#modal').hidden = true; document.title = tituloBase();
     mostrarLogin(motivo);
   }
@@ -601,10 +601,127 @@
     abrirModal('Cancelar a marcação no Klingo?', h('div', {}, h('p', {}, h('b', {}, nomePedido(r)), ' — ', consultaDe(r)), h('p', {}, textoAgendado(r)), h('p', { class: 'mudo peq' }, 'A vaga é cancelada DE VERDADE no Klingo e volta para a agenda. O paciente passa a ver o pedido como cancelado.')), [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
   }
 
+
+  /* ---------- aba "Indicadores": números e gráficos calculados a partir dos pedidos (só leitura; nada é gravado) ---------- */
+  const PERIODOS = [[7, '7 dias'], [30, '30 dias'], [90, '90 dias'], [180, '180 dias']];
+  const ORIGENS = [['todos', 'Todos'], ['real', 'Reais'], ['teste', 'Teste']];
+  const TIPOS = [['marcacao', 'Marcação direta', 'var(--ok)'], ['pre_marcacao', 'Pré-marcação', 'var(--azul)'], ['contato_whatsapp', 'Quer WhatsApp', 'var(--aten)']];
+  const IND_LIMITE = 500;   // a função do banco devolve no máximo 500 pedidos
+  const mediana = (a) => { if (!a.length) return null; const o = a.slice().sort((x, y) => x - y), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—');
+  const horaCheia = (ts) => Number(new Date(ts).toLocaleString('pt-BR', { hour: '2-digit', hour12: false, timeZone: 'America/Bahia' })) % 24;
+  function diasDoPeriodo(n, fim) {
+    const t0 = Date.parse(fim + 'T12:00:00Z'), out = [];
+    for (let i = n - 1; i >= 0; i--) out.push(new Date(t0 - i * 864e5).toISOString().slice(0, 10));
+    return out;
+  }
+  function contar(l, f, rot) {
+    const m = new Map();
+    for (const r of l) { const k = f(r); if (k) m.set(k, (m.get(k) || 0) + 1); }
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), 'pt-BR')).map(([k, n]) => [rot ? rot(k) : k, n]);
+  }
+  function calcIndicadores(linhas, dias, origem, hoje) {
+    const ok = (r) => origem === 'todos' || (origem === 'teste' ? r.origem === 'teste' : r.origem !== 'teste');
+    const base = (linhas || []).filter(ok);
+    const dd = diasDoPeriodo(dias, hoje), ini = dd[0];
+    const l = base.filter((r) => { const d = diaDe(r.criado_em); return d >= ini && d <= hoje; });
+    const pre = l.filter((r) => r.tipo === 'pre_marcacao');
+    const diretas = l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado');
+    const tam = dias <= 31 ? 1 : 7, buckets = [];
+    for (let e = dd.length; e > 0; e -= tam) buckets.unshift({ dias: dd.slice(Math.max(0, e - tam), e), n: { marcacao: 0, pre_marcacao: 0, contato_whatsapp: 0 } });
+    const idx = new Map(); buckets.forEach((b, i) => b.dias.forEach((d) => idx.set(d, i)));
+    for (const r of l) { const b = buckets[idx.get(diaDe(r.criado_em))]; if (b && b.n[r.tipo] !== undefined) b.n[r.tipo]++; else if (b) b.n.pre_marcacao++; }
+    const horas = new Array(24).fill(0); for (const r of l) horas[horaCheia(r.criado_em)]++;
+    const esperas = l.filter((r) => r.tipo !== 'marcacao' && r.atendido_em).map((r) => Date.parse(r.atendido_em) - Date.parse(r.criado_em)).filter((x) => x >= 0);
+    return {
+      total: l.length, truncado: (linhas || []).length >= IND_LIMITE, tam, buckets, horas,
+      diretas: diretas.length, pre: pre.length, whats: l.filter((r) => r.tipo === 'contato_whatsapp').length,
+      agendadasEquipe: l.filter(agendadaEquipe).length, preMarcadas: pre.filter((r) => r.situacao === 'marcado').length,
+      cancelados: l.filter((r) => r.situacao === 'cancelado').length, vencidos: l.filter((r) => r.situacao === 'vencido').length,
+      semAtendimento: base.filter((r) => aberta(r) && r.fila === 'novo').length, esperaMediana: mediana(esperas), comEspera: esperas.length,
+      porSituacao: contar(l, (r) => r.situacao, (k) => ROT_SIT[k] || k),
+      porConsulta: contar(l, (r) => r.consulta || 'Consulta (sem nome)'), porPagador: contar(l, (r) => r.pagador || 'Particular'), porMedico: contar(l, (r) => r.medico)
+    };
+  }
+  async function carregarIndicadores(silencioso) {
+    const I = S.ind; if (I.carregando || !S.sessao) return; I.carregando = true; I.erro = false;
+    const dias = I.dias;
+    if (!silencioso && !I.linhas) desenharIndicadores();
+    try {
+      const l = await rpc('pre_marcacao_listar', { p: { dias } });
+      if (!Array.isArray(l)) throw new Error('resposta');
+      if (dias === I.dias) { I.linhas = l; I.em = Date.now(); }
+    } catch (e) {
+      if (e && e.code === '42501') { sair('Esta conta não tem acesso à equipe. Entre com outra conta.'); return; }
+      if (e && e.status === 401) { sair('A sessão expirou. Entre de novo.'); return; }
+      I.erro = msgErro(e); if (!silencioso) toast(I.erro, 'ruim');
+    } finally { I.carregando = false; if (S.visao === 'indic') { desenharIndicadores(); if (dias !== I.dias) carregarIndicadores(true); } }
+  }
+  function desenharVisoes() {
+    const v = [['pedidos', 'Pedidos'], ['indic', 'Indicadores']];
+    $('#visoes').replaceChildren(...v.map(([k, rot]) => h('button', { class: 'vaba', type: 'button', role: 'tab', id: 'vaba-' + k, 'aria-selected': String(S.visao === k), onclick: () => irParaVisao(k) }, rot)));
+    $('#paginaPedidos').hidden = S.visao !== 'pedidos'; $('#indicadores').hidden = S.visao !== 'indic';
+  }
+  function irParaVisao(k) {
+    if (S.visao === k) return; if (S.sel) fecharFicha();
+    S.visao = k; desenharVisoes();
+    if (k === 'indic') { desenharIndicadores(); carregarIndicadores(!!S.ind.linhas); } else desenharTudo();
+  }
+  const kpi = (rot, valor, dica, tom) => h('div', { class: 'kpi' + (tom ? ' ' + tom : '') }, h('b', {}, valor), h('span', {}, rot), dica ? h('small', {}, dica) : null);
+  function ranking(titulo, itens, vazio) {
+    const topo = itens.slice(0, 8), max = topo.length ? topo[0][1] : 1, soma = itens.reduce((a, [, n]) => a + n, 0);
+    return h('section', { class: 'bloco' }, h('h3', {}, titulo),
+      topo.length ? h('ul', { class: 'rank' }, topo.map(([rot, n]) => h('li', {}, h('span', { class: 'rank-rot' }, rot), h('span', { class: 'rank-n' }, `${n} · ${pct(n, soma)}`), h('span', { class: 'rank-barra', 'aria-hidden': 'true' }, h('i', { style: `width:${Math.max(3, Math.round((100 * n) / max))}%` })))))
+        : h('p', { class: 'mudo peq' }, vazio || 'Sem dados neste período.'),
+      itens.length > topo.length ? h('p', { class: 'mudo peq' }, `Mostrando os ${topo.length} primeiros de ${itens.length}.`) : null);
+  }
+  function graficoDias(c) {
+    const tot = (b) => b.n.marcacao + b.n.pre_marcacao + b.n.contato_whatsapp, max = Math.max(1, ...c.buckets.map(tot));
+    const rotulo = (b) => { const [, m, d] = b.dias[0].split('-'); return c.tam === 1 ? `${d}/${m}` : `sem. de ${d}/${m}`; };
+    const cols = c.buckets.map((b) => h('div', { class: 'col', title: `${rotulo(b)}: ${tot(b)} pedido(s)` + TIPOS.filter(([k]) => b.n[k]).map(([k, t]) => ` · ${t}: ${b.n[k]}`).join('') },
+      h('div', { class: 'pilha', style: `height:${(100 * tot(b)) / max}%` }, TIPOS.map(([k, , cor]) => (b.n[k] ? h('i', { style: `flex:${b.n[k]};background:${cor}` }) : null)))));
+    const pri = c.buckets[0], ult = c.buckets[c.buckets.length - 1];
+    return h('section', { class: 'bloco' }, h('h3', {}, c.tam === 1 ? 'Pedidos por dia' : 'Pedidos por semana'),
+      h('div', { class: 'grafico', role: 'img', 'aria-label': `${c.total} pedido(s) no período, até ${max} por ${c.tam === 1 ? 'dia' : 'semana'}` }, cols),
+      h('div', { class: 'eixo' }, h('span', {}, rotulo(pri)), h('span', {}, `máx. ${max}`), h('span', {}, rotulo(ult))),
+      h('div', { class: 'legenda' }, TIPOS.map(([, t, cor]) => h('span', {}, h('i', { style: `background:${cor}` }), t))));
+  }
+  function graficoHoras(c) {
+    const max = Math.max(1, ...c.horas), pico = c.horas.indexOf(Math.max(...c.horas));
+    return h('section', { class: 'bloco' }, h('h3', {}, 'Que horas os pedidos chegam'),
+      h('div', { class: 'grafico horas-g', role: 'img', 'aria-label': c.total ? `Mais pedidos por volta das ${pico} h` : 'Sem pedidos' }, c.horas.map((n, i) => h('div', { class: 'col', title: `${String(i).padStart(2, '0')} h: ${n} pedido(s)` }, h('div', { class: 'pilha', style: `height:${(100 * n) / max}%` }, n ? h('i', { style: 'flex:1;background:var(--azul)' }) : null)))),
+      h('div', { class: 'eixo' }, h('span', {}, '0 h'), h('span', {}, c.total ? `pico às ${String(pico).padStart(2, '0')} h (${c.horas[pico]})` : ''), h('span', {}, '23 h')));
+  }
+  function desenharIndicadores() {
+    const caixa = $('#indicadores'), I = S.ind;
+    const opc = (lista, atual, onch, rot) => h('div', { class: 'chips', role: 'group', 'aria-label': rot }, lista.map(([v, t]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(atual === v), onclick: () => onch(v) }, t)));
+    const barra = h('div', { class: 'indic-barra' },
+      h('div', {}, h('b', { class: 'peq mudo' }, 'Período'), opc(PERIODOS, I.dias, (v) => { if (I.dias === v) return; I.dias = v; I.linhas = null; desenharIndicadores(); carregarIndicadores(false); }, 'Período')),
+      h('div', {}, h('b', { class: 'peq mudo' }, 'Pedidos'), opc(ORIGENS, I.origem, (v) => { I.origem = v; desenharIndicadores(); }, 'Origem dos pedidos')));
+    const partes = [barra];
+    if (I.erro) partes.push(h('p', { class: 'aviso' }, I.linhas ? `Sem atualizar. ${I.erro}` : I.erro));
+    if (!I.linhas) { partes.push(h('p', { class: 'vazio' }, I.erro ? 'Não foi possível carregar os indicadores.' : 'Carregando os indicadores…')); caixa.replaceChildren(...partes); return; }
+    const c = calcIndicadores(I.linhas, I.dias, I.origem, hojeBahia());
+    if (!c.total) { partes.push(h('p', { class: 'vazio' }, 'Nenhum pedido neste período.')); caixa.replaceChildren(...partes); return; }
+    partes.push(h('div', { class: 'kpis' },
+      kpi('Pedidos recebidos', c.total, `${c.diretas} marcação(ões) direta(s) · ${c.pre} pré-marcação(ões) · ${c.whats} pedido(s) de WhatsApp`),
+      kpi('Marcadas pelo paciente', c.diretas, 'Marcação direta concluída', 'ok'),
+      kpi('Agendadas pela equipe', c.agendadasEquipe, 'Horário registrado no painel', 'ok'),
+      kpi('Pré-marcações que viraram horário', pct(c.preMarcadas, c.pre), `${c.preMarcadas} de ${c.pre}`),
+      kpi('Tempo até o 1º atendimento', c.esperaMediana === null ? '—' : dur(c.esperaMediana), c.comEspera ? `Mediana de ${c.comEspera} pedido(s) atendido(s)` : 'Nenhum pedido atendido ainda'),
+      kpi('Sem atendimento agora', c.semAtendimento, 'Fila "Nova", ainda no prazo', c.semAtendimento ? 'alerta' : ''),
+      kpi('Canceladas', c.cancelados, `${pct(c.cancelados, c.total)} dos pedidos`),
+      kpi('Prazo encerrado', c.vencidos, `${pct(c.vencidos, c.total)} dos pedidos`, c.vencidos ? 'alerta' : '')));
+    partes.push(graficoDias(c), graficoHoras(c),
+      h('div', { class: 'indic-grade' }, ranking('Situação dos pedidos', c.porSituacao), ranking('Tipos de consulta mais pedidos', c.porConsulta), ranking('Convênio / forma de pagamento', c.porPagador), ranking('Médicas(os) mais procurados', c.porMedico, 'Nenhum pedido com médico(a) escolhido(a).')));
+    partes.push(h('p', { class: 'mudo peq' }, `Calculado só com os pedidos do período escolhido${I.em ? ' · atualizado às ' + horaDe(I.em) : ''}. ` + (c.truncado ? `Atenção: o painel recebe no máximo ${IND_LIMITE} pedidos por vez, então períodos longos podem estar incompletos. ` : '') + '"Sem atendimento agora" olha todos os pedidos abertos, não só os do período.'));
+    caixa.replaceChildren(...partes);
+  }
+
   /* ---------- inicialização ---------- */
   function mostrarApp() {
     $('#telaLogin').hidden = true; $('#app').hidden = false; S.atividade = Date.now();
-    carregar();
+    S.visao = 'pedidos'; desenharVisoes(); carregar();
   }
   $('#formLogin').addEventListener('submit', async (e) => {
     e.preventDefault(); const b = $('#lgEntrar'), er = $('#lgErro'); er.hidden = true; $('#lgInfo').hidden = true; b.disabled = true; b.textContent = 'Entrando…';
@@ -615,7 +732,7 @@
   $('#btSair').addEventListener('click', () => sair(''));
   $('#btConfig').addEventListener('click', abrirConfiguracoes);
   $('#btPrimeira').addEventListener('click', abrirPrimeiraConsulta);
-  $('#btAtualizar').addEventListener('click', () => carregar());
+  $('#btAtualizar').addEventListener('click', () => { carregar(); if (S.visao === 'indic') carregarIndicadores(false); });
   $('#fundoFicha').addEventListener('click', fecharFicha);
   $('#busca').addEventListener('input', (e) => { S.busca = e.target.value; desenharLista(); });
   $('#chkSom').checked = lerLS(K_SOM) === true;
@@ -628,7 +745,7 @@
   setInterval(() => {
     if (!S.sessao) return;
     if (Date.now() - S.atividade > INATIVO_MS) { sair('Sessão encerrada por 60 minutos sem uso. Entre de novo.'); return; }
-    if (!document.hidden) carregar(true);
+    if (!document.hidden) { carregar(true); if (S.visao === 'indic' && Date.now() - S.ind.em > 60e3) carregarIndicadores(true); }
   }, POLL_MS);
   const frag = new URLSearchParams(location.hash.replace(/^#/, ''));
   if (frag.get('type') === 'recovery' && frag.get('access_token')) {   // veio do link do e-mail: pede a senha nova (o token sai da barra de endereço na hora)
