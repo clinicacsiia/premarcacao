@@ -108,7 +108,7 @@ function slotDe(v: unknown): { data: string; hora: string; profissionalId: strin
 }
 /** Início do horário em milissegundos. A Bahia é UTC-3 o ano todo (sem horário de verão). */
 const quandoMs = (data: string, hora: string): number => { const [y, m, d] = data.split("-").map(Number), [H, M] = hora.split(":").map(Number); return Date.UTC(y, m - 1, d, H + 3, M); };
-const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
 // ----------------------------------------------------------------------------------------------------------------------------- Klingo
 const dia10 = (v: Voucher): Voucher => ({ ...v, data: v.data ? String(v.data).slice(0, 10) : null });   // o Klingo pode mandar a data com hora junto
