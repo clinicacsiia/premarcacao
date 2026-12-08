@@ -2,12 +2,39 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta name="csi-versao" content="20261208a">
+<script>
+/* Atualização forçada: quem está com uma versão antiga aberta recebe a nova sozinho.
+   Compara a versão desta página (meta csi-versao) com a do servidor ao abrir, a cada 5 min e ao voltar para a aba; se mudou, avisa e recarrega (uma vez por versão, para nunca entrar em ciclo).
+   O estado da marcação fica guardado no aparelho, então nada se perde. Ao publicar uma versão nova, troque o número da meta (e os ?v= dos arquivos). */
+(function () {
+  var meta = document.querySelector('meta[name="csi-versao"]'), ATUAL = meta && meta.content, K = 'csi_versao_recarregada', ocupado = false;
+  if (!ATUAL || !window.fetch) return;
+  function aviso() {
+    if (document.getElementById('csiAtualizando')) return;
+    var d = document.createElement('div'); d.id = 'csiAtualizando'; d.setAttribute('role', 'status');
+    d.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;background:#1f7a3d;color:#fff;font:700 16px/1.4 system-ui,sans-serif;text-align:center;padding:12px 14px';
+    d.textContent = 'Nova versão disponível. Atualizando…'; (document.body || document.documentElement).appendChild(d);
+  }
+  function conferir() {
+    if (ocupado || document.hidden) return; ocupado = true;
+    fetch(location.pathname + location.search, { cache: 'reload' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      ocupado = false; var m = /<meta name="csi-versao" content="([^"]+)"/.exec(t);
+      if (!m || m[1] === ATUAL) return;
+      try { if (sessionStorage.getItem(K) === m[1]) return; sessionStorage.setItem(K, m[1]); } catch (e) { /* sem sessionStorage: recarrega mesmo assim */ }
+      aviso(); setTimeout(function () { location.reload(); }, 2000);
+    }).catch(function () { ocupado = false; });
+  }
+  setTimeout(conferir, 1500); setInterval(conferir, 300000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) conferir(); });
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CSI – Clínica de Saúde e Imagem</title>
 <meta name="theme-color" content="#ffffff">
 <meta name="description" content="CSI - Clínica de Saúde e Imagem. Peça seu agendamento e fale com a nossa equipe.">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="marcacao.css?v=20261204b">
+<link rel="stylesheet" href="marcacao.css?v=20261208a">
 <link rel="icon" href="img/logo-csi-simbolo.svg" type="image/svg+xml">
 <link rel="icon" href="icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
@@ -753,7 +780,7 @@
             <span class="inst-rotulo">Contato</span>
             <div class="inst-contatos">
               <a href="tel:+557131817666"><small>Telefone</small>(71) 3181-7666</a>
-              <a class="zap" href="https://wa.me/5571999803806" target="_blank" rel="noopener"><small>WhatsApp</small>(71) 99980-3806</a>
+              <a class="zap" id="zapRodape" href="https://wa.me/5571999803806" target="_blank" rel="noopener"><small>WhatsApp</small><span data-zap-num>(71) 99980-3806</span></a>
             </div>
           </div>
         </div>
@@ -835,9 +862,20 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="sentinela.js"></script>
 <script src="nomes-exame.js"></script>
-<script src="integracao-simulada.js?v=20261204b"></script>
+<script src="integracao-simulada.js?v=20261208a"></script>
 <script src="cenas-marcacao.js?v=20261204b"></script>
-<script src="marcacao.js?v=20261207a"></script>
+<script src="marcacao.js?v=20261208a"></script>
+<script>
+  /* WhatsApp da clínica: o número vem das Configurações do painel (integracao-simulada.js → pre_marcacao_modo). Troca o do rodapé quando o servidor responde. */
+  (function () {
+    function aplicar() {
+      if (!window.CSI_SIM) return;
+      const a = document.getElementById('zapRodape'); if (!a) return;
+      a.href = window.CSI_SIM.whatsappLink(''); const n = a.querySelector('[data-zap-num]'); if (n) n.textContent = window.CSI_SIM.whatsappBonito();
+    }
+    aplicar(); document.addEventListener('csi-whatsapp', aplicar);
+  })();
+</script>
 <script>
 (() => {
   'use strict';
@@ -3345,9 +3383,9 @@
   /* ---------- Unidade não autorizada no chat: volta para o WhatsApp (19/11/2026) ----------
      Só a Desenvoar marca pelo chat (Configurações > Marcação automática por unidade). Quem cai em outra unidade (consulta de adulto, exame de CSI ou RM/TC) não segue:
      o chat explica e leva ao WhatsApp. Decisão do dono: a equipe NÃO é chamada na conversa (nada de acao 'atendente' aqui) e o link não leva dado pessoal. */
-  const WHATS_CLINICA = '5571999803806';
+  const WHATS_CLINICA = () => (window.CSI_SIM ? window.CSI_SIM.whatsapp() : '5571999803806');   // vem das Configurações do painel
   function blocoWhatsapp(corpo, rodape) {
-    const link = `https://wa.me/${WHATS_CLINICA}?text=${encodeURIComponent('Olá! Estava no chat do site e preciso de ajuda para agendar.')}`;
+    const link = `https://wa.me/${WHATS_CLINICA()}?text=${encodeURIComponent('Olá! Estava no chat do site e preciso de ajuda para agendar.')}`;
     corpo.replaceChildren(h('p', { class: 'aviso-cal', role: 'status' }, 'No momento, o agendamento pelo chat está disponível só para a Desenvoar.'),
       h('p', { class: 'p-dica' }, 'Para este atendimento, continue pelo WhatsApp.'));
     rodape.replaceChildren(
@@ -3813,7 +3851,7 @@
     p.replaceChildren(h('img', { src: 'img/logo-csi-simbolo.svg', alt: '', width: '89', height: '30' }),
       h('p', {}, 'Não conseguimos abrir o seu acesso agora.'),
       h('a', { class: 'porta-btn', id: 'portaTentar', href: portaRaiz() + 'acesso/?voltar=chat', onclick: () => { try { sessionStorage.removeItem('teste_csi_porta_tent'); } catch { /* ignora */ } } }, 'Tentar de novo'),
-      h('p', { class: 'porta-dica' }, 'Se continuar, ligue para (71) 3181-7666 ou chame no WhatsApp (71) 99980-3806.'));
+      h('p', { class: 'porta-dica' }, 'Se continuar, ligue para (71) 3181-7666 ou chame no WhatsApp ' + (window.CSI_SIM ? window.CSI_SIM.whatsappBonito() : '(71) 99980-3806') + '.'));
   }
   /* SESSÃO ATIVA ENQUANTO O CHAT ESTÁ ABERTO (17/11/2026): antes o servidor só renovava os 30 minutos quando a pessoa tocava na tela, então quem ficava esperando a
      atendente sem tocar era mandada de volta ao PIN no meio da conversa. Agora a página renova sozinha a cada 3 minutos (e ao voltar para a tela), mesmo sem toque.
@@ -4071,7 +4109,7 @@
         h('p', { class: 'sub' }, 'Você deixa de poder entrar e o seu e-mail sai da conta. Mas o cadastro, os pedidos e as conversas que você já fez continuam guardados pela clínica, porque a lei manda guardar registros de atendimento de saúde (LGPD, art. 16, I; prontuário: 20 anos). Você pode pedir à clínica a eliminação dos dados que a lei não obriga a guardar: ela responde em até 15 dias e diz o que fica e por quê.'),
         h('button', { type: 'button', class: 'btn-sec', id: 'btnApagarConta', onclick: confirmar }, 'Apagar a minha conta'),
         h('p', { class: 'sub', style: 'margin-top:14px' }, 'Para pedir à clínica a eliminação dos demais dados, ou qualquer outro direito da LGPD: ',
-          h('a', { id: 'linkPedidoDados', href: 'https://wa.me/5571999803806?text=' + encodeURIComponent('Olá! Sou titular de dados e quero exercer meus direitos da LGPD (acesso, correção ou eliminação). E-mail da minha conta: ' + (conta.email || '')), target: '_blank', rel: 'noopener' }, 'falar com a clínica pelo WhatsApp'),
+          h('a', { id: 'linkPedidoDados', href: (window.CSI_SIM ? window.CSI_SIM.whatsappLink('') : 'https://wa.me/5571999803806') + '?text=' + encodeURIComponent('Olá! Sou titular de dados e quero exercer meus direitos da LGPD (acesso, correção ou eliminação). E-mail da minha conta: ' + (conta.email || '')), target: '_blank', rel: 'noopener' }, 'falar com a clínica pelo WhatsApp'),
           '. Veja também a ', h('a', { href: 'privacidade.html', target: '_blank', rel: 'noopener' }, 'Política de Privacidade'), '.')));
     }
     function confirmar() {

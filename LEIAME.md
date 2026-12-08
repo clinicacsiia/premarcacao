@@ -257,3 +257,22 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - **Ordem para ligar (cada passo só com "pode aplicar"):** 1) rodar o SQL (partes 0, C, B, A); 2) publicar `teste-agenda-klingo`, `teste-opcoes-klingo` e `pre-marcacao-klingo`; 3) publicar a tela (`integracao-simulada.js`, `marcacao.js`); 4) ativar a config (extras, 365 dias, modo `blocos`). Desfazer: bloco "Voltar ao que era" no fim do SQL.
 - **Pendências deliberadas (decidir depois):** lembrete automático no WhatsApp para a foto da carteirinha; criança sem CPF bloqueando o pedido. A dupla reserva com voucher real nunca foi testada contra o Klingo (só reserva/liberação), então o primeiro teste real deve ser com cadastro de teste combinado.
 - **Limpeza:** apagar a função `teste-reserva-klingo` (hoje só um stub) no painel do Supabase e trocar o `ia_segredo`.
+
+## WhatsApp da clínica e prazos do envio (08/12/2026) — fase 1 da confirmação pelo WhatsApp
+- O número do WhatsApp da clínica **não fica mais fixo no código**: o administrador muda em **Painel > Configurações > "WhatsApp da clínica"**, junto com o **prazo para o paciente enviar** (1 a 168 h, padrão 24) e o **aviso de prazo chegando** (1 a 72 h, padrão 6, sempre menor que o prazo).
+- Servidor: `supabase/pre-marcacao-whatsapp.sql` (**precisa ser aplicado no banco**). Chaves em `config`: `pre_marcacao_whatsapp`, `pre_marcacao_prazo_horas`, `pre_marcacao_whatsapp_aviso_horas`. `pre_marcacao_modo()` passa a devolver `whatsapp` e `whatsapp_aviso_horas`; `pre_marcacao_whatsapp_definir()` é só para administrador e grava no registro de alterações.
+- Site: `CSI_SIM.whatsapp()`, `whatsappLink(texto)`, `whatsappBonito()` e `avisoPrazoHoras()`. Se o servidor não responder, vale o último número válido guardado no aparelho e, na falta dele, o padrão (71) 99980-3806: o link nunca quebra. O rodapé, o aviso de "acesso não abriu", o chat de unidade não autorizada e o pedido LGPD já usam o número configurável.
+- Ainda fixo (texto estático, a trocar na fase 2): `sentinela.js`, `termos.html` e `privacidade.html`.
+- Próximas fases: botão "Enviar mensagem no WhatsApp" com mensagem pronta, estado `aguardando_envio_whats`, aviso de prazo chegando e coluna no painel.
+
+## Confirmação pelo WhatsApp — fase 2 (08/12/2026)
+- Toda **pré-marcação** termina com um passo a mais: o paciente toca em **"Enviar mensagem no WhatsApp"** (abre `wa.me/<número das Configurações>` com a mensagem pronta: protocolo, paciente, telefone, consulta, médica, pagamento/convênio/plano, horário ou preferência, o que falta e o motivo). A **marcação direta** não muda.
+- Depois de tocar no botão aparece **"Você enviou a mensagem?"**: **Sim, enviei** grava `dados.whatsapp.enviadoEm`; **Não enviei ainda** mantém a pendência até o prazo. O site não consegue ver o envio dentro do WhatsApp, por isso a confirmação é do paciente; a equipe confirma ao ver a mensagem chegar.
+- Pendência de envio: aparece no resumo ("Último passo"), no pop-up de ciência, no resultado ("Falta enviar a mensagem no WhatsApp"), em "Suas solicitações", no sino e no pop-up ao voltar ao link. Vale o mesmo prazo da pré-marcação (configurável). Pedido vencido sem envio continua virando "Cancelada · prazo encerrado".
+- **Estado:** nesta fase o envio é um campo (`dados.whatsapp.abertoEm` / `enviadoEm`), **sem novo status no banco**: o pedido segue `aguardando_equipe`. O campo viaja junto com o pedido para o painel, que ainda não o mostra (fase 4).
+- Ainda para a fase 3: aviso de "prazo chegando" (usa `avisoPrazoHoras()`). Ainda fixos: `sentinela.js`, `termos.html`, `privacidade.html`.
+
+## Atualização forçada (08/12/2026)
+- `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208a`.
+- Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.

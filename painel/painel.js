@@ -636,16 +636,43 @@
     const ok = h('button', { class: 'bt prim', type: 'button', onclick: () => { ok.disabled = true; ok.textContent = 'Ligando…'; mudarModo(true, ok); } }, 'Ligar o teste');
     abrirModal('Ligar o ambiente de teste?', h('div', {}, h('p', {}, 'Os pacientes voltam a fazer só marcações de mentira (e pré-marcações). Nada mais é marcado no Klingo.'), h('p', { class: 'mudo peq' }, 'O que já foi marcado de verdade continua na agenda do Klingo e pode ser cancelado aqui na ficha do pedido.')), [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
   }
+  /* ---------- WhatsApp da clínica e prazos do envio (só o administrador muda; o site lê ao abrir) ---------- */
+  const zapBonito = (n) => { const d = String(n || '').replace(/\D/g, '').replace(/^55/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
+  function blocoWhatsapp(m, admin) {
+    const num = h('input', { type: 'tel', inputmode: 'tel', id: 'cfgZapNum', maxlength: 20, placeholder: '(71) 99999-9999', value: zapBonito(m.whatsapp || '5571999803806'), 'aria-label': 'WhatsApp da clínica' }),
+      prazo = h('input', { type: 'number', id: 'cfgZapPrazo', min: 1, max: 168, value: m.prazo_pre_horas || 24, 'aria-label': 'Prazo de envio em horas' }),
+      aviso = h('input', { type: 'number', id: 'cfgZapAviso', min: 1, max: 72, value: m.whatsapp_aviso_horas || 6, 'aria-label': 'Avisar quando faltar, em horas' }),
+      msg = h('p', { class: 'mudo peq', id: 'cfgZapMsg', role: 'status', style: 'margin:6px 0 0' });
+    [num, prazo, aviso].forEach((i) => { i.disabled = !admin; });
+    const salvar = h('button', { class: 'bt prim', type: 'button', id: 'cfgZapSalvar', disabled: !admin, onclick: async () => {
+      const dig = num.value.replace(/\D/g, ''), p = Number(prazo.value), a = Number(aviso.value);
+      if (!/^(55)?\d{10,11}$/.test(dig) || dig.length < 10) { msg.textContent = 'Número inválido. Use DDD + número, por exemplo (71) 99999-9999.'; return; }
+      if (!Number.isInteger(p) || p < 1 || p > 168) { msg.textContent = 'O prazo de envio deve ficar entre 1 e 168 horas.'; return; }
+      if (!Number.isInteger(a) || a < 1 || a > 72 || a >= p) { msg.textContent = 'O aviso de prazo chegando deve ser menor que o prazo (entre 1 e 72 horas).'; return; }
+      salvar.disabled = true; msg.textContent = 'Salvando…';
+      try {
+        const d = await rpc('pre_marcacao_whatsapp_definir', { p_numero: dig, p_prazo_horas: p, p_aviso_horas: a });
+        if (d && typeof d.teste === 'boolean') S.modo = d;
+        msg.textContent = 'Salvo. Os pacientes passam a ver o novo número e os novos prazos ao abrir o site.'; toast('WhatsApp e prazos salvos.', 'ok');
+      } catch (e) { msg.textContent = e && e.code === '42501' ? 'Só administradores podem mudar isso.' : e && e.code === '22023' ? 'Algum valor não foi aceito. Confira o número e os prazos.' : msgErro(e); }
+      salvar.disabled = false;
+    } }, 'Salvar');
+    const campo = (rot, el, dica) => h('label', { style: 'display:block;margin:8px 0 0;font-weight:600' }, rot, h('div', {}, el), dica ? h('small', { class: 'mudo', style: 'font-weight:400' }, dica) : null);
+    return h('div', { class: 'bloco', id: 'cfgWhatsapp', style: 'margin-top:12px' }, h('h3', {}, 'WhatsApp da clínica (confirmação da pré-marcação)'),
+      h('p', { class: 'mudo peq', style: 'margin:0' }, 'É para este número que o paciente envia a mensagem pronta ao concluir a pré-marcação.'),
+      campo('Número do WhatsApp', num, 'Com DDD. O 55 do Brasil é colocado sozinho.'), campo('Prazo para o paciente enviar (horas)', prazo), campo('Avisar o paciente quando faltar (horas)', aviso, 'O site destaca o pedido quando faltar este tempo para o prazo acabar.'),
+      admin ? h('div', { class: 'acoes', style: 'margin-top:10px' }, salvar) : h('p', { class: 'mudo peq' }, 'Só administradores podem alterar estes valores.'), msg);
+  }
   async function abrirConfiguracoes() {
     await lerModo(); let papel = ''; try { papel = String((await rpc('papel_atual', {})) || ''); } catch { /* segue sem saber: o banco confere de novo ao mudar */ }
-    const m = S.modo || { teste: true, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2 }, prod = m.teste === false, admin = papel === 'admin';
+    const m = S.modo || { teste: true, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2, prazo_pre_horas: 24, whatsapp: '5571999803806', whatsapp_aviso_horas: 6 }, prod = m.teste === false, admin = papel === 'admin';
     const estado = prod
       ? h('div', { class: 'box-ruim' }, h('b', {}, 'PRODUÇÃO: o ambiente de teste está DESLIGADO.'), h('p', { style: 'margin:6px 0 0' }, 'Quem entra com o acesso rápido marca, cancela e remarca de verdade na agenda do Klingo. Se faltar algo (CPF, cadastro na clínica, convênio sem plano) ou a regra da clínica pedir a equipe, o pedido vira pré-marcação.'))
       : h('div', { class: 'box-aviso' }, h('b', {}, 'TESTE: o ambiente de teste está LIGADO.'), h('p', { style: 'margin:6px 0 0' }, 'Os pacientes só fazem marcações de mentira (guardadas no aparelho deles) e pré-marcações. Nada é marcado nem cancelado no Klingo.'));
     const acao = admin
       ? h('div', { class: 'acoes', style: 'margin-top:10px' }, prod ? h('button', { class: 'bt prim', type: 'button', onclick: confirmarLigarTeste }, 'Ligar o ambiente de teste') : h('button', { class: 'bt perigo', type: 'button', onclick: confirmarDesligarTeste }, 'Desligar o ambiente de teste (marcar no Klingo)'))
       : h('p', { class: 'mudo peq' }, papel ? 'Só administradores podem ligar ou desligar o ambiente de teste. A sua conta é de atendente.' : 'Não foi possível confirmar o seu papel agora. Só administradores podem mudar isso.');
-    abrirModal('Configurações', h('div', {}, estado,
+    abrirModal('Configurações', h('div', {}, estado, blocoWhatsapp(m, admin),
       h('p', { class: 'mudo peq' }, `Regras da marcação direta: antecedência mínima de ${m.antecedencia_horas} h; cancelar ou remarcar até ${m.cancelamento_horas} h antes; até ${m.max_remarcacoes} remarcações por pedido; as regras de "primeira consulta" e "retorno recente" da clínica valem.`), acao),
       [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Fechar')]);
   }

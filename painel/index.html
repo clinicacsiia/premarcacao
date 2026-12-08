@@ -2,6 +2,33 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta name="csi-versao" content="20261208a">
+<script>
+/* Atualização forçada: quem está com uma versão antiga aberta recebe a nova sozinho.
+   Compara a versão desta página (meta csi-versao) com a do servidor ao abrir, a cada 5 min e ao voltar para a aba; se mudou, avisa e recarrega (uma vez por versão, para nunca entrar em ciclo).
+   O estado da marcação fica guardado no aparelho, então nada se perde. Ao publicar uma versão nova, troque o número da meta (e os ?v= dos arquivos). */
+(function () {
+  var meta = document.querySelector('meta[name="csi-versao"]'), ATUAL = meta && meta.content, K = 'csi_versao_recarregada', ocupado = false;
+  if (!ATUAL || !window.fetch) return;
+  function aviso() {
+    if (document.getElementById('csiAtualizando')) return;
+    var d = document.createElement('div'); d.id = 'csiAtualizando'; d.setAttribute('role', 'status');
+    d.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;background:#1f7a3d;color:#fff;font:700 16px/1.4 system-ui,sans-serif;text-align:center;padding:12px 14px';
+    d.textContent = 'Nova versão disponível. Atualizando…'; (document.body || document.documentElement).appendChild(d);
+  }
+  function conferir() {
+    if (ocupado || document.hidden) return; ocupado = true;
+    fetch(location.pathname + location.search, { cache: 'reload' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      ocupado = false; var m = /<meta name="csi-versao" content="([^"]+)"/.exec(t);
+      if (!m || m[1] === ATUAL) return;
+      try { if (sessionStorage.getItem(K) === m[1]) return; sessionStorage.setItem(K, m[1]); } catch (e) { /* sem sessionStorage: recarrega mesmo assim */ }
+      aviso(); setTimeout(function () { location.reload(); }, 2000);
+    }).catch(function () { ocupado = false; });
+  }
+  setTimeout(conferir, 1500); setInterval(conferir, 300000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) conferir(); });
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#1e3a5f">
@@ -92,6 +119,6 @@
 <div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTit"><div class="modal-c" id="modalC"></div></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
-<script src="painel.js?v=20261207f"></script>
+<script src="painel.js?v=20261208a"></script>
 </body>
 </html>
