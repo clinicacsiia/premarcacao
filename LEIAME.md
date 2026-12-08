@@ -274,5 +274,5 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Atualização forçada (08/12/2026)
 - `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
-- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208a`.
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208b` (aparece bem pequena no rodapé da tela inicial).
 - Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.
