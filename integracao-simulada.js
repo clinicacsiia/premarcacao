@@ -37,7 +37,9 @@
 
   /* ---------- modo: teste ou marcação REAL (função pre_marcacao_modo, só leitura, sem dado pessoal) ---------- */
   const SB_URL = 'https://nrvuynjwcgwpjdptkiay.supabase.co', PAINEL_KEY = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
-  let MODO = { teste: true, conhecido: false, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2, prazo_pre_horas: 24 }, modoP = null, modoEm = 0;
+  const ZAP_PADRAO = '5571999803806', K_ZAP = 'csi_whatsapp_clinica_v1';   // número usado se o servidor não responder (o último válido fica guardado no aparelho)
+  const zapValido = (n) => /^55\d{10,11}$/.test(String(n || ''));
+  let MODO = { teste: true, conhecido: false, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2, prazo_pre_horas: 24, whatsapp: (() => { try { const v = localStorage.getItem(K_ZAP); return zapValido(v) ? v : ZAP_PADRAO; } catch { return ZAP_PADRAO; } })(), whatsapp_aviso_horas: 6 }, modoP = null, modoEm = 0;
   const real = () => MODO.conhecido && MODO.teste === false;   // na dúvida (sem rede, sem resposta) vale o TESTE: nada é marcado de verdade
   function modo(forcar) {
     if (!forcar && modoP && Date.now() - modoEm < 30000) return modoP;
@@ -48,7 +50,7 @@
         try {
           const r = await fetch(SB_URL + '/rest/v1/rpc/pre_marcacao_modo', { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: '{}', signal: ac.signal });
           const d = r.ok ? await r.json() : null;
-          if (d && typeof d.teste === 'boolean') { const mudou = !MODO.conhecido || MODO.teste !== d.teste; MODO = Object.assign({}, MODO, d, { conhecido: true }); if (mudou) document.dispatchEvent(new CustomEvent('csi-modo', { detail: MODO })); }
+          if (d && typeof d.teste === 'boolean') { const mudou = !MODO.conhecido || MODO.teste !== d.teste, zapAntes = MODO.whatsapp; MODO = Object.assign({}, MODO, d, { conhecido: true }); if (!zapValido(MODO.whatsapp)) MODO.whatsapp = ZAP_PADRAO; else { try { localStorage.setItem(K_ZAP, MODO.whatsapp); } catch { /* sem espaço: ignora */ } } if (MODO.whatsapp !== zapAntes) document.dispatchEvent(new CustomEvent('csi-whatsapp', { detail: MODO.whatsapp })); if (mudou) document.dispatchEvent(new CustomEvent('csi-modo', { detail: MODO })); }
         } finally { clearTimeout(t); }
       } catch { /* sem rede: fica como estava (teste, se nunca soube) */ }
       return MODO;
@@ -71,6 +73,11 @@
     c.politica = politicaDe(c.prazo_pre_horas);   // o texto acompanha o prazo (e não fica preso a uma cópia antiga guardada no aparelho)
     return c;
   };
+  // WhatsApp da clínica (vem das Configurações do painel) e aviso de "prazo chegando": sempre válidos, nunca um link quebrado
+  const whatsapp = () => (zapValido(MODO.whatsapp) ? MODO.whatsapp : ZAP_PADRAO);
+  const whatsappLink = (texto) => 'https://wa.me/' + whatsapp() + (texto ? '?text=' + encodeURIComponent(texto) : '');
+  const whatsappBonito = (n) => { const d = String(n || whatsapp()).replace(/^55/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : d; };
+  const avisoPrazoHoras = () => Math.max(1, Math.min(72, Number(MODO.whatsapp_aviso_horas) || 6));
   const configSalvar = (parcial) => { gravar(K_CFG, Object.assign(config(), parcial)); };
   const configRestaurar = () => { try { localStorage.removeItem(K_CFG); } catch { /* ignora */ } };
 
@@ -413,5 +420,5 @@
   function solicitacaoRemover(proto) { const l = solicitacoes(), n = l.filter((x) => x.protocolo !== proto); if (n.length !== l.length) solicitacoesSalvar(n); return n.length !== l.length; }
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, whatsapp, whatsappLink, whatsappBonito, avisoPrazoHoras, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();
