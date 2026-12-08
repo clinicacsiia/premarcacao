@@ -137,7 +137,7 @@
     }
     if (motivoPre(st) && preDecidida(st)) {   // só depois que a pessoa escolheu "não sei"/"sem a carteirinha agora" (ou o pedido é só da equipe); antes, a falta do dado é só a etapa ainda não preenchida
       return precisaCompletar(st)
-        ? [`Você tem ${hrs} para confirmar o que falta`, 'Assim que tiver os dados, entre neste link de novo e complete a pré-marcação. Passado o prazo, ela é cancelada.']
+        ? [`Você tem ${hrs} para confirmar o que falta`, 'Volte a este link com os dados. Passado o prazo, ela é cancelada.']
         : ['A pré-marcação não garante o horário', 'A equipe vai conferir o seu pedido e falar com você.'];
     }
     return null;
@@ -184,12 +184,12 @@
       progBarra.style.width = Math.round(((i + 1) / lista.length) * 100) + '%';
       progBarra.parentNode.setAttribute('aria-valuenow', Math.round(((i + 1) / lista.length) * 100));
     }
-    const sel = [];
-    if (progresso && st) {
+    const telaPre = !!st && (st.passo === 'pre' || st.passo === 'pre2'), sel = [];
+    if (progresso && st && !telaPre) {
       const pg = st.pagto === 'particular' ? 'Particular' : st.pagto === 'convenio' ? (st.convId && st.convId !== NAO_SEI ? st.convNome : 'Convênio') : st.pagto === NAO_SEI ? 'Pagamento: não sei' : '';
       [['pagto', pg], ['plano', st.plano && st.plano !== NAO_SEI ? 'Produto ' + st.plano : ''], ['proc', st.procNome], ['medico', st.medico && st.medico !== 'qualquer' ? st.medicoNome : '']].forEach(([passo, rot]) => { if (rot && st.passo !== 'resumo' && st.passo !== 'regras' && passo !== st.passo && !(passo === 'pagto' && st.passo === 'conv')) sel.push(h('button', { class: 'marc-chip', type: 'button', style: 'min-height:34px;padding:0 12px;font-size:13.5px', title: 'Corrigir', onclick: () => { st.retorno = true; irPara(passo); } }, rot)); });
     }
-    const nomeCena = cenaNome || (progresso && st ? st.passo : null);
+    const nomeCena = cenaNome || (progresso && st && !telaPre ? st.passo : null);
     const ilus = nomeCena ? cena(nomeCena, '', nomeCena === 'ok') : null;
     corpo.replaceChildren(...[ilus, sel.length ? h('div', { class: 'marc-chips', 'aria-label': 'Suas escolhas' }, ...sel) : null, h('h1', { tabindex: '-1', id: 'marcTitulo' }, titulo), sub ? h('p', { class: 'sub' }, sub) : null, conteudo, h('p', { class: 'marc-erro', id: 'marcErro', role: 'alert' })].filter(Boolean));
     rodape.replaceChildren(...(botoes || []).filter(Boolean));
@@ -610,12 +610,12 @@
     },
     pre() {
       const causas = pendIds(st).filter((x) => x.id !== 'medico_horario').map((x) => x.rotulo), precisa = precisaCompletar(st);
-      mostrar('Quer deixar uma pré-marcação?', 'Ainda não dá para marcar o horário.', h('div', {},
-        h('div', { class: 'marc-aviso', id: 'marcNaoGarante' }, 'A pré-marcação ', h('b', {}, 'não garante o horário'), '. ', precisa ? 'Ela só continua valendo se você completar o que falta dentro do prazo.' : 'A equipe vai conferir o seu pedido e falar com você.'),
-        h('div', { class: 'marc-aviso' }, h('b', {}, precisa ? 'O que falta você informar:' : 'Por que não dá para marcar agora:'), h('ul', { class: 'marc-regras', style: 'margin:6px 0 0' }, ...(causas.length ? causas : [motivoPre(st)]).map((t) => h('li', {}, t))), st.cpfPend ? h('p', { class: 'sub', id: 'marcCpfPorque', style: 'margin:8px 0 0' }, textoCpf(st.cpfPend.motivo, st.ident, st.cpfPend.com) + ' Atualize em Meus dados e volte a este link.') : null),
+      mostrar('Quer deixar uma pré-marcação?', null, h('div', {},
+        h('div', { class: 'marc-aviso' }, h('b', {}, precisa ? 'O que falta você informar:' : 'Por que não dá para marcar agora:'), h('ul', { class: 'marc-regras', style: 'margin:6px 0 0' }, ...(causas.length ? causas : [motivoPre(st)]).map((t) => h('li', {}, t))), st.cpfPend ? h('p', { class: 'sub', id: 'marcCpfPorque', style: 'margin:8px 0 0' }, textoCpf(st.cpfPend.motivo, st.ident, st.cpfPend.com) + ' Atualize em Meus dados e volte a este link.') : null,
+          h('p', { id: 'marcNaoGarante', style: 'margin:10px 0 0;font-size:15px;font-weight:600' }, 'Não garante o horário. ', precisa ? 'Vale só se você completar no prazo.' : 'A equipe confere e chama você.')),
         h('div', { class: 'marc-lista', role: 'radiogroup' },
-          opcao({ icone: '✅', titulo: 'Sim, quero a pré-marcação', detalhe: st.passo === 'pre2' ? 'Você diz o melhor horário ou período' : 'Você escolhe consulta, médico(a) e horário preferido', sel: st.pre.aceita === 'sim', onclick: () => { st.pre.aceita = 'sim'; salvar(); if (st.pre.ciencia) redesenhar(); else { redesenhar(); abrirCiencia(); } } }),
-          opcao({ icone: '✖️', titulo: 'Não, obrigado(a)', detalhe: st.completando ? 'A pré-marcação continua pendente até o prazo' : 'Nada é enviado à equipe', sel: st.pre.aceita === 'nao', onclick: () => { st.pre.aceita = 'nao'; salvar(); redesenhar(); } })),
+          opcao({ icone: '✅', titulo: 'Sim, quero a pré-marcação', detalhe: 'Você escolhe o horário preferido', sel: st.pre.aceita === 'sim', onclick: () => { st.pre.aceita = 'sim'; salvar(); if (st.pre.ciencia) redesenhar(); else { redesenhar(); abrirCiencia(); } } }),
+          opcao({ icone: '✖️', titulo: 'Não, obrigado(a)', detalhe: st.completando ? 'Continua pendente até o prazo' : 'Nada é enviado', sel: st.pre.aceita === 'nao', onclick: () => { st.pre.aceita = 'nao'; salvar(); redesenhar(); } })),
         st.pre.aceita === 'sim' ? h('div', { style: 'margin-top:14px' },
           st.pre.ciencia ? h('button', { class: 'marc-bt vermelho', type: 'button', id: 'marcCienteOk', disabled: true, style: 'width:100%' }, '✔ Ciência registrada') : h('button', { class: 'marc-bt vermelho', type: 'button', id: 'marcCienteAbrir', style: 'width:100%', onclick: abrirCiencia }, 'Ler as regras e dar ciência'),
           st.pre.ciencia ? h('div', { style: 'margin-top:12px' }, blocoCiencia(st.pre.ciencia)) : null) : null),
