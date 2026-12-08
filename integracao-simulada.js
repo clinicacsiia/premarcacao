@@ -98,12 +98,12 @@
   // Convênio desativado ou suspenso no painel some da lista, como no chat real. Se a consulta falhar, NÃO se inventa lista: só "Outro convênio" (texto livre) e o servidor decide as consultas.
   const FN_OPCOES = 'https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/teste-opcoes-klingo';
   let opcoesCache = null;
-  async function opcoes() {
+  async function opcoes({ signal } = {}) {
     if (opcoesCache && Date.now() - opcoesCache.t < 30000) return opcoesCache.r;
     let r = { ok: false, convenios: [], consultasNaApi: null };
     try {
-      const resp = await fetch(FN_OPCOES, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: '{}' });
-      const d = await resp.json();
+      const resp = await fetch(FN_OPCOES, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: '{}', signal });
+      const d = resp.ok ? await resp.json() : null;
       if (d && d.ok && Array.isArray(d.convenios) && Array.isArray(d.consultasNaApi)) r = { ok: true, convenios: d.convenios, consultasNaApi: d.consultasNaApi };
     } catch { /* fica a lista vazia */ }
     if (r.ok) opcoesCache = { t: Date.now(), r };
@@ -156,9 +156,10 @@
     } catch { return { itens: [], total: 0, erro: true }; }
   }
   // Consultas oferecidas. As que a API do Klingo não oferece ficam marcadas (a equipe agenda → pré-marcação).
-  async function catalogo() {
+  async function catalogo({ signal, exigirAoVivo = false } = {}) {
     const c = config();
-    const o = await opcoes();
+    const o = await opcoes({ signal });
+    if (exigirAoVivo && !o.ok) throw new Error('catalogo_indisponivel');
     return CATALOGO.map((p) => Object.assign({}, p, { ativo: !c.exames_inativos.includes(p.id), naApi: o.consultasNaApi ? o.consultasNaApi.includes(pid(p.id)) : true }));
   }
   // Médicas com horário real para o pagador (e quantos horários passam na regra de antecedência).
