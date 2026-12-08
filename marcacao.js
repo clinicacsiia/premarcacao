@@ -386,7 +386,7 @@
         h('p', { class: 'marc-cal-leg' }, h('i', { class: 'marc-cal-amostra', 'aria-hidden': 'true' }), ' Dia com horário disponível · toque num dia em verde'),
         h('h2', { class: 'marc-etapa' }, '2. Escolha o horário'),
         h('div', { class: 'marc-cal-passo' }, h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Dia anterior com horário', disabled: !ant, onclick: () => irDia(ant.data) }, '‹'), h('b', { id: 'marcDiaSel' }, diaSel ? dataBonita(diaSel) : 'Nenhum dia'), h('button', { class: 'marc-cal-nav', type: 'button', 'aria-label': 'Próximo dia com horário', disabled: !prox, onclick: () => irDia(prox.data) }, '›')),
-        h('div', { class: 'marc-horas', role: 'radiogroup', 'aria-label': 'Horários' }, ...(d ? d.horarios.map((hr) => h('button', { class: 'marc-hora', type: 'button', role: 'radio', 'aria-checked': String(!!marcado(d.data, hr)), onclick: () => { aoEscolher(d.data, hr); pintar(); } }, (marcado(d.data, hr) ? '✓ ' : '') + hr.hora, mostrarMedico ? h('small', { style: 'display:block;font-weight:500;font-size:12px' }, hr.profissional.split(' ')[0]) : null)) : []))].filter(Boolean));
+        h('div', { class: 'marc-horas', role: 'radiogroup', 'aria-label': 'Horários' }, ...(d ? d.horarios.map((hr) => h('button', { class: 'marc-hora', type: 'button', role: 'radio', 'aria-checked': String(!!marcado(d.data, hr)), onclick: () => { aoEscolher(d.data, hr); pintar(); } }, (marcado(d.data, hr) ? '✓ ' : '') + hr.hora, hr.hora2 ? h('small', { style: 'display:block;font-weight:500;font-size:12.5px' }, '+ ' + hr.hora2) : null, mostrarMedico ? h('small', { style: 'display:block;font-weight:500;font-size:12px' }, hr.profissional.split(' ')[0]) : null)) : []))].filter(Boolean));
     }
     pintar();
     garantirMes(mes);   // o mês aberto pode estar só em parte carregado
@@ -645,7 +645,7 @@
       const rgMed = ctx.regraMed && ctx.regraMed.medico === st.medico && st.medico !== 'qualquer' ? ctx.regraMed : null, dataBR = (iso) => String(iso).split('-').reverse().join('/');
       const avisoRg = rgMed ? h('div', { class: 'marc-info', id: 'marcAvisoRegra' },
         rgMed.aPartirDe ? `Seu último atendimento${rgMed.ultimo ? ' foi em ' + dataBR(rgMed.ultimo) : ' nesta especialidade foi há pouco tempo'}; você pode marcar a partir de ${dataBR(rgMed.aPartirDe)}.` : null,
-        rgMed.blocos === 2 ? (rgMed.aPartirDe ? ' ' : '') + 'Por ser a sua primeira consulta com esta médica, ela ocupa 2 horários seguidos; mostramos só os dias e horários em que os dois estão livres.' : null) : null;
+        rgMed.blocos === 2 ? (rgMed.aPartirDe ? ' ' : '') + 'Por ser a sua primeira consulta com esta médica, ela ocupa 2 horários seguidos (por exemplo, 11:00 + 11:30). Cada botão mostra o início e o horário seguinte; mostramos só os dias e horários em que os dois estão livres.' : null) : null;
       const cortada = r.truncado ? h('div', { class: 'marc-aviso' }, 'Há muitos horários: mostramos só os mais próximos. Para outra data, fale com a equipe.') : null;
       const regra = r.antecedenciaHoras ? h('div', { class: 'marc-aviso' }, `Pelo site, só marcamos com pelo menos ${r.antecedenciaHoras} horas de antecedência.`, r.bloqueadosPelaRegra ? ' Os horários mais próximos só a equipe pode confirmar.' : '') : null;
       mostrar(semRegra ? 'Sem horários pelo site' : 'Escolha o dia e o horário', st.procNome + (st.slot ? '' : ''), h('div', {}, avisoDesejado, regra0, avisoRg, regra, cortada,

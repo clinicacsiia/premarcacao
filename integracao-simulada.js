@@ -196,7 +196,8 @@
   function montarDias(r, medico) {
     const rg = regraMed && medico && medico === regraMed.medico ? regraMed : null;
     const todos = r.slots.filter((x) => (!medico || medico === 'qualquer' || x.profId === medico) && (!rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe)))), por = new Map(); let bloqueadosPelaRegra = 0;
-    for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
+    const proximo = (x) => { const c = r.slots.filter((y) => y.data === x.data && y.profId === x.profId && y.unidade === x.unidade && y.min > x.min && y.min - x.min <= 30).sort((a, b) => a.min - b.min)[0]; return c ? c.hora : ''; };   // 2º bloco da primeira consulta (só para mostrar "11:00 + 11:30")
+    for (let x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (rg && rg.blocos === 2) x = Object.assign({}, x, { hora2: proximo(x) }); if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
     const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
     return { dias, bloqueadosPelaRegra, existentes: todos.length };
   }

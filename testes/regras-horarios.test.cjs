@@ -27,6 +27,11 @@ const LISTA = [mk(5, '10:00', true), mk(5, '10:20', false), mk(6, '09:00', false
     const r = await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' });
     assert.equal(JSON.stringify(horas(r)), JSON.stringify([dia(5).slice(8) + ' 10:00', dia(40).slice(8) + ' 08:00']));
   });
+  await t('primeira consulta (2 blocos): cada horário traz o 2º bloco (hora2) para a tela mostrar o par', async () => {
+    const { w } = mundo(LISTA); w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2 });
+    const r = await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' });
+    assert.equal(r.dias[0].horarios[0].hora2, '10:20');
+  });
   await t('retorno recente: só a partir da data liberada (o dia anterior some)', async () => {
     const { w } = mundo(LISTA); w.CSI_SIM.definirRegraMedico({ medico: '100', aPartirDe: dia(6) });
     const r = await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' });
