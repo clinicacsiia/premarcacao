@@ -102,7 +102,7 @@
   const naApi = async (procId) => { const o = await opcoes(); return o.consultasNaApi ? o.consultasNaApi.includes(pid(procId)) : true; };
   async function convenios_() { const o = await opcoes(); return o.convenios.map((n) => ({ id: n, nome: bonito(n) })).concat([{ id: 'OUTRO', nome: 'Outro convênio' }]); }
   // Consulta ao vivo por janelas de 15 dias (janela 0 = hoje…+14, 1 = +15…+29…; a função aceita até a janela 12 ≈ 6 meses).
-  // Cada janela tem cache de 60 s no navegador. Devolve { estado, motivo, slots, truncado, consultadoEm }.
+  // Cada janela tem cache de 15 s no navegador. Devolve { estado, motivo, slots, truncado, consultadoEm }.
   const JANELA_MAX = 12, vivo = new Map();
   async function buscarJanelas(procId, pagador, janelas) {
     const c = config();
@@ -110,7 +110,7 @@
     if (!(await naApi(procId))) return { estado: 'fora_do_escopo', motivo: 'Esta consulta é agendada apenas pela equipe.', slots: [] };
     const chamar = async (janela) => {
       const chave = pid(procId) + '|' + String(pagador).toLowerCase() + '|' + janela, c0 = vivo.get(chave);
-      if (c0 && Date.now() - c0.t < 60000) return c0.r;
+      if (c0 && Date.now() - c0.t < 15000) return c0.r;   // horários mudam o tempo todo (principalmente os de Ludmila): cache curto, igual ao da função
       const r = await (await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ consulta: pid(procId), pagador, janela, semFiltro: true }) })).json();
       if (r && r.ok) vivo.set(chave, { t: Date.now(), r });
       return r;
@@ -125,7 +125,7 @@
     for (const x of rs) for (const h of x.horarios || []) {
       const k = h.data + '|' + h.hora + '|' + (h.profissionalId || h.profissional); if (vistos.has(k)) continue; vistos.add(k);
       const [y, m, d] = h.data.split('-').map(Number), [H, M] = h.hora.split(':').map(Number), quando = new Date(Date.UTC(y, m - 1, d, H + 3, M));   // horário da Bahia (UTC-3, sem horário de verão): não depende do fuso do aparelho
-      slots.push({ data: h.data, hora: h.hora, profissional: bonito(h.profissional || 'Médico(a)'), profId: String(h.profissionalId || h.profissional || 'sem-nome'), local: '', unidade: h.unidade ? bonito(h.unidade) : 'Desenvoar', segurada: quando < limite, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), min: H * 60 + M });
+      slots.push({ data: h.data, hora: h.hora, profissional: bonito(h.profissional || 'Médico(a)'), profId: String(h.profissionalId || h.profissional || 'sem-nome'), local: '', unidade: h.unidade ? bonito(h.unidade) : 'Desenvoar', segurada: quando < limite, par: h.par === true, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), min: H * 60 + M });
     }
     return { estado: slots.length ? 'com_horarios' : 'sem_horarios', motivo: rs[0].motivo || '', slots, truncado: rs.some((x) => x.truncado), consultadoEm: rs.map((x) => x.consultadoEm).filter(Boolean).sort()[0] || new Date().toISOString() };
   }
@@ -177,8 +177,13 @@
     return nomes;
   }
   // Horários reais do Klingo, filtrados pela(s) médica(s) escolhida(s) e pela regra de antecedência.
+  // Regra do(a) médico(a) escolhido(a) (vem do servidor, em checarMedico): primeira consulta = só horários com 2 blocos seguidos (`par`);
+  // retorno recente = só a partir da data liberada. Vale só para o(a) médico(a) a que se refere.
+  let regraMed = null;
+  const definirRegraMedico = (r) => { regraMed = r && (r.blocos === 2 || r.aPartirDe) ? r : null; };
   function montarDias(r, medico) {
-    const todos = r.slots.filter((x) => !medico || medico === 'qualquer' || x.profId === medico), por = new Map(); let bloqueadosPelaRegra = 0;
+    const rg = regraMed && medico && medico === regraMed.medico ? regraMed : null;
+    const todos = r.slots.filter((x) => (!medico || medico === 'qualquer' || x.profId === medico) && (!rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe)))), por = new Map(); let bloqueadosPelaRegra = 0;
     for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
     const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
     return { dias, bloqueadosPelaRegra, existentes: todos.length };
@@ -250,7 +255,7 @@
     const dev = aparelho();
     if (!real() || !dev || !acesso || !medicoNome) return { verificado: false };
     const d = await chamarKlingo({ acao: 'checar_medico', token: dev, pessoa: acesso.pessoa || 'eu', consulta: pid(procId), medico: medicoNome }, false);
-    return d && d.ok === true && d.verificado === true ? { verificado: true, liberado: d.liberado !== false, mensagem: d.mensagem || '' } : { verificado: false };
+    return d && d.ok === true && d.verificado === true ? { verificado: true, liberado: d.liberado !== false, mensagem: d.mensagem || '', blocos: d.blocos === 2 ? 2 : 1, aPartirDe: d.retorno_recente && /^\d{4}-\d{2}-\d{2}$/.test(d.a_partir_de || '') ? d.a_partir_de : '', ultimo: /^\d{4}-\d{2}-\d{2}$/.test(d.ultimo || '') ? d.ultimo : '' } : { verificado: false };
   }
   async function marcarReal(dados, acesso, completando) {
     const dev = aparelho();
@@ -260,9 +265,9 @@
     const d = await chamarKlingo({ acao: 'marcar', token: dev, pessoa, protocolo: proto, chave, consulta: pid(dados.procId), pagador: pagadorDe(dados), slot: slotServidor(dados.slot) }, true);
     if (!d.ok) throw erroReal(d.motivo, d.mensagem, { protocolo: proto, chave, regra: d.regra, com: d.com });
     if (antigo) {
-      return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez }; });
+      return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez, hora2: d.hora2 || '' }; });
     }
-    const sol = { protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: 0, venceEm: null, real: { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez },
+    const sol = { protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: 0, venceEm: null, real: { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez, hora2: d.hora2 || '' },
       dados: Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }) };
     const l = solicitacoes(); l.unshift(sol);
     try { solicitacoesSalvar(l); }
@@ -408,5 +413,5 @@
   function solicitacaoRemover(proto) { const l = solicitacoes(), n = l.filter((x) => x.protocolo !== proto); if (n.length !== l.length) solicitacoesSalvar(n); return n.length !== l.length; }
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();
