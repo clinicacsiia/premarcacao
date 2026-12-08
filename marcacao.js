@@ -139,7 +139,6 @@
         ? [`Você tem ${hrs} para confirmar o que falta`, 'Assim que tiver os dados, entre neste link de novo e complete a pré-marcação. Passado o prazo, ela é cancelada.']
         : ['A pré-marcação não garante o horário', 'A equipe vai conferir o seu pedido e falar com você.'];
     }
-    if (['pagto', 'conv', 'plano', 'cart', 'proc'].includes(st.passo)) return [`Você tem ${hrs} para confirmar o que falta`, 'Não sabe o plano de saúde ou o produto, ou não tem a carteirinha agora? Deixe uma pré-marcação e entre neste link de novo para completar.'];
     return null;
   }
   function pintarAviso(mostrarAviso) {
