@@ -9,12 +9,12 @@ Tela inicial e identificação de quem será atendido (como antes) → **Começa
 |---|---|
 | (início) | Vai direto para a escolha da consulta: sem pergunta "O que você precisa?", sem Exame e sem "Outro assunto" (o atendente continua no botão do topo) |
 | Procedimento | Lista com busca; procedimento **desativado** (pela configuração) aparece marcado "agendado pela equipe" e segue como pré-marcação |
-| Pagamento | Particular (mostra valor), Convênio ou **Não sei** |
+| Pagamento | **Particular** ou **Convênio** (não há mais "Não sei" nesta pergunta; pedidos antigos com "Não sei" continuam sendo lidos) |
 | Convênio / Plano | Listas + **Não sei** |
-| Carteirinha | Dois botões (29/11/2026): **Tirar foto agora** (abre a câmera direto) e **Escolher da galeria**; ou "Não tenho agora" (vira pré-marcação). Antes era um botão só e alguns celulares abriam só a galeria. Só no teste: a tela do piloto (raiz) ainda tem o botão único. |
+| Carteirinha | Dois botões: **Tirar foto agora** (abre a câmera direto) e **Escolher da galeria**; ou "Não tenho agora" (vira pré-marcação). |
 | Horário | Dias e horários vindos da integração simulada; **regra de antecedência** (24 h, configurável) esconde o que é mais próximo. Abre com os próximos 45 dias; ao tocar **›** (próximo mês) o calendário **busca ao vivo no Klingo** os horários daquele mês (até ~6 meses), com aviso "Buscando ao vivo…" e "Tentar de novo" se falhar (29/11/2026) |
-| Pré-marcação | Só aparece quando não dá para concluir: **Sim/Não**, período e dias |
-| Condições | Cancelamento e remarcação, com aceite |
+| Pré-marcação | Só aparece quando não dá para concluir: **Sim/Não**; "Sim" abre o pop-up de ciência (3 passos curtos, caixa "li e estou ciente") e depois vêm período e dias. A pré-marcação só se conclui quando o paciente envia a mensagem pelo WhatsApp: o botão do resumo é **"Confirmar e enviar no WhatsApp"** (um toque confirma e abre o WhatsApp). |
+| Condições | Cancelamento e remarcação, com aceite. A 1ª linha ("A pré-marcação não garante o horário…") só aparece para pré-marcação; quem marcou direto não a vê. |
 | Resumo | Tudo com "Corrigir" em cada linha; diz se será **MARCAÇÃO** ou **PRÉ-MARCAÇÃO** |
 | Resultado | Selo verde "MARCAÇÃO confirmada" ou amarelo "PRÉ-MARCAÇÃO registrada", com protocolo |
 
@@ -29,7 +29,7 @@ Barra de progresso, Voltar/Continuar sem perder dados (o estado fica guardado), 
 ## Segurança deste ambiente
 - Dados 100% fictícios, guardados só no navegador (`teste_*`); apagar em **⚙ Configurar teste > Apagar dados do teste**.
 - A rede para o Supabase é barrada na própria página: passam **`chat_config` (leitura)** e, desde 29/11/2026 (pedido do dono: o login do teste tem de ser o mesmo que faz o cadastro completo), **a porta do acesso rápido** (`app_porta`, `app_ativo`, `app_perfil`, `app_pendencias`, `app_desbloquear`, `app_sair`). Elas só identificam a pessoa (celular + PIN) e levam à página `acesso/` deste teste, que faz o cadastro completo (nome, nascimento, filhos, CPF, PIN) no cadastro real do acesso rápido, igual à produção. Não criam conversa, pedido nem marcação. **Única exceção (25/11/2026, pedido do dono):** `integracao-simulada.js` envia cada solicitação à função `pre_marcacao_registrar` (ver abaixo), sem foto da carteirinha. Sem RPC, sem login, sem Edge Function, sem push, sem service worker. Com o **ambiente de teste ligado** (padrão), nada chega ao Klingo e nenhum aviso real é disparado. **Com o teste desligado no painel, a marcação passa a ser real** (ver a seção "Marcação REAL no Klingo" no fim).
-- Faixa laranja "AMBIENTE DE TESTE" sempre visível.
+- Faixa laranja "AMBIENTE DE TESTE": só aparece com o ambiente de teste ligado (some em produção).
 
 ## Configurar o teste (faixa laranja > ⚙)
 Antecedência (sem regra, 24, 48, 72 h) · exigir carteirinha · simular agenda fora do ar · ativar/desativar cada procedimento.
@@ -276,5 +276,14 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Atualização forçada (08/12/2026)
 - `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
-- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208e` (aparece bem pequena no canto inferior direito da tela inicial).
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208f` (aparece bem pequena no canto inferior direito da tela inicial).
 - Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.
+
+
+## Revisão de textos (08/12/2026, v20261208f)
+- Pop-up de ciência e resumo usam o mesmo nome de botão: **"Confirmar e enviar no WhatsApp"**.
+- Saiu "a equipe confere e chama você" / "falar com você": o paciente confirma enviando a mensagem pelo WhatsApp (tela "Quer deixar uma pré-marcação?" e aviso fixo do topo).
+- **Condições:** a 1ª linha da política é só de pré-marcação (`politicaPara()` em `marcacao.js`). Sem nada a completar, ela diz "envie a mensagem no WhatsApp em até N horas"; marcação direta não a vê, nem no cartão "Cancelar ou remarcar" do resultado. As horas de cancelamento e o limite de remarcações do texto vêm do servidor (`cancelamento_horas`, `max_remarcacoes`), não mais fixos.
+- Removido o resultado "Equipe avisada / Vamos chamar você no WhatsApp" (não era mais alcançável) e o aviso "O pedido fica guardado até…" (repetia o "Envie até…" do bloco do WhatsApp).
+- Pequenos: "Agendada pela equipe" (consulta é feminino); ponto final no subtítulo do pagamento; "(valor fictício de teste)" só aparece com o teste ligado.
+- **Ainda para o jurídico (não alterado):** `termos.html` e `privacidade.html` descrevem o chat antigo (assistente, foto do pedido, exames) e não citam a pré-marcação com prazo, a confirmação pelo WhatsApp (a mensagem vai com nome, telefone, consulta e convênio), a foto da carteirinha nem o registro de ciência (data/hora, fuso, aparelho, navegador).
