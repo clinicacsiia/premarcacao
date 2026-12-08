@@ -393,12 +393,12 @@
     const volta = h('button', { class: 'marc-link', type: 'button', id: 'marcCienteVoltar', onclick: () => fecharPop(true) }, 'Voltar');
     const fundo = h('div', { class: 'marc-modal marc-pop', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'marcPopTitulo' },
       h('div', {}, h('h2', { id: 'marcPopTitulo', tabindex: '-1' }, 'Antes de continuar'),
-        h('p', { class: 'marc-forte' }, 'A pré-marcação ', h('b', {}, 'não garante o horário'), '.'),
-        precisaCompletar(st)
-          ? h('div', { class: 'marc-aviso' }, h('b', {}, `Você tem ${horas} horas para confirmar o que falta.`), ' Assim que tiver os dados, entre neste link de novo e complete a pré-marcação. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.')
-          : h('div', { class: 'marc-aviso' }, 'A equipe vai conferir o seu pedido e falar com você pelo WhatsApp.'),
-        h('div', { class: 'marc-aviso', id: 'marcCienteZap' }, h('b', {}, 'Importante: '), 'no final você precisa tocar em "Enviar mensagem no WhatsApp". Sem essa mensagem, o seu agendamento não é confirmado.'),
-        causas.length ? h('div', { class: 'marc-info', style: 'font-size:15px' }, h('b', {}, 'O que falta você informar:'), h('ul', { class: 'marc-regras', style: 'margin:4px 0 0' }, ...causas.map((t) => h('li', { style: 'font-size:15px' }, t)))) : null,
+        h('p', { class: 'marc-forte' }, 'Você está fazendo uma ', h('b', {}, 'pré-marcação'), ': ela ', h('b', {}, 'não garante o horário'), '.'),
+        h('div', { class: 'marc-aviso', id: 'marcCienteZap' }, h('ol', { class: 'marc-regras', style: 'margin:0;padding-left:20px' },
+          precisaCompletar(st) ? h('li', {}, 'Complete o que falta em até ', h('b', {}, `${horas} horas`), ', senão ela é cancelada.') : null,
+          h('li', {}, 'No final, toque em ', h('b', {}, '"Enviar mensagem no WhatsApp"'), '.'),
+          h('li', {}, 'A equipe responde por lá e agenda o horário.'))),
+        causas.length && precisaCompletar(st) ? h('div', { class: 'marc-info', style: 'font-size:15px' }, h('b', {}, 'Falta: '), causas.join(', ')) : null,
         h('label', { class: 'marc-chk' }, chk, h('span', {}, 'Li as regras e estou ciente.')),
         bt, h('div', { style: 'text-align:center' }, volta)));
     const tecla = (e) => {
@@ -612,7 +612,7 @@
       const causas = pendIds(st).filter((x) => x.id !== 'medico_horario').map((x) => x.rotulo), precisa = precisaCompletar(st);
       mostrar('Quer deixar uma pré-marcação?', null, h('div', {},
         h('div', { class: 'marc-aviso' }, h('b', {}, precisa ? 'O que falta você informar:' : 'Por que não dá para marcar agora:'), h('ul', { class: 'marc-regras', style: 'margin:6px 0 0' }, ...(causas.length ? causas : [motivoPre(st)]).map((t) => h('li', {}, t))), st.cpfPend ? h('p', { class: 'sub', id: 'marcCpfPorque', style: 'margin:8px 0 0' }, textoCpf(st.cpfPend.motivo, st.ident, st.cpfPend.com) + ' Atualize em Meus dados e volte a este link.') : null,
-          h('p', { id: 'marcNaoGarante', style: 'margin:10px 0 0;font-size:15px;font-weight:600' }, 'Não garante o horário. ', precisa ? 'Vale só se você completar no prazo.' : 'A equipe confere e chama você.')),
+          h('p', { id: 'marcNaoGarante', style: 'margin:10px 0 0;font-size:15px;font-weight:600' }, 'Ela não garante o horário. ', precisa ? 'Vale só se você completar no prazo.' : 'A equipe confere e chama você.')),
         h('div', { class: 'marc-lista', role: 'radiogroup' },
           opcao({ icone: '✅', titulo: 'Sim, quero a pré-marcação', detalhe: 'Você escolhe o horário preferido', sel: st.pre.aceita === 'sim', onclick: () => { st.pre.aceita = 'sim'; salvar(); if (st.pre.ciencia) redesenhar(); else { redesenhar(); abrirCiencia(); } } }),
           opcao({ icone: '✖️', titulo: 'Não, obrigado(a)', detalhe: st.completando ? 'Continua pendente até o prazo' : 'Nada é enviado', sel: st.pre.aceita === 'nao', onclick: () => { st.pre.aceita = 'nao'; salvar(); redesenhar(); } })),

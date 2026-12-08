@@ -66,7 +66,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     c.botao('Sim, quero a pré-marcação').click(); await espera(80);
     const p = c.doc.getElementById('marcPopTitulo').parentNode.textContent.replace(/\s+/g, ' ');
     assert.ok(p.indexOf('não garante o horário') < p.indexOf('24 horas'), 'o aviso de que não garante vem antes');
-    assert.match(p, /Você tem 24 horas para confirmar o que falta/); assert.match(p, /entre neste link de novo/); assert.match(p, /cancelada/); assert.match(p, /Produto do plano/);
+    assert.match(p, /pré-marcação/); assert.match(p, /até 24 horas/); assert.match(p, /cancelada/); assert.match(p, /Enviar mensagem no WhatsApp/); assert.match(p, /agenda o horário/); assert.match(p, /Produto do plano/);
     assert.doesNotMatch(p, /equipe vai confirmar/);
   });
 
