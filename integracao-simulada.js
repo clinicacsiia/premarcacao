@@ -27,13 +27,17 @@
     { id: 'c-1472', tipo: 'consulta', nome: 'Consulta com neuropediatra', detalhe: '1 profissional', preco: null, preparo: '' },
     { id: 'c-2100', tipo: 'consulta', nome: 'Consulta pediátrica pré-natal', detalhe: '7 profissionais', preco: null, preparo: '' }
   ];
-  const politicaDe = (horas) => [
-    `A pré-marcação não garante o horário. Para mantê-la, volte ao link em até ${horas} horas e complete o que falta. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`,
-    'Você pode cancelar ou remarcar sem custo até 24 horas antes do horário marcado.',
-    'Com menos de 24 horas, o cancelamento deve ser feito pelo telefone da clínica.',
-    'Cada solicitação pode ser remarcada até 2 vezes pelo site.',
-    'Se faltar sem avisar, o horário é liberado e uma nova marcação pode precisar de confirmação da equipe.'
-  ];
+  // As horas de cancelamento e o limite de remarcações vêm do servidor (MODO); o texto acompanha, em vez de ficar fixo em "24 horas" e "2 vezes".
+  const politicaDe = (horas) => {
+    const cancel = MODO.cancelamento_horas || 24, rem = MODO.max_remarcacoes == null ? 2 : MODO.max_remarcacoes;
+    return [
+      `A pré-marcação não garante o horário. Para mantê-la, volte ao link em até ${horas} horas e complete o que falta. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`,   // só vale para PRÉ-MARCAÇÃO: a tela tira esta linha de quem marcou direto
+      `Você pode cancelar ou remarcar sem custo até ${cancel} horas antes do horário marcado.`,
+      `Com menos de ${cancel} horas, o cancelamento deve ser feito pelo telefone da clínica.`,
+      `Cada solicitação pode ser remarcada até ${rem} ${rem === 1 ? 'vez' : 'vezes'} pelo site.`,
+      'Se faltar sem avisar, o horário é liberado e uma nova marcação pode precisar de confirmação da equipe.'
+    ];
+  };
 
   /* ---------- modo: teste ou marcação REAL (função pre_marcacao_modo, só leitura, sem dado pessoal) ---------- */
   const SB_URL = 'https://nrvuynjwcgwpjdptkiay.supabase.co', PAINEL_KEY = 'sb_publishable_e2GK1YGEj06STa_ESCevow_nvtATB-y';
