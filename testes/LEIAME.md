@@ -9,6 +9,7 @@ node marcacao-real-telas.test.cjs          # telas do paciente (DOM simulado)
 node marcacao-medico.test.cjs              # tela de médicos (lista ao vivo, cadastro, atualizar)
 node regras-horarios.test.cjs            # filtro dos horários: 2 blocos seguidos (1ª consulta) e "a partir de" (retorno recente)
 node pre-marcacao-prazo.test.cjs           # aviso de 24 h, plano → produto, pop-up ao voltar ao link, dia e horário
+node pre-marcacao-completar.test.cjs      # completar: pula horário/condições se o horário segue livre; foto da carteirinha pelo WhatsApp
 node pre-marcacao-cpf.test.cjs             # problema de CPF: aviso ao responsável, pendência, Completar agora, pedidos antigos, motivo no painel
 node painel-modo-teste.test.cjs            # painel: ligar/desligar o teste e cancelar no Klingo
 node painel-agendar-klingo.test.cjs        # painel: agendar no Klingo de verdade e AVISAR quando não marca

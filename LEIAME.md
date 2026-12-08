@@ -276,7 +276,7 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Atualização forçada (08/12/2026)
 - `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
-- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208f` (aparece bem pequena no canto inferior direito da tela inicial).
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208g` (aparece bem pequena no canto inferior direito da tela inicial).
 - Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.
 
 
@@ -287,3 +287,11 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Removido o resultado "Equipe avisada / Vamos chamar você no WhatsApp" (não era mais alcançável) e o aviso "O pedido fica guardado até…" (repetia o "Envie até…" do bloco do WhatsApp).
 - Pequenos: "Agendada pela equipe" (consulta é feminino); ponto final no subtítulo do pagamento; "(valor fictício de teste)" só aparece com o teste ligado.
 - **Ainda para o jurídico (não alterado):** `termos.html` e `privacidade.html` descrevem o chat antigo (assistente, foto do pedido, exames) e não citam a pré-marcação com prazo, a confirmação pelo WhatsApp (a mensagem vai com nome, telefone, consulta e convênio), a foto da carteirinha nem o registro de ciência (data/hora, fuso, aparelho, navegador).
+
+## Completar mais curto e foto da carteirinha pelo WhatsApp (08/12/2026, v20261208g)
+- **Sem upload no site:** a etapa "Foto da carteirinha" saiu. A carteirinha não trava mais a marcação nem vira pré-marcação (some a chave `exigir_carteirinha` das configurações do teste). Com convênio, a foto é pedida **pelo WhatsApp**: o resumo avisa, e a tela final da marcação (e "Suas solicitações") traz o botão "Enviar a foto no WhatsApp" com mensagem pronta (protocolo, paciente, consulta, horário). Na pré-marcação, a mensagem e o bloco do WhatsApp já pediam o clipe 📎.
+- `dados.carteirinha` passou a significar "a foto é pedida pelo WhatsApp" (= convênio). No painel, a linha Carteirinha diz "Foto pedida pelo WhatsApp (conferir na conversa)"; o site não sabe se a foto foi enviada.
+- **Completar agora:** as condições já aceitas na pré-marcação continuam valendo (não pede o "Li e concordo" de novo) e, se o horário escolhido ainda está livre, a tela de horário é pulada e o paciente cai direto no resumo ("Conferimos a agenda agora: o horário que você escolheu continua disponível."). Se foi ocupado, volta à escolha do horário com aviso. Trocar o plano continua pedindo o médico de novo (a lista depende do plano).
+- Pedidos antigos que só faltavam a foto: "Completar agora" já vai conferir o horário e abrir o resumo.
+- Teste novo: `testes/pre-marcacao-completar.test.cjs`.
+

@@ -5,7 +5,7 @@ const R = __dirname + '/../';
 const SIM = fs.readFileSync(R + 'integracao-simulada.js', 'utf8'), MARC = fs.readFileSync(R + 'marcacao.js', 'utf8');
 const IDENT = { tipo: 'adulto', nome: 'Alisson Cruz', telefone: '(71) 99264-1845', email: 'a@x.com', irmaos: [], acesso: null };
 const CIENCIA = { em: 'x', emTexto: 'x', fuso: '', aparelho: 'x' };
-const ESTADO = (extra = {}) => ({ ident: IDENT, passo: 'pagto', hist: [], tipo: 'consulta', procId: 'c-1132', procNome: 'Consulta com pediatra', procTipo: 'consulta', procAtivo: true, medico: 'qualquer', medicoNome: 'Tanto faz', preco: null, preparo: '', pagto: '', convId: '', convNome: '', plano: '', planoId: '', cart: { anexada: false, semAgora: false, foto: '' }, slot: null, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: false, retorno: false, remarcando: '', ...extra });
+const ESTADO = (extra = {}) => ({ ident: IDENT, passo: 'pagto', hist: [], tipo: 'consulta', procId: 'c-1132', procNome: 'Consulta com pediatra', procTipo: 'consulta', procAtivo: true, medico: 'qualquer', medicoNome: 'Tanto faz', preco: null, preparo: '', pagto: '', convId: '', convNome: '', plano: '', planoId: '', slot: null, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: false, retorno: false, remarcando: '', ...extra });
 const diaFuturo = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const HORARIOS = [2, 3, 5, 9].flatMap((n) => [['08:00', 'ANA LIMA', 1], ['14:00', 'BRUNO REIS', 2]].map(([hora, p, id]) => ({ data: diaFuturo(n), hora, profissional: p, profissionalId: id, unidade: 'DESENVOAR' })));
@@ -45,8 +45,8 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const c = await cenario({ estado: {} });
     assert.equal(c.aviso(), '');
   });
-  await t('nas etapas de convênio/produto/carteirinha/consulta o aviso também não aparece', async () => {
-    for (const passo of ['conv', 'plano', 'cart', 'proc']) { const c = await cenario({ estado: { passo, pagto: 'convenio' } }); assert.equal(c.aviso(), '', passo); }
+  await t('nas etapas de convênio/produto/consulta o aviso também não aparece', async () => {
+    for (const passo of ['conv', 'plano', 'proc']) { const c = await cenario({ estado: { passo, pagto: 'convenio' } }); assert.equal(c.aviso(), '', passo); }
   });
   await t('escolheu convênio e ainda está escolhendo o plano (carteirinha ainda não enviada): o aviso NÃO aparece', async () => {
     const c = await cenario({ estado: { passo: 'conv', pagto: 'convenio' } });
