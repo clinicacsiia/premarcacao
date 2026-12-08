@@ -80,6 +80,20 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
     c.w.CSI_SIM.solicitacaoAtualizar('TESTE-1', (x) => { const w0 = x.dados.whatsapp; x.dados = { ...x.dados, plano: 'AMIL#1' }; x.dados.whatsapp = w0; });
     assert.equal(salva(c).dados.whatsapp.enviadoEm, '2026-12-08T12:00:00.000Z');
   });
+  await t('resumo: um botão só confirma a pré-marcação e abre o WhatsApp com a mensagem pronta', async () => {
+    const c = await cenario({ estado: { passo: 'resumo', ...PRE_CONV, pre: { aceita: 'sim', periodo: 'manha', dias: [], ciencia: CIENCIA }, regras: true } });
+    const aba = { location: { href: '' }, document: { body: {} }, fechada: false, close() { this.fechada = true; } }; c.w.open = () => aba;
+    const b = c.doc.getElementById('marcConfirmar'); assert.match(b.textContent, /Confirmar e enviar no WhatsApp/);
+    b.click(); await espera(2000);
+    assert.match(aba.location.href, /^https:\/\/wa\.me\/5571988887777\?text=/); assert.equal(aba.fechada, false);
+    assert.ok(salva(c).dados.whatsapp.abertoEm); assert.equal(c.doc.getElementById('marcZapPergunta').hidden, false);
+  });
+  await t('com foto da carteirinha: a mensagem avisa e a tela pede para anexar no WhatsApp; sem foto, nada disso', async () => {
+    const com = await cenario({ solicitacoes: [sol(5, {}, { carteirinha: true })] }); com.w.CSI_MARCACAO.acompanhar(); await espera(120);
+    assert.match(msgDoLink(com), /Foto da carteirinha: vou enviar aqui/); assert.match(com.doc.getElementById('marcZapFoto').textContent, /clipe/);
+    const sem = await cenario({ solicitacoes: [sol(5)] }); sem.w.CSI_MARCACAO.acompanhar(); await espera(120);
+    assert.doesNotMatch(msgDoLink(sem), /carteirinha: vou/); assert.equal(sem.doc.getElementById('marcZapFoto'), null);
+  });
   console.log(`\n${n} testes ok`);
   process.exit(process.exitCode || 0);
 })();

@@ -267,6 +267,8 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Confirmação pelo WhatsApp — fase 2 (08/12/2026)
 - Toda **pré-marcação** termina com um passo a mais: o paciente toca em **"Enviar mensagem no WhatsApp"** (abre `wa.me/<número das Configurações>` com a mensagem pronta: protocolo, paciente, telefone, consulta, médica, pagamento/convênio/plano, horário ou preferência, o que falta e o motivo). A **marcação direta** não muda.
+- No resumo da pré-marcação o botão é **"Confirmar e enviar no WhatsApp"**: registra o pedido e já abre o WhatsApp com a mensagem pronta. Se o navegador bloquear a nova aba, o botão da tela de resultado continua valendo.
+- **Foto da carteirinha:** o link do WhatsApp só leva texto e a foto não vai para o painel (fica no aparelho). Quando há foto, a mensagem avisa e a tela pede para o paciente anexá-la na conversa (clipe 📎). Foto no painel fica para depois (armazenamento privado, LGPD).
 - Depois de tocar no botão aparece **"Você enviou a mensagem?"**: **Sim, enviei** grava `dados.whatsapp.enviadoEm`; **Não enviei ainda** mantém a pendência até o prazo. O site não consegue ver o envio dentro do WhatsApp, por isso a confirmação é do paciente; a equipe confirma ao ver a mensagem chegar.
 - Pendência de envio: aparece no resumo ("Último passo"), no pop-up de ciência, no resultado ("Falta enviar a mensagem no WhatsApp"), em "Suas solicitações", no sino e no pop-up ao voltar ao link. Vale o mesmo prazo da pré-marcação (configurável). Pedido vencido sem envio continua virando "Cancelada · prazo encerrado".
 - **Estado:** nesta fase o envio é um campo (`dados.whatsapp.abertoEm` / `enviadoEm`), **sem novo status no banco**: o pedido segue `aguardando_equipe`. O campo viaja junto com o pedido para o painel, que ainda não o mostra (fase 4).
@@ -274,5 +276,5 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Atualização forçada (08/12/2026)
 - `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
-- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208d` (aparece bem pequena no canto inferior direito da tela inicial).
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208e` (aparece bem pequena no canto inferior direito da tela inicial).
 - Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.
