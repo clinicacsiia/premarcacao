@@ -7,6 +7,7 @@ cd testes && npm i --no-save jsdom@24     # só para os testes de tela
 node marcacao-real-integracao.test.cjs     # camada de integração do paciente
 node marcacao-real-telas.test.cjs          # telas do paciente (DOM simulado)
 node marcacao-medico.test.cjs              # tela de médicos (lista ao vivo, cadastro, atualizar)
+node regras-horarios.test.cjs            # filtro dos horários: 2 blocos seguidos (1ª consulta) e "a partir de" (retorno recente)
 node pre-marcacao-prazo.test.cjs           # aviso de 24 h, plano → produto, pop-up ao voltar ao link, dia e horário
 node pre-marcacao-cpf.test.cjs             # problema de CPF: aviso ao responsável, pendência, Completar agora, pedidos antigos, motivo no painel
 node painel-modo-teste.test.cjs            # painel: ligar/desligar o teste e cancelar no Klingo

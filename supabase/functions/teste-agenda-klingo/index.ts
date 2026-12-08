@@ -1,23 +1,27 @@
 // FLUXOGRAMA: entrada (POST {consulta: id do procedimento, pagador: "Particular" | operadora, janela?: 0..12} vindo do site da clínica) -> validação (origem, formato, limite por IP)
 //   -> processamento (consulta -> CBOS da especialidade liberada na API; pagador -> plano do Klingo; GET /agenda/horarios SÓ LEITURA; sem dado de paciente) -> persistência (NENHUMA: não grava no banco)
 //   -> saída ({ok, estado, horarios: [{data, hora, profissional, unidade}]}; nunca corpo de erro do Klingo)
+// Versão 1.4 — 08/12/2026 / Mudança: (1) aceita também os horários cujo PROFISSIONAL atende a consulta no catálogo (o Klingo rotula alguns horários com outro procedimento, ex.: neuropediatra 1096 em vez de 1472); (2) consultas extras só da pré-marcação (config pre_marcacao_consultas_extra); (3) cada horário traz `par` (existe o bloco seguinte, mesma médica/unidade/dia, até 30 min depois) para a primeira consulta de 2 blocos; (4) cache 60 s → 15 s. Rollback: voltar CACHE_S para 60 e remover o `par`.
 // Versão 1.3 — 29/11/2026 / Mudança: janela 0..2 (45 dias) → 0..12 (≈6 meses), para o calendário do teste buscar ao vivo o mês que a pessoa abrir. Rollback: voltar o teto de JANELA_MAX para 2.
 // Versão 1.2 — 29/11/2026 / Mudança: convênio desativado ou suspenso no painel (convenio_ativo) devolve "sem_plano/convenio_inativo" em vez de horários.
 // Versão 1.1 — 24/11/2026 (revisão): 403 do Klingo só vira "sem horário" se o texto indicar falta de médico credenciado; limite de horários 600→1500 com aviso `truncado`; devolve `profissionalId`; IP do cliente não forjável; caches com teto; "sem_plano" também em cache.
 // Versão 1.0 — 24/11/2026 / Mudança: função NOVA, só de leitura, para o ambiente de testes (/painel/testedowebchat/) mostrar os horários reais do Klingo sem abrir conversa no banco.
 //   Não marca, não reserva, não grava, não usa cota global (que grava no banco): protege o Klingo com limite por IP (20/min), cache de 60 s e janela de 14 dias.
 // Secret: KLINGO_APP_TOKEN (a mesma das outras funções). Publicada SEM exigir JWT (a chave pública do site não é JWT); a origem é conferida.
-// (Cópia fiel da versão publicada no Supabase em 08/12/2026, trazida para o repositório sem mudança de comportamento.)
+// (A versão 1.3 foi trazida do Supabase para o repositório em 08/12/2026; a 1.4 é a primeira alteração feita a partir daqui.)
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const KLINGO = "https://api-externa.klingo.app/api";
 const ORIGENS = ["https://clinicacsiia.github.io"];
 const JANELA_DIAS = 14;           // o Klingo recusa períodos maiores que 15 dias
 const JANELA_MAX = 12;            // janela 12 = dias 180…194 a partir de hoje
-const LIMITE_POR_MIN = 20, CACHE_S = 60, MAX_HORARIOS = 1500, MAX_CACHE = 500;
+const LIMITE_POR_MIN = 20, CACHE_S = 15, MAX_HORARIOS = 1500, MAX_CACHE = 500;
 const hojeBahia = () => new Date().toLocaleString("sv-SE", { timeZone: "America/Bahia" }).slice(0, 10);
 const horaBahia = () => new Date().toLocaleString("sv-SE", { timeZone: "America/Bahia" }).slice(11, 16);
 const somaDias = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const normNome = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+const semFiltroOuNao = (c: { semFiltro?: unknown } | null) => c?.semFiltro === true;
+const minutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
 const texto = (v: unknown): string | null => (v === null || v === undefined || v === "" ? null : String(v));
 
 const clienteIp = (req: Request) => {   // o cliente pode escrever o começo de x-forwarded-for; vale o IP que a plataforma informa ou o ÚLTIMO item
@@ -62,7 +66,11 @@ Deno.serve(async (req: Request) => {
 
   // 1) consulta -> especialidade liberada na API (hoje: pediatria, neurologia, radiologia). As demais são da equipe.
   const { data: esps } = await sb.from("klingo_especialidade").select("cbos, procedimentos").eq("liberada_api", true);
-  const esp = (esps ?? []).find((e: { cbos: string; procedimentos: number[] }) => e.procedimentos.includes(consulta));
+  let esp: { cbos: string } | undefined = (esps ?? []).find((e: { cbos: string; procedimentos: number[] }) => e.procedimentos.includes(consulta));
+  if (!esp) {   // consultas extras liberadas SÓ para a pré-marcação (não mexe no chat do WhatsApp): {"id da consulta": "CBOS"}
+    const { data: cf } = await sb.from("config").select("valor").eq("chave", "pre_marcacao_consultas_extra").maybeSingle();
+    try { const cb = String((JSON.parse(String((cf as { valor?: string } | null)?.valor ?? "{}")) as Record<string, unknown>)[String(consulta)] ?? "").trim(); if (/^\d{4,8}$/.test(cb)) esp = { cbos: cb }; } catch { /* config inválida: segue sem a extra */ }
+  }
   if (!esp) { const r = { ok: true, estado: "fora_do_escopo", motivo: "A API do Klingo não oferece horários desta consulta; só a equipe agenda.", horarios: [] }; podar(cache, MAX_CACHE); cache.set(chaveCache, { t: agora, corpo: r }); return json(r); }
 
   // 1b) convênio desativado ou suspenso no painel não mostra horário (mesma regra do chat real)
@@ -94,6 +102,9 @@ Deno.serve(async (req: Request) => {
   const dias = bruto?.horarios;
   if (!Array.isArray(dias)) return json({ ok: false, estado: "indisponivel", motivo: "estrutura_inesperada" });
 
+  // profissionais que atendem esta consulta no catálogo: o Klingo às vezes rotula o horário com outro procedimento
+  const { data: cat } = semFiltroOuNao(c) ? { data: [] } : await sb.from("catalogo_agenda").select("profissional").eq("procedimento_id", consulta).gte("vig_fim", hojeBahia());
+  const profsDaConsulta = new Set(((cat ?? []) as Array<{ profissional: string | null }>).map((x) => normNome(x.profissional)).filter(Boolean));
   const hoje = hojeBahia(), hora = horaBahia(), out: Array<Record<string, unknown>> = [], vistos = new Set<string>();
   const porProc: Record<string, number> = {}, semFiltro = c?.semFiltro === true;
   for (const d of dias as Record<string, unknown>[]) {
@@ -101,7 +112,7 @@ Deno.serve(async (req: Request) => {
     const proc = texto(d.procedimento);
     const nHoras = Array.isArray(d.horarios) ? d.horarios.length : d.horarios && typeof d.horarios === "object" ? Object.keys(d.horarios as object).length : 0;
     porProc[proc ?? "?"] = (porProc[proc ?? "?"] ?? 0) + nHoras;   // resumo (sem dado pessoal): quantos horários a API mandou por procedimento
-    if (!semFiltro && proc && Number(proc) !== consulta) continue;   // a API devolve vários procedimentos da especialidade; fica o da consulta escolhida
+    if (!semFiltro && proc && Number(proc) !== consulta && !profsDaConsulta.has(normNome(texto(prof?.nome)))) continue;   // a API devolve vários procedimentos da especialidade; fica o da consulta escolhida (ou de quem a atende no catálogo)
     const data = String(d.data ?? ""), lista = d.horarios;
     const horas: string[] = [];
     if (Array.isArray(lista)) for (const h of lista) { const s = typeof h === "string" ? h : String((h as Record<string, unknown>)?.hora ?? (h as Record<string, unknown>)?.horario ?? ""); if (/^\d{2}:\d{2}/.test(s)) horas.push(s.slice(0, 5)); }
@@ -114,6 +125,10 @@ Deno.serve(async (req: Request) => {
     }
   }
   out.sort((a, b) => (String(a.data) + String(a.hora)).localeCompare(String(b.data) + String(b.hora)));
+  // `par`: existe um bloco logo depois (mesma médica, unidade e dia, até 30 min) — a primeira consulta de 2 blocos só mostra estes
+  const porDia = new Map<string, number[]>();
+  for (const o of out) { const k = `${o.data}|${o.profissionalId}|${o.unidade}`; (porDia.get(k) ?? porDia.set(k, []).get(k)!).push(minutos(String(o.hora))); }
+  for (const o of out) o.par = (porDia.get(`${o.data}|${o.profissionalId}|${o.unidade}`) ?? []).some((m) => m > minutos(String(o.hora)) && m - minutos(String(o.hora)) <= 30);
   const r = { ok: true, estado: out.length ? "com_horarios" : "sem_horarios", fonte: "klingo_api", procedimentos: porProc, consultadoEm: new Date().toISOString(), inicio, fim, total: out.length, truncado: out.length > MAX_HORARIOS, horarios: out.slice(0, MAX_HORARIOS) };
   podar(cache, MAX_CACHE); cache.set(chaveCache, { t: agora, corpo: r });
   return json(r);
