@@ -127,6 +127,7 @@
 
   // Aviso fixo do prazo. Três casos: (1) no início, antes de saber se vai faltar algo; (2) pré-marcação em andamento ou sendo completada; (3) pedido que só a equipe pode concluir.
   const restanteTxt = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h2 = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h2 ? `${h2} h ${m} min` : `${m} min`; };
+  const preDecidida = (s) => !s.procAtivo || !!s.semHorario || s.pagto === NAO_SEI || (s.pagto === 'convenio' && (s.convId === NAO_SEI || s.plano === NAO_SEI || !!(s.cart && s.cart.semAgora)));
   function textoAviso() {
     if (!st) return null;
     const hrs = S.config().prazo_pre_horas + ' horas';
@@ -134,7 +135,7 @@
       const s0 = S.solicitacoes().find((x) => x.protocolo === st.completando), r = s0 && s0.venceEm ? restanteTxt(s0.venceEm) : '';
       return [r ? `Você ainda tem ${r} para confirmar o que falta` : `Você tem ${hrs} para confirmar o que falta`, 'Preencha o que falta e confirme. Se o prazo terminar, a pré-marcação é cancelada e você precisa fazer uma nova.'];
     }
-    if (motivoPre(st)) {
+    if (motivoPre(st) && preDecidida(st)) {   // só depois que a pessoa escolheu "não sei"/"sem a carteirinha agora" (ou o pedido é só da equipe); antes, a falta do dado é só a etapa ainda não preenchida
       return precisaCompletar(st)
         ? [`Você tem ${hrs} para confirmar o que falta`, 'Assim que tiver os dados, entre neste link de novo e complete a pré-marcação. Passado o prazo, ela é cancelada.']
         : ['A pré-marcação não garante o horário', 'A equipe vai conferir o seu pedido e falar com você.'];

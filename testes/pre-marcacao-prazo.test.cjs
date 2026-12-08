@@ -48,6 +48,10 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
   await t('nas etapas de convênio/produto/carteirinha/consulta o aviso também não aparece', async () => {
     for (const passo of ['conv', 'plano', 'cart', 'proc']) { const c = await cenario({ estado: { passo, pagto: 'convenio' } }); assert.equal(c.aviso(), '', passo); }
   });
+  await t('escolheu convênio e ainda está escolhendo o plano (carteirinha ainda não enviada): o aviso NÃO aparece', async () => {
+    const c = await cenario({ estado: { passo: 'conv', pagto: 'convenio' } });
+    assert.equal(c.aviso(), '');
+  });
   await t('numa venda completa (horário), o aviso de pendência não aparece', async () => {
     const c = await cenario({ estado: { passo: 'horario', pagto: 'particular' } }); await espera(250);
     assert.equal(c.aviso(), '');
