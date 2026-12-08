@@ -264,3 +264,10 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Site: `CSI_SIM.whatsapp()`, `whatsappLink(texto)`, `whatsappBonito()` e `avisoPrazoHoras()`. Se o servidor não responder, vale o último número válido guardado no aparelho e, na falta dele, o padrão (71) 99980-3806: o link nunca quebra. O rodapé, o aviso de "acesso não abriu", o chat de unidade não autorizada e o pedido LGPD já usam o número configurável.
 - Ainda fixo (texto estático, a trocar na fase 2): `sentinela.js`, `termos.html` e `privacidade.html`.
 - Próximas fases: botão "Enviar mensagem no WhatsApp" com mensagem pronta, estado `aguardando_envio_whats`, aviso de prazo chegando e coluna no painel.
+
+## Confirmação pelo WhatsApp — fase 2 (08/12/2026)
+- Toda **pré-marcação** termina com um passo a mais: o paciente toca em **"Enviar mensagem no WhatsApp"** (abre `wa.me/<número das Configurações>` com a mensagem pronta: protocolo, paciente, telefone, consulta, médica, pagamento/convênio/plano, horário ou preferência, o que falta e o motivo). A **marcação direta** não muda.
+- Depois de tocar no botão aparece **"Você enviou a mensagem?"**: **Sim, enviei** grava `dados.whatsapp.enviadoEm`; **Não enviei ainda** mantém a pendência até o prazo. O site não consegue ver o envio dentro do WhatsApp, por isso a confirmação é do paciente; a equipe confirma ao ver a mensagem chegar.
+- Pendência de envio: aparece no resumo ("Último passo"), no pop-up de ciência, no resultado ("Falta enviar a mensagem no WhatsApp"), em "Suas solicitações", no sino e no pop-up ao voltar ao link. Vale o mesmo prazo da pré-marcação (configurável). Pedido vencido sem envio continua virando "Cancelada · prazo encerrado".
+- **Estado:** nesta fase o envio é um campo (`dados.whatsapp.abertoEm` / `enviadoEm`), **sem novo status no banco**: o pedido segue `aguardando_equipe`. O campo viaja junto com o pedido para o painel, que ainda não o mostra (fase 4).
+- Ainda para a fase 3: aviso de "prazo chegando" (usa `avisoPrazoHoras()`). Ainda fixos: `sentinela.js`, `termos.html`, `privacidade.html`.
