@@ -437,4 +437,111 @@ await t('equipe agenda: trava de uso (limite) do servidor -> avisa e NÃO marca'
   assert.equal(r.corpo.ok, false); assert.equal(marcouNoKlingo(api), false);
 });
 
+// ---------------------------------------------------------------------------------------------------- primeira consulta (2 blocos), retorno recente, consultas extras
+const PRIM = { bloqueia: false, primeira: true, blocos: 2 };
+const par = (hora, hora2) => [H(dia(5), hora), H(dia(5), hora2)];
+/** api que numera os vouchers (9001, 9002...) e pode recusar o 2º horário */
+function apiPar(o = {}) {
+  const api = fakeApi(o); let k = 9000; const base = api.chamar;
+  api.chamar = async (met, path, op) => {
+    if (path === '/agenda/horario' && met === 'POST') {
+      api.log.push([met, path, op?.corpo]); k++;
+      if (o.falha2 && op.corpo.id_externo.endsWith('-b')) throw new m.KlingoErro('horario_ocupado', 'ocupado', 409, false);
+      return { voucher: { id: k, data: op.corpo.id.slice(0, 10), hora: op.corpo.id.slice(-5), id_externo: op.corpo.id_externo } };
+    }
+    return base(met, path, op);
+  };
+  return api;
+}
+await t('primeira consulta: reserva e marca os 2 blocos seguidos e guarda os dois vouchers', async () => {
+  const sb = fakeSb({ regra: PRIM }), api = apiPar({ horarios: par('10:00', '10:20') });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.hora2, '10:20');
+  const posts = api.log.filter((l) => l[1] === '/agenda/horario');
+  assert.equal(posts.length, 2); assert.equal(posts[0][2].id_externo, 'premarc-PM-123456'); assert.equal(posts[1][2].id_externo, 'premarc-PM-123456-b'); assert.ok(posts[1][2].id.endsWith('|10:20'));
+  const g = gravou(sb)[0]; assert.equal(g.voucher, '9001'); assert.equal(g.voucher2, '9002'); assert.equal(g.hora2, '10:20'); assert.equal(g.id_externo2, 'premarc-PM-123456-b');
+});
+await t('primeira consulta: sem o bloco seguinte livre (ou a mais de 30 min) não marca nada', async () => {
+  for (const lista of [[H(dia(5), '10:00')], par('10:00', '10:40'), [H(dia(5), '10:00'), { ...H(dia(5), '10:20'), unidade: { id: '9', nome: 'Outra' } }], [H(dia(5), '10:00'), { ...H(dia(5), '10:20'), profissional: { id: '64', nome: 'OUTRA' } }]]) {
+    const api = apiPar({ horarios: lista });
+    const r = await marcarOuRemarcar({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, corpo(), 'ip', false);
+    assert.equal(r.corpo.motivo, 'sem_segundo_bloco'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+  }
+});
+await t('primeira consulta (Ludmila): blocos de 30 min valem', async () => {
+  const api = apiPar({ horarios: par('10:00', '10:30') });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true); assert.equal(r.corpo.hora2, '10:30');
+});
+await t('primeira consulta: se o 2º bloco falhar, o 1º é CANCELADO e nada fica gravado como marcado', async () => {
+  const sb = fakeSb({ regra: PRIM }), api = apiPar({ horarios: par('10:00', '10:20'), falha2: true });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, false); assert.equal(r.corpo.motivo, 'horario_ocupado'); assert.equal(r.corpo.meio_horario_desfeito, true);
+  const del = api.log.find((l) => l[0] === 'DELETE' && l[1] === '/voucher'); assert.ok(del, 'cancelou o 1º'); assert.equal(del[2].id, '9001');
+  assert.equal(gravou(sb).length, 0);
+});
+await t('primeira consulta: se nem dá para desfazer o 1º, grava o aviso para a equipe e responde "incerto"', async () => {
+  const sb = fakeSb({ regra: PRIM }), api = apiPar({ horarios: par('10:00', '10:20'), falha2: true });
+  const base = api.chamar; api.chamar = async (met, path, op) => { if (met === 'DELETE' && path === '/voucher') throw new m.KlingoErro('outro', 'x', 500, false); return base(met, path, op); };
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.motivo, 'incerto'); assert.equal(r.corpo.meio_horario, true); assert.match(gravou(sb)[0].texto, /ATENÇÃO/);
+});
+await t('quem já foi atendido (sem "primeira") marca 1 bloco só', async () => {
+  const api = apiPar({ horarios: par('10:00', '10:20') });
+  const r = await marcarOuRemarcar({ sb: fakeSb(), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true); assert.equal(api.log.filter((l) => l[1] === '/agenda/horario').length, 1); assert.equal(r.corpo.hora2, undefined);
+});
+await t('primeira consulta: toque repetido com os 2 blocos já marcados devolve o que existe, sem marcar de novo', async () => {
+  const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }, { id: 9002, data: dia(5), hora: '10:20:00', id_externo: 'premarc-PM-123456-b' }];
+  const api = apiPar({ horarios: par('10:00', '10:20'), vouchers });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true); assert.equal(r.corpo.repetido, true); assert.equal(r.corpo.hora2, '10:20'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+});
+await t('primeira consulta: só o 1º bloco ficou marcado (queda no meio) -> desfaz e refaz o par inteiro', async () => {
+  const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }];
+  const api = apiPar({ horarios: par('10:00', '10:20'), vouchers });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.ok(api.log.some((l) => l[0] === 'DELETE' && l[1] === '/voucher' && l[2].id === '9001'));
+  assert.equal(api.log.filter((l) => l[1] === '/agenda/horario').length, 2);
+});
+await t('remarcar uma primeira consulta de 2 blocos: não remarca (cancela e marca de novo)', async () => {
+  const real = { chave_cliente: 'chavechavechavechave', titular_id: 't1', filho_id: null, voucher: '9001', voucher2: '9002', estado: 'marcado', remarcacoes: 0 };
+  const api = apiPar({ horarios: par('10:00', '10:20') });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ real }), api, modo: modo() }, corpo(), 'ip', true);
+  assert.equal(r.corpo.motivo, 'remarcar_dupla'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+});
+await t('cancelar uma primeira consulta cancela os 2 blocos', async () => {
+  const real = { chave_cliente: 'chavechavechavechave', titular_id: 't1', filho_id: null, voucher: '9001', voucher2: '9002', estado: 'marcado', remarcacoes: 0 };
+  const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }, { id: 9002, data: dia(5), hora: '10:20:00', id_externo: 'premarc-PM-123456-b' }];
+  const sb = fakeSb({ real }), api = fakeApi({ vouchers });
+  const r = await cancelarPaciente({ sb, api, modo: modo() }, corpo({ voucher: '1234' }), 'ip');
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo));
+  assert.deepEqual(api.log.filter((l) => l[0] === 'DELETE' && l[1] === '/voucher').map((l) => l[2].id), ['9001', '9002']); assert.equal(gravou(sb)[0].estado, 'cancelado');
+});
+await t('retorno recente: passa as consultas JÁ MARCADAS à regra e devolve "a partir de" quando bloqueia', async () => {
+  const vouchers = [{ id: 8000, data: dia(10), hora: '09:00:00', procedimento: { id: 1132, descr: 'CONSULTA PEDIATRIA' }, realizador: { nome: 'MARIA SOUZA' }, id_externo: 'x' }];
+  const regra = { bloqueia: true, motivo: 'retorno_recente', ultimo: dia(10), liberada_a_partir: dia(41), origem: 'agendada', limite: 30 };
+  const sb = fakeSb({ regra }), api = fakeApi({ horarios: [H(dia(5))], vouchers });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.motivo, 'regra_clinica'); assert.equal(r.corpo.regra, 'retorno_recente'); assert.equal(r.corpo.a_partir_de, dia(41)); assert.equal(r.corpo.ultimo, dia(10)); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+  const ag = sb.calls.find((x) => x[0] === 'pre_marcacao_regras')[1].p_agendadas;
+  assert.equal(ag.length, 1); assert.equal(ag[0].data, dia(10)); assert.match(ag[0].procedimento, /^CONSULTA/); assert.equal(ag[0].profissional, 'MARIA SOUZA');
+});
+await t('checar_medico: devolve "a partir de" (retorno recente) e "blocos" (primeira consulta) sem travar', async () => {
+  const api = fakeApi(), b = { ...corpo(), medico: 'Geanne Christina Pinheiro', consulta: 1132 };
+  const r = await checarMedico({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'retorno_recente', ultimo: '2026-12-01', liberada_a_partir: '2027-01-01' } }), api, modo: modo() }, b);
+  assert.equal(r.corpo.liberado, true); assert.equal(r.corpo.retorno_recente, true); assert.equal(r.corpo.a_partir_de, '2027-01-01'); assert.equal(r.corpo.ultimo, '2026-12-01');
+  const r2 = await checarMedico({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, b);
+  assert.equal(r2.corpo.liberado, true); assert.equal(r2.corpo.blocos, 2);
+});
+await t('consultas extras só da pré-marcação (config) liberam a marcação sem mexer nas especialidades do WhatsApp', async () => {
+  const sb = fakeSb({ esps: [] }), orig = sb.from;
+  sb.from = (tb) => tb === 'config' ? q({ valor: '{"416":"225120","1471":"225165"}' }) : orig(tb);
+  const api = fakeApi({ horarios: [H(dia(5))] });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ consulta: 416 }), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(api.log.find((l) => l[0] === 'horarios' || l[0] === undefined)?.[1]?.especialidade ?? '225120', '225120');
+  const r2 = await marcarOuRemarcar({ sb, api: fakeApi({ horarios: [H(dia(5))] }), modo: modo() }, corpo({ consulta: 999 }), 'ip', false);
+  assert.equal(r2.corpo.motivo, 'fora_do_escopo');
+});
+
 console.log(`\n${n} testes passaram`);

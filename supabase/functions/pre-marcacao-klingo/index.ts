@@ -50,6 +50,8 @@ const MSG: Record<string, string> = {
   sessao_nao_confere: "Não foi possível confirmar o seu cadastro.",
   plano_nao_resolvido: "Não foi possível usar este convênio ou plano na agenda.",
   convenio_inativo: "Este convênio não está disponível para marcação agora.",
+  remarcar_dupla: "Esta primeira consulta ocupa 2 horários seguidos. Para mudar, cancele e marque de novo.",
+  sem_segundo_bloco: "Este horário precisa de 2 blocos seguidos livres e o seguinte acabou de ser ocupado. Escolha outro.",
   fora_do_escopo: "Esta consulta é agendada apenas pela equipe.",
   regra_clinica: "Pela regra da clínica, este agendamento precisa ser feito pela equipe.",
   ja_tem_marcacao_horario: "Você já tem uma marcação neste mesmo horário.",
@@ -179,9 +181,38 @@ async function cancelarNoKlingo(c: Ctx, sessao: string, voucher: string): Promis
   return ok({ cancelado: voucher });
 }
 
+/** Segundo bloco de uma primeira consulta (voucher2): cancela junto com o primeiro. Sem voucher2, ou já cancelado no Klingo, não há o que fazer. */
+async function cancelarSegundo(c: Ctx, sessao: string, real: Record<string, unknown> | null, meus: Voucher[]): Promise<R> {
+  const v2 = real?.voucher2 ? String(real.voucher2) : null;
+  if (!v2 || !meus.some((v) => v.id === v2)) return ok({});
+  return await cancelarNoKlingo(c, sessao, v2);
+}
+
 async function gravar(c: Ctx, dados: Record<string, unknown>) {
   const { error } = await c.sb.rpc("pre_marcacao_real_gravar", { p: dados });
   return !error;
+}
+
+/** Consulta -> especialidade (CBOS) liberada para a API. Além das liberadas no cadastro (klingo_especialidade, compartilhado com o chat do WhatsApp),
+ *  vale a lista só da pré-marcação (config pre_marcacao_consultas_extra = {"id da consulta": "CBOS"}), que não mexe no chat. */
+async function especialidadeLiberada(c: Ctx, consulta: number): Promise<{ cbos: string } | null> {
+  const { data: esps } = await c.sb.from("klingo_especialidade").select("cbos, procedimentos").eq("liberada_api", true);
+  const esp = ((esps ?? []) as Array<{ cbos: string; procedimentos: number[] }>).find((e) => Array.isArray(e.procedimentos) && e.procedimentos.includes(consulta));
+  if (esp) return esp;
+  const { data: cf } = await c.sb.from("config").select("valor").eq("chave", "pre_marcacao_consultas_extra").maybeSingle();
+  try {
+    const m = JSON.parse(String((cf as { valor?: string } | null)?.valor ?? "{}")) as Record<string, unknown>;
+    const cbos = String(m[String(consulta)] ?? "").trim();
+    return /^\d{4,8}$/.test(cbos) ? { cbos } : null;
+  } catch { return null; }
+}
+/** O bloco logo depois do horário escolhido (mesma médica, unidade e dia), a no máximo 30 min de distância. Sem ele, não é "2 blocos seguidos". */
+function proximoBloco(lista: Horario[], h: Horario): Horario | undefined {
+  const min = (x: string) => { const [a, b] = x.split(":").map(Number); return a * 60 + b; };
+  const un = (x: Horario) => norm(x.unidade?.nome ?? x.unidade?.sigla);
+  return lista
+    .filter((x) => x.data === h.data && String(x.profissional?.id ?? "") === String(h.profissional?.id ?? "") && un(x) === un(h) && min(x.hora) > min(h.hora) && min(x.hora) - min(h.hora) <= 30)
+    .sort((a, b) => min(a.hora) - min(b.hora))[0];
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- paciente
@@ -299,9 +330,9 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   }
 
   // consulta -> especialidade liberada na API (as demais são só da equipe)
-  const { data: esps } = await c.sb.from("klingo_especialidade").select("cbos, procedimentos").eq("liberada_api", true);
-  const esp = ((esps ?? []) as Array<{ cbos: string; procedimentos: number[] }>).find((e) => Array.isArray(e.procedimentos) && e.procedimentos.includes(consulta));
+  const esp = await especialidadeLiberada(c, consulta);
   if (!esp) return nega("fora_do_escopo");
+  if (remarcar && real?.voucher2) return nega("remarcar_dupla");   // primeira consulta de 2 blocos: para mudar, cancela e marca de novo
   const { data: ativo } = await c.sb.rpc("convenio_ativo", { p_operadora: pagador });
   if (ativo === false) return nega("convenio_inativo");
 
@@ -331,13 +362,28 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   const h = cand.length > 1 ? (cand.find((x) => norm(x.unidade?.nome ?? x.unidade?.sigla) === norm(slot.unidade)) ?? cand[0]) : cand[0];
   if (!h) return nega("horario_ocupado");
 
-  if (!remarcar) {   // regras da clínica (primeira consulta só com atendente; retorno recente): na dúvida, a equipe decide. Vêm ANTES de criar qualquer cadastro novo.
-    const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "", p_data: slot.data, p_agendadas: null });   // "retorno recente" conta da última consulta até a DATA ESCOLHIDA (versão de 6 parâmetros que já está no banco)
+  // marcações ativas do paciente: entram na regra do retorno recente (consulta já marcada e ainda não feita conta) e na conferência de repetição
+  let ativos: Array<Record<string, unknown>> = [];
+  if (s) { try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); } }
+  const meus = ativos.map(resumoVoucher).map(dia10);
+
+  let blocos = 1;
+  if (!remarcar) {   // regras da clínica (primeira consulta; retorno recente): na dúvida, a equipe decide. Vêm ANTES de criar qualquer cadastro novo.
+    const agendadas = meus.filter((v) => v.id).map((v) => ({ data: v.data, hora: v.hora, procedimento: v.procedimento, profissional: v.profissional }));
+    const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "", p_data: slot.data, p_agendadas: agendadas });   // "retorno recente" conta da última consulta (feita OU já marcada) até a DATA ESCOLHIDA
     if (eRg) return nega("erro", {}, 500);
-    if ((rg as { bloqueia?: boolean } | null)?.bloqueia) {
-      const regra = (rg as { motivo?: string }).motivo ?? "";
-      return nega("regra_clinica", { regra, ...(MSG_REGRA[regra] ? { mensagem: MSG_REGRA[regra] } : {}) });   // o aviso diz POR QUE vai para a equipe
+    const r0 = (rg ?? {}) as { bloqueia?: boolean; motivo?: string; primeira?: boolean; blocos?: number; ultimo?: string; liberada_a_partir?: string; liberada_ate?: string | null; origem?: string; limite?: number };
+    if (r0.bloqueia) {
+      const regra = r0.motivo ?? "";
+      const extra = regra === "retorno_recente" ? { ultimo: r0.ultimo ?? null, a_partir_de: r0.liberada_a_partir ?? null, ate: r0.liberada_ate ?? null, origem: r0.origem ?? null, limite: r0.limite ?? null } : {};
+      return nega("regra_clinica", { regra, ...extra, ...(MSG_REGRA[regra] ? { mensagem: MSG_REGRA[regra] } : {}) });   // o aviso diz POR QUE vai para a equipe
     }
+    if (r0.primeira && Number(r0.blocos) >= 2) blocos = 2;   // primeira consulta com esta médica: precisa de 2 blocos seguidos
+  }
+  let h2: Horario | undefined;
+  if (blocos === 2) {
+    h2 = proximoBloco(lista, h);
+    if (!h2) return nega("sem_segundo_bloco");   // o horário seguinte já não está livre: o paciente escolhe outro
   }
 
   if (novo) {   // tudo conferido: agora (e só agora) cria o pré-cadastro no Klingo
@@ -345,16 +391,20 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
     s = n;
   }
   if (!s) return nega("erro", {}, 500);
-  let ativos: Array<Record<string, unknown>> = [];
-  if (!novo) { try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); } }
-  const meus = ativos.map(resumoVoucher).map(dia10);
   // já marcado por este mesmo pedido (resposta perdida, toque repetido): devolve o que já existe, sem marcar de novo
-  const jaDoPedido = meus.find((v) => v.idExterno?.startsWith(`premarc-${protocolo}`) && v.data === slot.data && String(v.hora ?? "") === slot.hora);
+  const doPedido = (v: Voucher) => !!v.idExterno?.startsWith(`premarc-${protocolo}`);
+  const jaDoPedido = meus.find((v) => doPedido(v) && !v.idExterno?.endsWith("-b") && v.data === slot.data && String(v.hora ?? "") === slot.hora);
   if (jaDoPedido?.id) {
-    await gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: jaDoPedido.id, id_externo: jaDoPedido.idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: Number(real?.remarcacoes ?? 0) });
-    return ok({ voucher: jaDoPedido.id, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", repetido: true });
+    const seg = h2 ? meus.find((v) => doPedido(v) && v.idExterno === `${jaDoPedido.idExterno}-b` && v.data === slot.data && String(v.hora ?? "") === h2!.hora) : null;
+    if (!h2 || seg?.id) {
+      await gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: jaDoPedido.id, id_externo: jaDoPedido.idExterno, ...(seg?.id ? { voucher2: seg.id, id_externo2: seg.idExterno, hora2: seg.hora } : {}), consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: Number(real?.remarcacoes ?? 0) });
+      return ok({ voucher: jaDoPedido.id, data: slot.data, hora: slot.hora, ...(seg?.id ? { hora2: seg.hora } : {}), profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", repetido: true });
+    }
+    // só o 1º bloco ficou marcado (queda no meio): desfaz para refazer o par inteiro, nunca fica meio horário
+    const d = await cancelarNoKlingo(c, s.token, jaDoPedido.id);
+    if (d.corpo.ok !== true) return d;
   }
-  if (meus.some((v) => v.data === slot.data && String(v.hora ?? "").slice(0, 5) === slot.hora && v.id !== (real?.voucher as string | undefined))) return nega("ja_tem_marcacao_horario");
+  if (meus.some((v) => !doPedido(v) && v.data === slot.data && String(v.hora ?? "").slice(0, 5) === slot.hora && v.id !== (real?.voucher as string | undefined))) return nega("ja_tem_marcacao_horario");
 
   let antigo: string | null = null;
   if (remarcar) {
@@ -368,8 +418,22 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   const corpo = { id: h.id, procedimento: h.procedimento ?? String(consulta), plano, email: false, id_externo: idExterno, obs: remarcar ? "Remarcado pela pré-marcação (site)" : "Marcado pela pré-marcação (site)" };
   const r = await marcarNoKlingo(c, s.token, corpo, antigo, idExterno);
   if (ehR(r)) return r;
-  const gravou = await gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: remarcar ? "Remarcado no Klingo pelo paciente." : novo ? "Marcado no Klingo pelo paciente (primeira vez: pré-cadastro criado)." : "Marcado no Klingo pelo paciente." });
-  return ok({ voucher: r.voucher.id, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", remarcacoes: n, ...(novo ? { primeira_vez: true } : {}), ...(gravou ? {} : { aviso: "registro_pendente" }) });
+  let seg: Voucher | null = null;
+  if (h2) {   // 2º bloco (mesma médica/unidade/dia). Se falhar, o 1º é cancelado: nunca fica meio horário marcado.
+    const idExterno2 = `${idExterno}-b`;
+    const r2 = await marcarNoKlingo(c, s.token, { ...corpo, id: h2.id, procedimento: h2.procedimento ?? corpo.procedimento, id_externo: idExterno2 }, null, idExterno2);
+    if (ehR(r2)) {
+      const d = await cancelarNoKlingo(c, s.token, String(r.voucher.id));
+      if (d.corpo.ok !== true) {   // não deu para desfazer agora: grava o 1º como marcado (com aviso) para a equipe ver e resolver
+        await gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: "ATENÇÃO: só o 1º bloco da primeira consulta foi marcado e não deu para desfazer; a equipe precisa cancelar ou completar." });
+        return nega("incerto", { meio_horario: true }, 502);
+      }
+      return r2.corpo.motivo === "incerto" ? r2 : nega("horario_ocupado", { meio_horario_desfeito: true });
+    }
+    seg = r2.voucher;
+  }
+  const gravou = await gravar(c, { protocolo, chave, estado: "marcado", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, ...(seg ? { voucher2: seg.id, id_externo2: `${idExterno}-b`, hora2: h2!.hora } : {}), consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: remarcar ? "Remarcado no Klingo pelo paciente." : seg ? "Primeira consulta marcada no Klingo pelo paciente (2 blocos seguidos)." : novo ? "Marcado no Klingo pelo paciente (primeira vez: pré-cadastro criado)." : "Marcado no Klingo pelo paciente." });
+  return ok({ voucher: r.voucher.id, data: slot.data, hora: slot.hora, ...(seg ? { hora2: h2!.hora, voucher2: seg.id } : {}), profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", remarcacoes: n, ...(novo ? { primeira_vez: true } : {}), ...(gravou ? {} : { aviso: "registro_pendente" }) });
 }
 
 async function cancelarPaciente(c: Ctx, b: Record<string, unknown>, ip: string): Promise<R> {
@@ -393,7 +457,10 @@ async function cancelarPaciente(c: Ctx, b: Record<string, unknown>, ip: string):
   if (!alvo?.id) return nega("voucher_nao_encontrado");
   if (alvo.data && alvo.hora && quandoMs(alvo.data, String(alvo.hora).slice(0, 5)) < Date.now() + c.modo.cancelamento_horas * 3_600_000) return nega("prazo_cancelamento");
   const r = await cancelarNoKlingo(c, s.token, alvo.id);
-  if (r.corpo.ok === true) await gravar(c, { modo: "estado", protocolo, chave, estado: "cancelado", texto: "Cancelado no Klingo pelo paciente." });
+  if (r.corpo.ok !== true) return r;
+  const r2 = await cancelarSegundo(c, s.token, real, meus);   // primeira consulta de 2 blocos: o 2º bloco sai junto
+  if (r2.corpo.ok !== true) return nega("incerto", { meio_horario: true }, 502);
+  await gravar(c, { modo: "estado", protocolo, chave, estado: "cancelado", texto: "Cancelado no Klingo pelo paciente." });
   return r;
 }
 
@@ -424,9 +491,12 @@ async function checarMedico(c: Ctx, b: Record<string, unknown>): Promise<R> {
   const i = await identidade(c, b);
   if (ehR(i)) return ok({ verificado: false });   // sem CPF/cadastro: a conferência final decide
   const { cpf, nasc } = i;
-  const { data, error } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: medico });
+  const dataEsc = dataIso(b.data);   // dia que o paciente está olhando (opcional): o retorno recente conta até ele
+  const { data, error } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: medico, p_data: dataEsc ?? null, p_agendadas: null });
   if (error) return ok({ verificado: false });
-  const rg = data as { bloqueia?: boolean; motivo?: string; dias?: number } | null;
+  const rg = data as { bloqueia?: boolean; motivo?: string; dias?: number; primeira?: boolean; blocos?: number; ultimo?: string; liberada_a_partir?: string } | null;
+  if (rg?.bloqueia && rg.motivo === "retorno_recente") return ok({ verificado: true, liberado: true, retorno_recente: true, ultimo: rg.ultimo ?? null, a_partir_de: rg.liberada_a_partir ?? null });   // não trava: a tela só mostra os dias a partir dessa data
+  if (!rg?.bloqueia && rg?.primeira && Number(rg.blocos) >= 2) return ok({ verificado: true, liberado: true, blocos: 2, dias: Number(rg.dias ?? 365) });
   if (rg?.bloqueia && rg.motivo === "primeira_consulta") return ok({ verificado: true, liberado: false, regra: "primeira_consulta", dias: Number(rg.dias ?? 90), mensagem: MSG_REGRA.primeira_consulta.replace("atendimento recente", `atendimento nos últimos ${Number(rg.dias ?? 90)} dias`) });
   return ok({ verificado: true, liberado: !rg?.bloqueia });
 }
@@ -535,7 +605,10 @@ async function cancelarEquipe(c: Ctx, req: Request, b: Record<string, unknown>):
     return ok({ cancelado: r0.voucher, ja_estava: true });
   }
   const r = await cancelarNoKlingo(c, s.token, String(r0.voucher));
-  if (r.corpo.ok === true) await gravar(c, { modo: "estado", protocolo, chave: r0.chave_cliente, estado: "cancelado", por: a.nome, texto: "Cancelado no Klingo pela equipe." });
+  if (r.corpo.ok !== true) return r;
+  const r2 = await cancelarSegundo(c, s.token, r0, meus);
+  if (r2.corpo.ok !== true) return nega("incerto", { meio_horario: true }, 502);
+  await gravar(c, { modo: "estado", protocolo, chave: r0.chave_cliente, estado: "cancelado", por: a.nome, texto: "Cancelado no Klingo pela equipe." });
   return r;
 }
 
