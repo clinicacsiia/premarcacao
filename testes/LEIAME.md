@@ -16,6 +16,7 @@ node painel-indicadores.test.cjs          # painel: aba Indicadores (números, p
 node painel-whatsapp-config.test.cjs     # painel: número do WhatsApp e prazos nas Configurações
 node marcacao-whatsapp-config.test.cjs    # site: número vindo do servidor, padrão seguro e cópia no aparelho
 node pre-marcacao-whatsapp-envio.test.cjs # fase 2: botão do WhatsApp, mensagem pronta, "Você enviou?" e pendência de envio
+node atualizacao-forcada.test.cjs        # versão antiga abre a nova sozinha (site e painel), uma vez por versão
 node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, mãe, CPF repetido, Meus dados
 ./rodar-funcao.sh                          # função de servidor pre-marcacao-klingo (precisa de Node 22+)
 ```
