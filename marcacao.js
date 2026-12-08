@@ -68,6 +68,7 @@
     if (d.procNome) l.push('Consulta: ' + d.procNome);
     l.push('Médico(a): ' + (d.slot && d.slot.profissional ? d.slot.profissional : d.medico && d.medico !== 'qualquer' && d.medicoNome ? d.medicoNome : 'tanto faz'));
     l.push('Pagamento: ' + (d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' ? 'Convênio' + (d.convenio && d.convId !== NAO_SEI ? ' ' + d.convenio : ' (não sei qual)') + (d.plano && d.plano !== NAO_SEI ? ' · plano ' + d.plano : '') : 'Não sei'));
+    if (d.carteirinha) l.push('Foto da carteirinha: vou enviar aqui na conversa.');
     if (d.slot) l.push('Horário desejado: ' + quandoTxt(d.slot));
     else if (pref.periodo || (pref.dias && pref.dias.length)) l.push('Preferência: ' + ({ manha: 'manhã', tarde: 'tarde', qualquer: 'qualquer período' }[pref.periodo] || '') + (pref.dias && pref.dias.length ? ' · ' + pref.dias.join(', ') : ''));
     if (d.pendencias && d.pendencias.length) l.push('Ainda falta informar: ' + d.pendencias.join('; '));
@@ -84,7 +85,7 @@
         h('button', { class: 'marc-bt sec', type: 'button', id: 'marcZapNaoBt', style: 'flex:1', onclick: () => { nao.hidden = false; } }, 'Não enviei ainda')), nao);
     const link = h('a', { class: 'marc-bt verde', id: 'marcZapBt', href: S.whatsappLink(mensagemWhats(x)), target: '_blank', rel: 'noopener', style: 'display:block;text-align:center;text-decoration:none;box-sizing:border-box',
       onclick: () => { pergunta.hidden = false; try { S.solicitacaoAtualizar(proto, (y) => { y.dados.whatsapp = Object.assign({}, y.dados.whatsapp, { abertoEm: new Date().toISOString() }); }); } catch { /* sem espaço: a pergunta continua na tela */ } } }, '💬 Enviar mensagem no WhatsApp');
-    return h('div', { class: 'marc-aviso', id: 'marcZapBloco' }, h('b', {}, 'Falta um passo: '), 'envie a mensagem para a clínica no WhatsApp para confirmar o seu agendamento. A mensagem já vai pronta, é só tocar em enviar.' + (x.venceEm ? ' Envie até ' + prazoTxt(x.venceEm) + '.' : ''), h('div', { style: 'margin-top:10px' }, link), pergunta);
+    return h('div', { class: 'marc-aviso', id: 'marcZapBloco' }, h('b', {}, 'Falta um passo: '), 'envie a mensagem para a clínica no WhatsApp para confirmar o seu agendamento. A mensagem já vai pronta, é só tocar em enviar.' + (x.venceEm ? ' Envie até ' + prazoTxt(x.venceEm) + '.' : ''), x.dados && x.dados.carteirinha ? h('p', { id: 'marcZapFoto', style: 'margin:8px 0 0' }, h('b', {}, '📎 Envie também a foto da carteirinha: '), 'na conversa do WhatsApp, toque no clipe e escolha a foto.') : null, h('div', { style: 'margin-top:10px' }, link), pergunta);
   }
   const completo = {
     proc: (s) => !!s.procId, medico: (s) => !!s.medico, pagto: (s) => !!s.pagto, conv: (s) => !!s.convId, plano: (s) => !!s.plano,
@@ -670,11 +671,11 @@
         h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {},
           lin('Paciente', id.tipo === 'filho' ? id.nomeCrianca : id.nome), id.tipo === 'filho' ? lin('Responsável', id.nome) : null, lin('Contato', id.telefone + ' · ' + id.email),
           lin('Pagamento', pagtoTxt, 'pagto'), lin('Consulta', st.procNome, 'proc'), lin(pre ? 'Médico(a) de interesse' : 'Médico(a)', st.slot ? st.slot.profissional : (!st.medico || st.medico === 'qualquer') ? 'Tanto faz' : st.medicoNome, 'medico'),
-          aplica.cart(st) ? lin('Carteirinha', st.cart.anexada ? 'Foto enviada' : 'Não enviada', 'cart') : null,
+          aplica.cart(st) ? lin('Carteirinha', st.cart.anexada ? (pre ? 'Foto anexada · envie no WhatsApp' : 'Foto anexada') : 'Não enviada', 'cart') : null,
           lin(pre ? (st.slot ? 'Horário desejado' : 'Preferência') : 'Data e horário', quando + (pre && st.slot ? ' (provisório)' : ''), pre ? (st.slot || st.pre.periodo ? 'prefer' : 'pre') : 'horario')))),
-        pre ? h('div', { class: 'marc-info', id: 'marcResumoZap' }, h('b', {}, 'Último passo: '), 'depois de confirmar, toque em ', h('b', {}, '"Enviar mensagem no WhatsApp"'), ' para a clínica confirmar o seu agendamento.') : null,
+        pre ? h('div', { class: 'marc-info', id: 'marcResumoZap' }, h('b', {}, 'Último passo: '), 'ao confirmar, o WhatsApp abre com a mensagem pronta. É só tocar em enviar para a clínica confirmar o seu agendamento.', aplica.cart(st) && st.cart.anexada ? ' Depois, toque no clipe 📎 e envie também a foto da carteirinha.' : '') : null,
         pre ? h('div', { class: 'marc-aviso', id: 'marcResumoPendencias' }, precisaCompletar(st) ? [h('b', {}, 'Falta você informar: '), pendencias(st).join('; '), '.'] : [h('b', {}, 'A equipe vai conferir: '), motivoPre(st)]) : null),
-        { botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar, style: 'flex:0 0 34%' }, 'Voltar'), h('button', { class: 'marc-bt verde', type: 'button', id: 'marcConfirmar', onclick: confirmar }, pre ? 'Confirmar pré-marcação' : 'Confirmar marcação')] });
+        { botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar, style: 'flex:0 0 34%' }, 'Voltar'), h('button', { class: 'marc-bt verde', type: 'button', id: 'marcConfirmar', onclick: pre ? confirmarComWhats : () => confirmar() }, pre ? '💬 Confirmar e enviar no WhatsApp' : 'Confirmar marcação')] });
     }
   };
   function redesenhar() { const y = corpo ? corpo.scrollTop : 0; desenhar(); if (corpo) corpo.scrollTop = y; }   // para quem toca numa opção de lista longa: a tela não volta ao topo
@@ -772,7 +773,20 @@
     erro(textoReal(f) + (f.motivo === 'incerto' ? '' : ' O seu horário atual continua valendo.'));
   }
 
-  async function confirmar() {
+  // Pré-marcação: um toque só confirma e abre o WhatsApp. A aba é aberta já no toque (depois da espera o navegador bloquearia).
+  async function confirmarComWhats() {
+    const aba = window.open('', '_blank');
+    if (aba) { try { aba.opener = null; aba.document.title = 'Abrindo o WhatsApp…'; aba.document.body.textContent = 'Abrindo o WhatsApp…'; } catch { /* só o texto de espera */ } }
+    let usada = false;
+    const abrirZap = (s) => {   // sem aba (bloqueada), o botão verde da tela seguinte continua valendo
+      if (!aba || !faltaEnvio(s)) return s;
+      aba.location.href = S.whatsappLink(mensagemWhats(s)); usada = true;
+      try { S.solicitacaoAtualizar(s.protocolo, (y) => { y.dados.whatsapp = Object.assign({}, y.dados.whatsapp, { abertoEm: new Date().toISOString() }); }); } catch { return s; }
+      return S.solicitacoes().find((x) => x.protocolo === s.protocolo) || s;
+    };
+    try { await confirmar(abrirZap); } finally { if (aba && !usada) aba.close(); }
+  }
+  async function confirmar(abrirZap = (s) => s) {
     const b = document.getElementById('marcConfirmar'); if (b) { b.disabled = true; b.textContent = 'Enviando…'; }
     const { acesso: _acesso, ...identSemAcesso } = st.ident || {}, quemMarca = (st.ident && st.ident.acesso) || (ctx.ident && ctx.ident.acesso) || null;   // quem é a pessoa do acesso vai só à função de marcação; não vai nos dados do pedido
     const pre = !!motivoPre(st), dados = { paciente: identSemAcesso, procId: st.procId, procNome: st.procNome, medico: st.medico, medicoNome: st.medicoNome, pagto: st.pagto, convenio: st.convNome, convId: st.convId, plano: st.plano, planoId: st.planoId, carteirinha: st.cart.anexada, fotoCart: st.cart.foto || '', slot: st.slot, preferencia: pre ? st.pre : null, pendencias: pre ? pendencias(st) : [], pendIds: pre ? pendIds(st).map((x) => x.id) : [], estado: pre ? (() => { const e = JSON.parse(JSON.stringify(st)); delete e.hist; delete e.completando; delete e.remarcando; e.cart.foto = ''; return e; /* a foto fica só em dados.fotoCart (não duplica) */ })() : null };
@@ -791,10 +805,10 @@
           limpar(); const id1 = st.ident; st = novo(id1); fimTela('ok', s, false, 'completada'); return;
         }
         const s = S.solicitacaoAtualizar(proto, (x) => { const w0 = x.dados && x.dados.whatsapp; x.dados = dados; if (w0) x.dados.whatsapp = w0; x.motivo = pre ? motivoPre(st) : ''; if (pronto) { x.status = 'marcado'; x.tipo = 'marcacao'; x.completadaEm = new Date().toISOString(); } });
-        limpar(); const id0 = st.ident; st = novo(id0); fimTela(pronto ? 'ok' : 'pre', s, false, pronto ? 'completada' : 'parcial'); return;
+        limpar(); const id0 = st.ident; st = novo(id0); fimTela(pronto ? 'ok' : 'pre', pronto ? s : abrirZap(s), false, pronto ? 'completada' : 'parcial'); return;
       }
       const s = await S.marcar(dados, { preMarcacao: pre, motivo: pre ? motivoPre(st) : '', acesso: quemMarca });
-      limpar(); const id = st.ident; st = novo(id); fimTela(pre ? 'pre' : 'ok', s);
+      limpar(); const id = st.ident; st = novo(id); fimTela(pre ? 'pre' : 'ok', pre ? abrirZap(s) : s);
     } catch (e) {
       if (e && e.real) { if (st && st.remarcando) falhaRemarcar(e.real, b); else falhaReal(e.real, b); return; }
       if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } erro(e && e.codigo === 'armazenamento' ? semEspaco() : 'Não foi possível concluir agora. Tente de novo.'); }
