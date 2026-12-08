@@ -255,5 +255,25 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - **Horários sempre frescos:** cache da função e da tela de 60 s → 15 s. `teste-agenda-klingo` v1.4 também aceita horários cuja médica atende a consulta no catálogo (o Klingo rotula a neuropediatra Geanne como 1096, não 1472) e devolve `par` em cada horário.
 - **SQL:** `supabase/pre-marcacao-regras-v2.sql` (backup das funções, colunas `voucher2/id_externo2/hora2`, modo `blocos`, `pre_marcacao_regras` de 6 parâmetros, ativação e desfazer comentados).
 - **Ordem para ligar (cada passo só com "pode aplicar"):** 1) rodar o SQL (partes 0, C, B, A); 2) publicar `teste-agenda-klingo`, `teste-opcoes-klingo` e `pre-marcacao-klingo`; 3) publicar a tela (`integracao-simulada.js`, `marcacao.js`); 4) ativar a config (extras, 365 dias, modo `blocos`). Desfazer: bloco "Voltar ao que era" no fim do SQL.
-- **Pendências deliberadas (decidir depois):** lembrete automático no WhatsApp para a foto da carteirinha; criança sem CPF bloqueando o pedido. A dupla reserva com voucher real nunca foi testada contra o Klingo (só reserva/liberação), então o primeiro teste real deve ser com cadastro de teste combinado.
+- **Pendências deliberadas (decidir depois):** lembrete automático no WhatsApp para a foto da carteirinha; criança sem CPF bloqueando o pedido; **revisar a lista de motivos que ainda mandam o pedido para a equipe e achar uma solução para as próprias pessoas resolverem, já sabendo das regras novas (2 blocos na primeira consulta, retorno recente com data liberada, consultas extras)**. A dupla reserva com voucher real nunca foi testada contra o Klingo (só reserva/liberação), então o primeiro teste real deve ser com cadastro de teste combinado.
 - **Limpeza:** apagar a função `teste-reserva-klingo` (hoje só um stub) no painel do Supabase e trocar o `ia_segredo`.
+
+## Pedidos parados com a equipe: levantamento e solução combinada (08/12/2026)
+Levantamento feito só por leitura no banco (sem nomes nem telefones) dos 23 pedidos de 07/12/2026: **18 não estavam marcados** (14 abertos, 3 cancelados, 1 vencido); 4 já marcados e 1 resolvido pela equipe.
+- **Ninguém é marcado sozinho.** O sistema não marca pela pessoa; quem tem pendência registrada (CPF, carteirinha) continua do ponto em que parou em **Completar agora**, e quem não tem pendência (primeira consulta, retorno recente) precisa fazer uma marcação nova. Hoje **não há aviso fora do app** (só o pop-up ao voltar ao link); o lembrete por WhatsApp continua pendência deliberada.
+- **Limite do histórico de 365 dias:** a regra de primeira consulta usa `consulta_feita` (CPF + nascimento, por médica), que só tem atendimentos **desde ~30/08/2026**. Testados e sem histórico anterior: relatórios #14637 e #15162 (a partir de ~01/09) e #14024/#14025 (consulta por paciente; o #14025 **não traz o médico**). Quem foi atendida antes aparece como "primeira vez" e só vê horários de **2 blocos** (não é barrada). A conferência "já foi atendida pela médica?" é feita pela atendente, conversando com a família.
+- **Solução aplicada a cada pedido (manual, pelo painel; nenhuma mensagem automática):**
+
+| Grupo | Qtd | O que a equipe faz |
+|---|---|---|
+| Primeira consulta com a médica da lista (abertos) | 5 | Chama no WhatsApp, confirma se já foi atendida e marca em **Marcar este horário no Klingo** (esse botão não aplica as regras de primeira consulta/retorno; a equipe decide). |
+| Consulta que só a equipe agenda | 3 | Marca pelo painel, do mesmo jeito. |
+| Retorno recente | 2 abertos + 1 vencido | Anota a data de liberação no pedido (17/12, 20/12/2026 e 04/01/2027); nessa data chama e marca. |
+| CPF já no cadastro | 1 | Modelo **Pedir o que falta**; a pessoa toca em Completar agora e o pedido vira marcação. |
+| Sem CPF no cadastro | 2 | Mesmo modelo, pedindo o CPF em Meus dados; depois a equipe marca se for consulta só da equipe. |
+| Falta a foto da carteirinha | 1 | Modelo **Pedir o que falta** pedindo a foto; ao enviar, vira marcação. |
+| Cancelados | 3 | Nada a fazer; se a pessoa voltar a pedir, a equipe marca pelo painel. |
+
+- **Regras comuns:** quem não resolver no prazo do pedido (24 h) sai da fila e a equipe só retoma se a pessoa chamar. Não foi conferido se há horário livre no Klingo para cada pedido.
+- **Pedidos novos:** valem as regras já no ar (2 blocos na primeira consulta, data de liberação no retorno recente, pendência com prazo para CPF e carteirinha).
+- **Fica para decidir depois:** lembrete automático por WhatsApp para quem pode marcar ou está perto da data de liberação; relatório do Klingo com histórico por médica, se a clínica conseguir um.
