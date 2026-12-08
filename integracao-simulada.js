@@ -8,7 +8,7 @@
      disponibilidade()     ~ chat_horarios / chat-agenda-api   (HOJE: horários REAIS do Klingo ao vivo, pela função teste-agenda-klingo, só leitura)
      marcar()              ~ chat_horario_escolher + klingo-executar   (aqui NUNCA chama o Klingo)
      solicitacoes*()       ~ app_pedidos / "Acompanhe seus pedidos"
-   Regras de negócio (antecedência, ativação de exames, exigência de carteirinha, política) ficam na CONFIG, não na tela. */
+   Regras de negócio (antecedência, ativação de exames, política) ficam na CONFIG, não na tela. */
 (function () {
   'use strict';
   const K_CFG = 'teste_marc_config_v1', K_SOL = 'teste_marc_solicitacoes_v1';
@@ -64,10 +64,9 @@
 
   /* ---------- configuração (o que a diretoria vai ajustar) ---------- */
   const CFG_PADRAO = {
-    prazo_pre_horas: 24,             // regra configurável: quanto tempo o PACIENTE tem para voltar ao link e completar uma pré-marcação (plano, produto, carteirinha, médico e horário)
+    prazo_pre_horas: 24,             // regra configurável: quanto tempo o PACIENTE tem para voltar ao link e completar uma pré-marcação (plano, produto, médico e horário)
     antecedencia_horas: 24,          // regra configurável: horário com menos que isso só pela equipe (pré-marcação)
     exames_inativos: [],   // ativação/desativação por procedimento: inativo = só pré-marcação
-    exigir_carteirinha: true,        // convênio exige foto da carteirinha para marcar
     simular_falha: false,            // simula a integração fora do ar
     politica: politicaDe(24)
   };

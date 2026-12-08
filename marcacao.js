@@ -21,9 +21,9 @@
   const quandoTxt = (slot) => `${dataBonita(slot.data)} às ${slot.hora}`;           // "sábado, 5 de dezembro às 09:30" (um só jeito de escrever dia e hora em todas as telas)
 
   /* ---------- estado (nada se perde ao avançar, voltar ou corrigir) ---------- */
-  const novo = (ident) => ({ ident, passo: 'pagto', hist: [], tipo: 'consulta', procId: '', procNome: '', procTipo: '', procAtivo: true, medico: '', medicoNome: '', preco: null, preparo: '', pagto: '', convId: '', convNome: '', plano: '', planoId: '', cart: { anexada: false, semAgora: false, foto: '' }, slot: null, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: false, retorno: false, remarcando: '' });
+  const novo = (ident) => ({ ident, passo: 'pagto', hist: [], tipo: 'consulta', procId: '', procNome: '', procTipo: '', procAtivo: true, medico: '', medicoNome: '', preco: null, preparo: '', pagto: '', convId: '', convNome: '', plano: '', planoId: '', slot: null, semHorario: '', pre: { aceita: '', periodo: '', dias: [], ciencia: null }, regras: false, retorno: false, remarcando: '' });
   let st = null, ctx = { catalogo: null };
-  const salvar = () => { try { localStorage.setItem(K_EST, JSON.stringify(st)); } catch { try { const c = JSON.parse(JSON.stringify(st)); c.cart.foto = ''; localStorage.setItem(K_EST, JSON.stringify(c)); } catch { /* ignora */ } } };
+  const salvar = () => { try { localStorage.setItem(K_EST, JSON.stringify(st)); } catch { /* ignora */ } };
   const limpar = () => { try { localStorage.removeItem(K_EST); } catch { /* ignora */ } };
 
   /* ---------- regras (a tela só pergunta; quem decide é aqui + a configuração da integração) ---------- */
@@ -34,7 +34,6 @@
     if (s.pagto === 'convenio') {
       if (s.convId === NAO_SEI) return 'Falta informar o plano de saúde.';
       if (s.plano === NAO_SEI) return 'Falta informar o produto do plano.';
-      if (c.exigir_carteirinha && !s.cart.anexada) return 'Falta enviar a foto da carteirinha.';
     }
     return '';
   };
@@ -48,7 +47,6 @@
     if (s.pagto === 'convenio') {
       if (s.convId === NAO_SEI) l.push({ id: 'convenio', rotulo: 'Plano de saúde' });
       else if (s.plano === NAO_SEI) l.push({ id: 'plano', rotulo: 'Produto do plano' });
-      else if (c.exigir_carteirinha && !s.cart.anexada) l.push({ id: 'carteirinha', rotulo: 'Foto da carteirinha' });
     }
     if ((l.length || s.semHorario) && !s.slot) l.push({ id: 'medico_horario', rotulo: 'Médico(a) e horário' });
     return l;
@@ -87,6 +85,19 @@
       onclick: () => { pergunta.hidden = false; try { S.solicitacaoAtualizar(proto, (y) => { y.dados.whatsapp = Object.assign({}, y.dados.whatsapp, { abertoEm: new Date().toISOString() }); }); } catch { /* sem espaço: a pergunta continua na tela */ } } }, '💬 Enviar mensagem no WhatsApp');
     return h('div', { class: 'marc-aviso', id: 'marcZapBloco' }, h('b', {}, 'Falta um passo: '), 'envie a mensagem para a clínica no WhatsApp para confirmar o seu agendamento. A mensagem já vai pronta, é só tocar em enviar.' + (x.venceEm ? ' Envie até ' + prazoTxt(x.venceEm) + '.' : ''), x.dados && x.dados.carteirinha ? h('p', { id: 'marcZapFoto', style: 'margin:8px 0 0' }, h('b', {}, '📎 Envie também a foto da carteirinha: '), 'na conversa do WhatsApp, toque no clipe e escolha a foto.') : null, h('div', { style: 'margin-top:10px' }, link), pergunta);
   }
+  // Marcação feita com convênio: a foto da carteirinha é pedida pelo WhatsApp (o site não recebe foto). Só abre a conversa com a mensagem pronta.
+  const pedeFoto = (x) => !!x && !!x.dados && x.dados.pagto === 'convenio';
+  function mensagemFotoWhats(x) {
+    const d = x.dados || {}, p = d.paciente || {}, l = ['Olá! Fiz uma marcação pelo site e vou enviar a foto da carteirinha do convênio.', '', 'Protocolo: ' + x.protocolo];
+    l.push(p.tipo === 'filho' ? 'Paciente: ' + (p.nomeCrianca || '') + ' (responsável: ' + (p.nome || '') + ')' : 'Paciente: ' + (p.nome || ''));
+    if (d.procNome) l.push('Consulta: ' + d.procNome);
+    if (d.slot) l.push('Horário: ' + quandoTxt(d.slot));
+    return l.join('\n');
+  }
+  function blocoFotoZap(x) {
+    return h('div', { class: 'marc-aviso', id: 'marcFotoZapBloco' }, h('b', {}, 'Envie a foto da carteirinha: '), 'toque no botão para abrir o WhatsApp da clínica e, na conversa, toque no clipe 📎 e escolha a foto da frente da carteirinha.',
+      h('div', { style: 'margin-top:10px' }, h('a', { class: 'marc-bt verde', id: 'marcFotoZapBt', href: S.whatsappLink(mensagemFotoWhats(x)), target: '_blank', rel: 'noopener', style: 'display:block;text-align:center;text-decoration:none;box-sizing:border-box' }, '💬 Enviar a foto no WhatsApp')));
+  }
   // Condições mostradas ao paciente. A 1ª linha da política é só da PRÉ-MARCAÇÃO: quem marcou direto não a vê; e, se não falta nada a informar, o que resta é enviar o WhatsApp.
   function politicaPara(pre, precisa) {
     const c = S.config(), p = c.politica.slice();
@@ -96,7 +107,7 @@
   }
   const completo = {
     proc: (s) => !!s.procId, medico: (s) => !!s.medico, pagto: (s) => !!s.pagto, conv: (s) => !!s.convId, plano: (s) => !!s.plano,
-    cart: (s) => s.cart.anexada || s.cart.semAgora, horario: (s) => !!s.slot || !!s.semHorario,
+    horario: (s) => !!s.slot || !!s.semHorario,
     pre: (s) => !!s.pre.aceita, prefer: (s) => !!s.slot || !!s.pre.periodo, regras: (s) => s.regras, resumo: () => false
   };
   completo.pre2 = completo.pre;
@@ -104,15 +115,14 @@
     proc: () => true, medico: () => true, pagto: () => true,   // médica: com pré-marcação vira "médica de interesse"
     conv: (s) => s.pagto === 'convenio',
     plano: (s) => s.pagto === 'convenio' && s.convId && s.convId !== NAO_SEI,
-    cart: (s) => s.pagto === 'convenio' && s.convId !== NAO_SEI && s.plano !== NAO_SEI && S.config().exigir_carteirinha,
     horario: (s) => !motivoAntesDoHorario(s) && (!s.semHorario || s.passo === 'horario'),   // já decidiu pela pré-marcação (sem médica/horário): pula a etapa
     pre: (s) => !!motivoAntesDoHorario(s),                                  // não sabe plano/convênio: confirma a pré-marcação ANTES de escolher consulta
     pre2: (s) => !motivoAntesDoHorario(s) && !!s.semHorario,                // sabia tudo, mas não achou horário
     prefer: (s) => !!motivoPre(s) && s.pre.aceita === 'sim',                // médica já foi perguntada; falta o período/dias desejados
     regras: () => true, resumo: () => true
   };
-  const ORDEM = ['pagto', 'conv', 'plano', 'cart', 'pre', 'proc', 'medico', 'horario', 'pre2', 'prefer', 'regras', 'resumo'];
-  const NOMES = { proc: 'Consulta', medico: 'Médico(a)', pagto: 'Pagamento', conv: 'Plano de saúde', plano: 'Produto', cart: 'Carteirinha', horario: 'Horário', pre: 'Pré-marcação', pre2: 'Pré-marcação', prefer: 'Preferências', regras: 'Condições', resumo: 'Resumo' };
+  const ORDEM = ['pagto', 'conv', 'plano', 'pre', 'proc', 'medico', 'horario', 'pre2', 'prefer', 'regras', 'resumo'];
+  const NOMES = { proc: 'Consulta', medico: 'Médico(a)', pagto: 'Pagamento', conv: 'Plano de saúde', plano: 'Produto', horario: 'Horário', pre: 'Pré-marcação', pre2: 'Pré-marcação', prefer: 'Preferências', regras: 'Condições', resumo: 'Resumo' };
   const aplicaveis = () => ORDEM.filter((p) => aplica[p](st));
 
   /* ---------- casca da tela ---------- */
@@ -135,7 +145,7 @@
 
   // Aviso fixo do prazo. Três casos: (1) no início, antes de saber se vai faltar algo; (2) pré-marcação em andamento ou sendo completada; (3) pedido que só a equipe pode concluir.
   const restanteTxt = (iso) => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return ''; const h2 = Math.floor(ms / 3600e3), m = Math.floor((ms % 3600e3) / 60e3); return h2 ? `${h2} h ${m} min` : `${m} min`; };
-  const preDecidida = (s) => !s.procAtivo || !!s.semHorario || s.pagto === NAO_SEI || (s.pagto === 'convenio' && (s.convId === NAO_SEI || s.plano === NAO_SEI || !!(s.cart && s.cart.semAgora)));
+  const preDecidida = (s) => !s.procAtivo || !!s.semHorario || s.pagto === NAO_SEI || (s.pagto === 'convenio' && (s.convId === NAO_SEI || s.plano === NAO_SEI));
   function textoAviso() {
     if (!st) return null;
     const hrs = S.config().prazo_pre_horas + ' horas';
@@ -143,7 +153,7 @@
       const s0 = S.solicitacoes().find((x) => x.protocolo === st.completando), r = s0 && s0.venceEm ? restanteTxt(s0.venceEm) : '';
       return [r ? `Você ainda tem ${r} para confirmar o que falta` : `Você tem ${hrs} para confirmar o que falta`, 'Preencha o que falta e confirme. Se o prazo terminar, a pré-marcação é cancelada e você precisa fazer uma nova.'];
     }
-    if (motivoPre(st) && preDecidida(st)) {   // só depois que a pessoa escolheu "não sei"/"sem a carteirinha agora" (ou o pedido é só da equipe); antes, a falta do dado é só a etapa ainda não preenchida
+    if (motivoPre(st) && preDecidida(st)) {   // só depois que a pessoa escolheu "não sei" (ou o pedido é só da equipe); antes, a falta do dado é só a etapa ainda não preenchida
       return precisaCompletar(st)
         ? [`Você tem ${hrs} para confirmar o que falta`, 'Volte a este link com os dados. Passado o prazo, ela é cancelada.']
         : ['A pré-marcação não garante o horário', 'Para confirmar, você envia uma mensagem à clínica no WhatsApp.'];
@@ -248,7 +258,6 @@
     if (p === 'pagto' && !st.pagto) return 'Escolha Particular ou Convênio.';
     if (p === 'conv' && !st.convId) return 'Escolha o plano de saúde, ou toque em "Não sei".';
     if (p === 'plano' && !st.plano) return 'Escolha o produto, ou toque em "Não sei".';
-    if (p === 'cart' && !completo.cart(st)) return 'Envie a foto da carteirinha ou toque em "Não tenho agora".';
     if (p === 'horario' && !completo.horario(st)) return 'Escolha um dia e um horário, ou toque em "Nenhum desses horários serve".';
     if ((p === 'pre' || p === 'pre2') && !st.pre.aceita) return 'Responda Sim ou Não.';
     if ((p === 'pre' || p === 'pre2') && st.pre.aceita === 'sim' && !st.pre.ciencia) return 'Toque no botão vermelho “Estou ciente” para continuar.';
@@ -257,7 +266,7 @@
     return '';
   }
   // Mudou algo que invalida o que vem depois? Limpa só o dependente (o resto fica guardado).
-  const invalidarHorario = () => { st.slot = null; st.semHorario = ''; };
+  const invalidarHorario = () => { st.slot = null; st.semHorario = ''; delete st.avisoResumo; };
 
   /* ---------- médicos para escolher ----------
      Primeiro pelo pagador real. Se o convênio/plano não devolve ninguém (ex.: o Klingo não tem médico credenciado para aquele plano),
@@ -507,7 +516,7 @@
         ...d.lista.map((x) => opcao({ icone: '👩‍⚕️', titulo: x.nome, detalhe: x.horarios ? pl(x.horarios, 'horário disponível', 'horários disponíveis') : 'Sem horário livre agora', off: !x.horarios, sel: st.medico === x.id, onclick: () => set(x.id, x.nome) }))), barraAtualizar(d)), { botoes: botoesPadrao(), foco: false });
     },
     pagto() {
-      const o = (v, ic, t, d) => opcao({ icone: ic, titulo: t, detalhe: d, sel: st.pagto === v, onclick: () => { st.pagto = v; if (v !== 'convenio') { st.convId = ''; st.convNome = ''; st.plano = ''; st.planoId = ''; st.cart = { anexada: false, semAgora: false, foto: '' }; } invalidarHorario(); st.medico = ''; st.medicoNome = ''; salvar(); redesenhar(); } });
+      const o = (v, ic, t, d) => opcao({ icone: ic, titulo: t, detalhe: d, sel: st.pagto === v, onclick: () => { st.pagto = v; if (v !== 'convenio') { st.convId = ''; st.convNome = ''; st.plano = ''; st.planoId = ''; } invalidarHorario(); st.medico = ''; st.medicoNome = ''; salvar(); redesenhar(); } });
       const part = st.pagto === 'particular' && st.preco != null ? h('div', { class: 'marc-info' }, `Valor particular de ${st.procNome}: `, h('b', {}, dinheiro(st.preco)), S.modoReal() ? '.' : ' (valor fictício de teste).') : null;
       mostrar('Como será o pagamento?', `Atendimento ${st.ident.tipo === 'filho' ? 'para ' + (st.ident.nomeCrianca || 'a criança') : 'para você'}.`, h('div', {}, h('div', { class: 'marc-lista', role: 'radiogroup' },
         o('particular', '💳', 'Particular', 'Pago direto à clínica'), o('convenio', '🏥', 'Convênio', 'Plano de saúde')), part), { botoes: botoesPadrao() });
@@ -515,7 +524,7 @@
     async conv() {
       if (!ctx.convenios) { mostrar('Qual é o seu plano de saúde?', '', h('div', { class: 'marc-lista' }, h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }) }); ctx.convenios = await S.convenios(); }
       if (st.passo !== 'conv') return;
-      const set = (id, nome) => { if (st.convId !== id) { st.plano = ''; st.planoId = ''; st.cart = { anexada: false, semAgora: false, foto: '' }; invalidarHorario(); st.medico = ''; st.medicoNome = ''; } st.convId = id; st.convNome = nome; salvar(); if (id === NAO_SEI) continuar(); else redesenhar(); };   // "Não sei" já segue para a pré-marcação
+      const set = (id, nome) => { if (st.convId !== id) { st.plano = ''; st.planoId = ''; invalidarHorario(); st.medico = ''; st.medicoNome = ''; } st.convId = id; st.convNome = nome; salvar(); if (id === NAO_SEI) continuar(); else redesenhar(); };   // "Não sei" já segue para a pré-marcação
       mostrar('Qual é o seu plano de saúde?', 'Escolha o plano. Na próxima etapa você escolhe o produto.', h('div', { class: 'marc-lista', role: 'radiogroup' },
         ...ctx.convenios.map((c) => opcao({ icone: '🏥', titulo: c.nome, sel: st.convId === c.id, onclick: () => set(c.id, c.nome) })),
         opcao({ icone: '❓', titulo: 'Não sei', detalhe: `Faça uma pré-marcação e volte a este link em até ${S.config().prazo_pre_horas} horas para informar`, sel: st.convId === NAO_SEI, onclick: () => set(NAO_SEI, 'Não sei') })), { botoes: botoesPadrao(), foco: false });
@@ -523,7 +532,7 @@
     async plano() {
       const nomeConv = st.convNome, op = st.convId;
       let refrescar = () => {};   // escolher um plano só repinta a lista: a tela não volta ao topo
-      const escolher = (valor, rotulo) => { if (st.planoId !== valor || st.plano !== rotulo) { invalidarHorario(); st.medico = ''; st.medicoNome = ''; } /* a foto da carteirinha continua valendo */ st.planoId = valor; st.plano = rotulo; salvar(); refrescar(); };
+      const escolher = (valor, rotulo) => { if (st.planoId !== valor || st.plano !== rotulo) { invalidarHorario(); st.medico = ''; st.medicoNome = ''; } st.planoId = valor; st.plano = rotulo; salvar(); refrescar(); };
       const naoSei = opcao({ icone: '❓', titulo: 'Não sei agora', detalhe: `Faça uma pré-marcação e volte a este link em até ${S.config().prazo_pre_horas} horas para informar`, sel: st.plano === NAO_SEI, onclick: () => { st.plano = NAO_SEI; st.planoId = ''; invalidarHorario(); st.medico = ''; st.medicoNome = ''; salvar(); continuar(); } });   // já segue para a pré-marcação
       mostrar('Qual é o seu produto?', `Plano: ${nomeConv}. Carregando os produtos…`, h('div', { class: 'marc-lista' }, h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false });
       const primeira = await S.planos(op, '');
@@ -548,32 +557,6 @@
       pintar(primeira, '');
       mostrar('Qual é o seu produto?', `Plano: ${nomeConv}. O produto está escrito na carteirinha.`, h('div', {}, busca, nota, lista, h('div', { class: 'marc-lista', style: 'margin-top:10px' }, naoSei)), { botoes: botoesPadrao(), foco: false });
     },
-    cart() {
-      // Dois botões, porque só "image/*" deixa o celular escolher sozinho (em alguns abre só a galeria): um abre a CÂMERA direto (capture), o outro a galeria/arquivos.
-      const entrada = h('input', { type: 'file', accept: 'image/*', capture: 'environment', id: 'marcFoto', style: 'position:absolute;left:-9999px', 'aria-label': 'Tirar foto da carteirinha', tabindex: '-1' });
-      const galeria = h('input', { type: 'file', accept: 'image/*', id: 'marcFotoGaleria', style: 'position:absolute;left:-9999px', 'aria-label': 'Escolher foto da carteirinha na galeria', tabindex: '-1' });
-      const prev = st.cart.foto ? h('img', { class: 'marc-foto', src: st.cart.foto, alt: 'Foto da carteirinha enviada' }) : null;
-      const lerFoto = (ent) => {
-        const f = ent.files && ent.files[0]; if (!f) return;
-        const rd = new FileReader();
-        rd.onload = () => {
-          const im = new Image();
-          im.onload = () => { const e = Math.min(1, 720 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * e); c.height = Math.round(im.height * e); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); st.cart = { anexada: true, semAgora: false, foto: c.toDataURL('image/jpeg', .7) }; invalidarHorario(); salvar(); desenhar(); };
-          im.onerror = () => erro('Não foi possível ler essa imagem. Tente outra foto.'); im.src = rd.result;
-        };
-        rd.readAsDataURL(f);
-        ent.value = '';   // permite escolher de novo a mesma foto
-      };
-      entrada.addEventListener('change', () => lerFoto(entrada));
-      galeria.addEventListener('change', () => lerFoto(galeria));
-      mostrar('Foto da carteirinha', 'Envie uma foto da frente da carteirinha do convênio.', h('div', {},
-        prev,
-        h('div', { class: 'marc-foto-bts' },
-          h('button', { class: 'marc-bt', id: 'marcFotoCamera', type: 'button', onclick: () => entrada.click() }, st.cart.anexada ? '📷 Tirar outra foto' : '📷 Tirar foto agora'),
-          h('button', { class: 'marc-bt sec', id: 'marcFotoGal', type: 'button', onclick: () => galeria.click() }, st.cart.anexada ? '🖼 Escolher outra da galeria' : '🖼 Escolher da galeria')), entrada, galeria,
-        st.cart.anexada ? null : h('button', { class: 'marc-link', type: 'button', onclick: () => { st.cart.semAgora = true; salvar(); continuar(); } }, 'Não tenho agora'),
-        st.cart.semAgora && !st.cart.anexada ? h('div', { class: 'marc-aviso' }, `Sem a foto, você faz uma pré-marcação e tem ${S.config().prazo_pre_horas} horas para voltar a este link e enviá-la.`) : null), { botoes: botoesPadrao() });
-    },
     async horario() {
       const carregando = () => mostrar('Escolha o dia e o horário', `${st.procNome}`, h('div', { 'aria-busy': 'true' }, h('p', { class: 'sub' }, 'Consultando horários disponíveis…'), h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false });
       carregando();
@@ -594,14 +577,18 @@
       if (st.avisoHorario) { avisoDesejado = h('div', { class: 'marc-aviso' }, st.avisoHorario + ' Escolha outro horário.'); delete st.avisoHorario; salvar(); }
       if (st.slotDesejado) {
         const sd = st.slotDesejado, dd0 = r.dias.find((x) => x.data === sd.data), ach = dd0 && dd0.horarios.find((x) => x.hora === sd.hora && x.profissional === sd.profissional);
-        if (ach) { st.slot = { data: sd.data, hora: sd.hora, unidade: ach.unidade, profissional: ach.profissional, local: ach.local, profId: ach.profId }; avisoDesejado = h('div', { class: 'marc-info' }, 'O horário que você escolheu continua disponível. Confirme abaixo.'); }
+        if (ach) {
+          st.slot = { data: sd.data, hora: sd.hora, unidade: ach.unidade, profissional: ach.profissional, local: ach.local, profId: ach.profId };
+          if (st.completando && st.retorno) { delete st.slotDesejado; st.avisoResumo = 'Conferimos a agenda agora: o horário que você escolheu continua disponível.'; salvar(); continuar(); return; }   // completando e o horário segue livre: vai direto ao resumo
+          avisoDesejado = h('div', { class: 'marc-info' }, 'O horário que você escolheu continua disponível. Confirme abaixo.');
+        }
         else avisoDesejado = h('div', { class: 'marc-aviso' }, `O horário que você escolheu (${quandoTxt(sd)}) não está mais disponível. Escolha outro.`);
         delete st.slotDesejado; salvar();
       }
       const proc0 = st.procId, med0 = st.medico, pag0 = pagador(st), porMes = S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null;
       const cal = semRegra ? null : calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregarMes: porMes, carregadoAte: r.carregadoAte, buscaAte: r.buscaAte,
         marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
-        aoEscolher: (data, hr) => { st.slot = { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; st.semHorario = ''; salvar(); erro(''); } });
+        aoEscolher: (data, hr) => { st.slot = { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; st.semHorario = ''; delete st.avisoResumo; salvar(); erro(''); } });
       const regra0 = h('div', { class: 'marc-info' }, 'Horários de ' + (st.medico === 'qualquer' ? 'todos(as)' : st.medicoNome) + (r.consultadoEm ? ' · atualizados às ' + new Date(r.consultadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''));
       const rgMed = ctx.regraMed && ctx.regraMed.medico === st.medico && st.medico !== 'qualquer' ? ctx.regraMed : null, dataBR = (iso) => String(iso).split('-').reverse().join('/');
       const avisoRg = rgMed ? h('div', { class: 'marc-info', id: 'marcAvisoRegra' },
@@ -678,9 +665,10 @@
         h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {},
           lin('Paciente', id.tipo === 'filho' ? id.nomeCrianca : id.nome), id.tipo === 'filho' ? lin('Responsável', id.nome) : null, lin('Contato', id.telefone + ' · ' + id.email),
           lin('Pagamento', pagtoTxt, 'pagto'), lin('Consulta', st.procNome, 'proc'), lin(pre ? 'Médico(a) de interesse' : 'Médico(a)', st.slot ? st.slot.profissional : (!st.medico || st.medico === 'qualquer') ? 'Tanto faz' : st.medicoNome, 'medico'),
-          aplica.cart(st) ? lin('Carteirinha', st.cart.anexada ? (pre ? 'Foto anexada · envie no WhatsApp' : 'Foto anexada') : 'Não enviada', 'cart') : null,
           lin(pre ? (st.slot ? 'Horário desejado' : 'Preferência') : 'Data e horário', quando + (pre && st.slot ? ' (provisório)' : ''), pre ? (st.slot || st.pre.periodo ? 'prefer' : 'pre') : 'horario')))),
-        pre ? h('div', { class: 'marc-info', id: 'marcResumoZap' }, h('b', {}, 'Último passo: '), 'ao confirmar, o WhatsApp abre com a mensagem pronta. É só tocar em enviar para a clínica confirmar o seu agendamento.', aplica.cart(st) && st.cart.anexada ? ' Depois, toque no clipe 📎 e envie também a foto da carteirinha.' : '') : null,
+        st.avisoResumo ? h('div', { class: 'marc-info', id: 'marcResumoHorarioOk' }, st.avisoResumo) : null,
+        !pre && st.pagto === 'convenio' ? h('div', { class: 'marc-info', id: 'marcResumoFoto' }, h('b', {}, 'Carteirinha: '), 'depois de confirmar, você envia a foto da carteirinha pelo WhatsApp da clínica.') : null,
+        pre ? h('div', { class: 'marc-info', id: 'marcResumoZap' }, h('b', {}, 'Último passo: '), 'ao confirmar, o WhatsApp abre com a mensagem pronta. É só tocar em enviar para a clínica confirmar o seu agendamento.', st.pagto === 'convenio' ? ' Depois, toque no clipe 📎 e envie também a foto da carteirinha.' : '') : null,
         pre ? h('div', { class: 'marc-aviso', id: 'marcResumoPendencias' }, precisaCompletar(st) ? [h('b', {}, 'Falta você informar: '), pendencias(st).join('; '), '.'] : [h('b', {}, 'A equipe vai conferir: '), motivoPre(st)]) : null),
         { botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar, style: 'flex:0 0 34%' }, 'Voltar'), h('button', { class: 'marc-bt verde', type: 'button', id: 'marcConfirmar', onclick: pre ? confirmarComWhats : () => confirmar() }, pre ? '💬 Confirmar e enviar no WhatsApp' : 'Confirmar marcação')] });
     }
@@ -796,7 +784,7 @@
   async function confirmar(abrirZap = (s) => s) {
     const b = document.getElementById('marcConfirmar'); if (b) { b.disabled = true; b.textContent = 'Enviando…'; }
     const { acesso: _acesso, ...identSemAcesso } = st.ident || {}, quemMarca = (st.ident && st.ident.acesso) || (ctx.ident && ctx.ident.acesso) || null;   // quem é a pessoa do acesso vai só à função de marcação; não vai nos dados do pedido
-    const pre = !!motivoPre(st), dados = { paciente: identSemAcesso, procId: st.procId, procNome: st.procNome, medico: st.medico, medicoNome: st.medicoNome, pagto: st.pagto, convenio: st.convNome, convId: st.convId, plano: st.plano, planoId: st.planoId, carteirinha: st.cart.anexada, fotoCart: st.cart.foto || '', slot: st.slot, preferencia: pre ? st.pre : null, pendencias: pre ? pendencias(st) : [], pendIds: pre ? pendIds(st).map((x) => x.id) : [], estado: pre ? (() => { const e = JSON.parse(JSON.stringify(st)); delete e.hist; delete e.completando; delete e.remarcando; e.cart.foto = ''; return e; /* a foto fica só em dados.fotoCart (não duplica) */ })() : null };
+    const pre = !!motivoPre(st), dados = { paciente: identSemAcesso, procId: st.procId, procNome: st.procNome, medico: st.medico, medicoNome: st.medicoNome, pagto: st.pagto, convenio: st.convNome, convId: st.convId, plano: st.plano, planoId: st.planoId, carteirinha: st.pagto === 'convenio', slot: st.slot, preferencia: pre ? st.pre : null, pendencias: pre ? pendencias(st) : [], pendIds: pre ? pendIds(st).map((x) => x.id) : [], estado: pre ? (() => { const e = JSON.parse(JSON.stringify(st)); delete e.hist; delete e.completando; delete e.remarcando; return e; })() : null };
     try {
       await S.modo(true);   // o administrador pode ter mudado o interruptor: vale o modo de AGORA
       if (st.remarcando) {
@@ -846,6 +834,7 @@
         tipo === 'pre' && d.slot ? h('tr', {}, h('td', {}, 'Horário desejado'), h('td', {}, h('b', {}, `${quandoTxt(d.slot)} (provisório)`))) : null,
         h('tr', {}, h('td', {}, tipo === 'ok' ? 'Data e horário' : 'Situação'), h('td', {}, h('b', {}, tipo === 'ok' && d.slot ? quandoTxt(d.slot) : solPrecisa(s) ? 'Pendente: falta você completar' : tipo === 'pre' && !zapEnviado(s) ? 'Falta enviar a mensagem no WhatsApp' : 'Aguardando confirmação da equipe'))))) ) : null,
       tipo === 'ok' && s && s.real && s.real.hora2 ? h('div', { class: 'marc-info', id: 'marcDoisBlocos' }, 'Esta primeira consulta ocupa 2 horários seguidos: ' + (d && d.slot ? d.slot.hora : '') + ' e ' + s.real.hora2 + '. Para mudar, cancele e marque de novo.') : null,
+      tipo === 'ok' && pedeFoto(s) ? blocoFotoZap(s) : null,
       tipo === 'ok' && s && s.real && s.real.primeiraVez ? h('div', { class: 'marc-aviso', id: 'marcPrimeiraVez' }, h('b', {}, 'Primeira vez na clínica: '), 'criamos o seu pré-cadastro. A recepção completa os seus dados quando você chegar. Chegue 15 minutos antes e leve um documento com foto' + (d && d.pagto === 'convenio' ? ' e a carteirinha do convênio' : '') + '.') : null,
       tipo === 'pre' && s ? blocoWhats(s, () => fimTela('pre', S.solicitacoes().find((x) => x.protocolo === s.protocolo) || s)) : null,
       tipo === 'pre' && solPrecisa(s) && s.venceEm ? h('div', { class: 'marc-aviso', id: 'marcPrazoFinal' }, h('b', {}, 'Você tem até ' + prazoTxt(s.venceEm) + ' para confirmar o que falta.'), ' Volte a este link, toque em Acompanhar e depois em Completar agora. Se o prazo passar, o pedido é cancelado e você precisa fazer uma nova pré-marcação.') : null,
@@ -861,17 +850,16 @@
   /* ---------- acompanhamento ---------- */
   const prazoTxt = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const faltam = (iso) => { const r = restanteTxt(iso); return r ? 'faltam ' + r : 'prazo encerrado'; };
-  const ALVO = { pagamento: 'pagto', convenio: 'conv', plano: 'plano', carteirinha: 'cart', medico_horario: 'medico', procedimento: 'proc' };
+  const ALVO = { pagamento: 'pagto', convenio: 'conv', plano: 'plano', medico_horario: 'medico', procedimento: 'proc' };
   // Reabre a pré-marcação no primeiro item que falta, com tudo o que já foi preenchido.
   function completar(s) {
     if (!s.venceEm || Date.parse(s.venceEm) < Date.now() || !s.dados.estado) return;
-    st = JSON.parse(JSON.stringify(s.dados.estado)); ctx.ident = ctx.ident || st.ident; if (s.dados.fotoCart && st.cart) st.cart.foto = s.dados.fotoCart; st.hist = []; st.completando = s.protocolo; st.retorno = true; st.regras = false;
+    st = JSON.parse(JSON.stringify(s.dados.estado)); ctx.ident = ctx.ident || st.ident; st.hist = []; st.completando = s.protocolo; st.retorno = true; delete st.avisoResumo;   // as condições já aceitas na pré-marcação continuam valendo
     if (st.slot) { st.slotDesejado = st.slot; st.slot = null; }   // o horário escolhido na pré-marcação é conferido de novo ao completar (pode ter sido ocupado)
     const ids = s.dados.pendIds || [];
     if (ids.includes('pagamento')) { st.pagto = ''; st.convId = ''; st.convNome = ''; st.plano = ''; st.planoId = ''; }
     if (ids.includes('convenio')) { st.convId = ''; st.convNome = ''; st.plano = ''; st.planoId = ''; }
     if (ids.includes('plano')) { st.plano = ''; st.planoId = ''; }
-    if (ids.includes('carteirinha')) st.cart.semAgora = false;
     if (ids.includes('medico_horario')) { st.semHorario = ''; st.slot = null; st.medico = ''; st.medicoNome = ''; }
     const cp = ids.includes('cpf') ? st.cpfPend : null;   // CPF: tira a pendência e o motivo antigo; o servidor confere o cadastro de novo na hora de marcar
     if (ids.includes('cpf')) { st.cpfPend = null; st.semHorario = ''; }
@@ -918,6 +906,7 @@
       return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), (s.status === 'aguardando_equipe' || s.status === 'aviso_equipe') && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, s.status === 'aviso_equipe' ? 'Faltou informar: ' : 'Falta você informar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')), encerra ? h('div', { style: 'margin-top:10px' }, h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: () => apagarSolicitacao(s) }, 'Apagar da lista')) : null, S.modoReal() && s.tipo === 'marcacao' && !s.real && (s.status === 'marcado' || s.status === 'confirmado_equipe') ? h('p', { class: 'sub', style: 'margin:6px 0 0;color:#8c1d18' }, 'Marcação de teste: não vale na clínica.') : null,
         pend && s.venceEm ? h('p', { class: 'marc-prazo-cartao', style: 'margin:6px 0;font-size:15px;font-weight:700;color:' + (venceu ? '#8c1d18' : '#6e4700') }, venceu ? 'O prazo terminou em ' + prazoTxt(s.venceEm) + ' e esta pré-marcação foi cancelada. Para marcar, faça uma nova.' : 'Você tem até ' + prazoTxt(s.venceEm) + ' para completar (' + faltam(s.venceEm) + ').') : null,
         faltaEnvio(s) || (zapEnviado(s) && s.status === 'aguardando_equipe' && !venceu) ? blocoWhats(s, () => acompanhar()) : null,
+        pode && pedeFoto(s) ? blocoFotoZap(s) : null,
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
           pend && !venceu && s.dados.estado ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => completar(s) }, 'Completar agora') : null,
           venceu && ctx.ident ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => { st = novo(ctx.ident); salvar(); abrirCasca(); desenhar(); } }, 'Fazer uma nova pré-marcação') : null,
@@ -962,7 +951,7 @@
     if (semAgora) { alert('Para remarcar este pedido, fale com a equipe: faltam dados do convênio ou do plano.'); return; }
     st = novo(d.paciente);
     Object.assign(st, { tipo: proc.tipo, procId: proc.id, procNome: proc.nome, procTipo: proc.tipo, preco: proc.preco, preparo: proc.preparo, pagto: d.pagto, convNome: d.convenio || '', convId, plano: d.plano || '', planoId: d.planoId || '',
-      cart: { anexada: !!d.carteirinha || s.status === 'confirmado_equipe', semAgora: false, foto: '' }, remarcando: s.protocolo, passo: 'horario', regras: true, medico: 'qualquer', medicoNome: 'Tanto faz' });
+      remarcando: s.protocolo, passo: 'horario', regras: true, medico: 'qualquer', medicoNome: 'Tanto faz' });
     ctx.ident = ctx.ident || d.paciente; abrirCasca(); desenhar();
   }
 
@@ -978,7 +967,7 @@
     const sw = (rot, chave, id) => { const i = h('input', { type: 'checkbox', id, checked: !!c[chave] }); i.addEventListener('change', () => S.configSalvar({ [chave]: i.checked })); return h('label', { class: 'l' }, rot, i); };
     const ex = (p) => { const i = h('input', { type: 'checkbox', checked: p.ativo, 'aria-label': p.nome }); i.addEventListener('change', () => { const atual = S.config().exames_inativos.filter((x) => x !== p.id); S.configSalvar({ exames_inativos: i.checked ? atual : atual.concat(p.id) }); ctx.catalogo = null; }); return h('label', { class: 'l' }, p.nome, i); };
     fundo.append(h('div', {}, h('h2', {}, 'Configurações do teste'), h('p', { class: 'sub' }, 'Ajustes só deste ambiente. Servem para apresentar cada regra à diretoria.'),
-      h('label', { class: 'l' }, 'Antecedência mínima (regra das 24 h)', ant), h('label', { class: 'l' }, 'Prazo para completar a pré-marcação', pz), sw('Convênio exige foto da carteirinha', 'exigir_carteirinha', 'cfgCart'), sw('Simular agenda (Klingo) fora do ar', 'simular_falha', 'cfgFalha'),
+      h('label', { class: 'l' }, 'Antecedência mínima (regra das 24 h)', ant), h('label', { class: 'l' }, 'Prazo para completar a pré-marcação', pz), sw('Simular agenda (Klingo) fora do ar', 'simular_falha', 'cfgFalha'),
       h('h2', { style: 'margin-top:16px' }, 'Procedimentos ativos para marcação'), ...cat.map(ex),
       h('div', { style: 'display:flex;gap:8px;margin-top:16px;flex-wrap:wrap' },
         h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: () => { if (confirm('Apagar solicitações e estado deste teste?')) { S.solicitacoesApagarTudo(); limpar(); S.configRestaurar(); ctx.catalogo = null; st = null; fundo.remove(); if (raiz) raiz.hidden = true; document.body.classList.remove('marc-aberta'); atualizarEntrada(); } } }, 'Apagar dados do teste'),
