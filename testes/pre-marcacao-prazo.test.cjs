@@ -41,13 +41,12 @@ async function cenario({ estado, solicitacoes, abrir = true } = {}) {
 let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok  -', nome); } catch (e) { console.log('FALHOU -', nome, '\n  ', e.stack.split('\n').slice(0, 4).join('\n')); process.exitCode = 1; } };
 
 (async () => {
-  await t('no início (pagamento) o aviso "Você tem 24 horas para confirmar o que falta" já está à vista', async () => {
+  await t('no início (pagamento) o aviso de 24 horas NÃO aparece', async () => {
     const c = await cenario({ estado: {} });
-    assert.match(c.aviso(), /Você tem 24 horas para confirmar o que falta/); assert.match(c.aviso(), /entre neste link de novo/);
+    assert.equal(c.aviso(), '');
   });
-  await t('o aviso acompanha o prazo configurado (não fica fixo em 24)', async () => {
-    const c = await cenario({ estado: {} }); c.w.CSI_SIM.configSalvar({ prazo_pre_horas: 48 }); c.w.CSI_MARCACAO.abrir(IDENT); await espera(100);
-    assert.match(c.aviso(), /Você tem 48 horas para confirmar o que falta/);
+  await t('nas etapas de convênio/produto/carteirinha/consulta o aviso também não aparece', async () => {
+    for (const passo of ['conv', 'plano', 'cart', 'proc']) { const c = await cenario({ estado: { passo, pagto: 'convenio' } }); assert.equal(c.aviso(), '', passo); }
   });
   await t('numa venda completa (horário), o aviso de pendência não aparece', async () => {
     const c = await cenario({ estado: { passo: 'horario', pagto: 'particular' } }); await espera(250);
