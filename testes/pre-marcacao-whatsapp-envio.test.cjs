@@ -69,7 +69,7 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
   await t('pedido já enviado ou fora do prazo não pede a mensagem', async () => {
     const enviado = sol(5, {}, { pendencias: [], pendIds: [], whatsapp: { enviadoEm: new Date().toISOString() } }), vencido = sol(-1, { protocolo: 'TESTE-2' });
     const c = await cenario({ solicitacoes: [enviado, vencido] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
-    assert.equal(c.doc.getElementById('marcZapBt'), null); assert.match(c.texto(), /Mensagem enviada · aguardando a equipe/);
+    assert.equal(c.doc.getElementById('marcZapBt'), null); assert.match(c.texto(), /Mensagem enviada · a equipe vai verificar a disponibilidade/);
   });
   await t('ao voltar ao link: o pop-up de pendência traz o botão do WhatsApp quando só falta enviar', async () => {
     const c = await cenario({ solicitacoes: [sol(5, {}, { pendencias: [], pendIds: [], estado: null })], abrir: false }); c.w.CSI_MARCACAO.avisarRetorno(); await espera(80);

@@ -18,5 +18,7 @@ node marcacao-whatsapp-config.test.cjs    # site: número vindo do servidor, pad
 node pre-marcacao-whatsapp-envio.test.cjs # fase 2: botão do WhatsApp, mensagem pronta, "Você enviou?" e pendência de envio
 node atualizacao-forcada.test.cjs        # versão antiga abre a nova sozinha (site e painel), uma vez por versão
 node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, mãe, CPF repetido, Meus dados
+node status-klingo-paciente.test.cjs      # status real do Klingo na tela do paciente (marcado, confirmado, atendido, cancelado; sem Remarcar/Cancelar quando a equipe marcou no Klingo)
+node --experimental-strip-types sync-jornada-klingo.test.mjs   # leitura do relatório 14359: filtros pelo nome, janelas, colunas por título (Node 22+)
 ./rodar-funcao.sh                          # função de servidor pre-marcacao-klingo (precisa de Node 22+)
 ```
