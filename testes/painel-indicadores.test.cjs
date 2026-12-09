@@ -75,17 +75,22 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.equal(dl, 'ontem: 1');   // hoje ainda não acabou: só mostra o número de ontem, sem seta
     assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /Pedidos por dia · 14 dias/);
   });
-  await t('"Agora": fila, consultas de amanhã e atalho que abre a lista filtrada', async () => {
+  await t('o bloco "Agora" (sem atendimento, em contato, vencendo, consultas hoje/amanhã) não existe mais', async () => {
     const c = await cenario(); await abrirInd(c);
-    assert.equal(kpi(c, 'Sem atendimento'), '1'); assert.equal(kpi(c, 'Consultas amanhã'), '1'); assert.equal(kpi(c, 'Próximos 7 dias'), '1'); assert.equal(kpi(c, 'Consultas hoje'), '0');
-    await clicar(c, 'button.kpi span', 'Sem atendimento'); [...c.doc.querySelectorAll('button.kpi')].find((b) => b.textContent.includes('Sem atendimento')).click(); await espera(60);
-    assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(c.txt('#resumo .num.sel'), /Novas/); assert.equal(c.doc.querySelectorAll('#lista .item').length, 1);
+    assert.doesNotMatch(c.txt('#indicadores'), /Agora|Sem atendimento|Em contato|Vencendo em 3 h|Consultas hoje|Consultas amanhã/);
+    assert.ok([...c.doc.querySelectorAll('#indicadores h3')].some((x) => x.textContent.startsWith('Consultas marcadas')), 'o gráfico dos próximos 7 dias continua');
+  });
+  await t('médicos escritos de formas diferentes (MAIÚSCULAS, minúsculas, acento) aparecem uma vez só', async () => {
+    const m = (id, medico) => L({ id, protocolo: 'M' + id, tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido', medico, criado_em: iso(0) });
+    const c = await cenario([m('a', 'Alexandre Magno Teixeira Medeiros'), m('b', 'ALEXANDRE MAGNO TEIXEIRA MEDEIROS'), m('c', 'THARIK MORENO BRANDÃO'), m('d', 'Tharik  Moreno Brandao'), m('e', 'MAIANA MARIA LESSA PINTO PITTA')]); await abrirInd(c);
+    const bloco = [...c.doc.querySelectorAll('#indicadores h3')].find((x) => x.textContent.startsWith('Médicas')).parentElement.textContent.replace(/\s+/g, ' ');
+    assert.match(bloco, /Alexandre Magno Teixeira Medeiros2 · 40%/); assert.doesNotMatch(bloco, /ALEXANDRE/); assert.match(bloco, /Tharik Moreno Brandão2 · 40%/); assert.match(bloco, /Maiana Maria Lessa Pinto Pitta1 · 20%/);
   });
   await t('sem filtro de origem: a tela só tem Período e olha sempre os pedidos reais', async () => {
     const c = await cenario(); await abrirInd(c);
     assert.deepEqual([...c.doc.querySelectorAll('.indic-barra .chip')].map((b) => b.textContent), ['Hoje', 'Ontem', 'Fim de semana', 'Escolher datas']);
     assert.doesNotMatch(c.txt('.indic-barra'), /Pedidos|Reais|Teste|Todos/); assert.equal(c.doc.getElementById('indDe'), null, 'datas só aparecem em "Escolher datas"');
-    await ult30(c); assert.equal(kpi(c, 'Pedidos recebidos'), '6'); assert.equal(kpi(c, 'Sem atendimento'), '1');   // o pedido de teste (P7, nova) não entra nem no "Agora"
+    await ult30(c); assert.equal(kpi(c, 'Pedidos recebidos'), '6');
   });
   await t('Fim de semana: sábado e domingo mais recentes (até hoje), comparados com o anterior', async () => {
     const c = await cenario(); await abrirInd(c); await clicar(c, '.chip', 'Fim de semana');
@@ -109,10 +114,10 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
   await t('painel único: gráficos e rankings na mesma página, com tabela alternativa', async () => {
     const c = await cenario(); await abrirInd(c); await ult30(c);
     const tit = [...c.doc.querySelectorAll('#indicadores h3')].map((x) => x.textContent);
-    for (const e of ['Agora', 'Pedidos por dia', 'Consultas marcadas', 'Que horas os pedidos chegam', 'Pedidos por dia da semana', 'Situação dos pedidos', 'Tipos de consulta', 'Convênio', 'Médicas', 'Atendimentos por pessoa', 'Quem será atendido', 'Pendências']) assert.ok(tit.some((x) => x.startsWith(e)), 'falta: ' + e);
+    for (const e of ['Pedidos por dia', 'Consultas marcadas', 'Que horas os pedidos chegam', 'Pedidos por dia da semana', 'Situação dos pedidos', 'Tipos de consulta', 'Convênio', 'Médicas', 'Atendimentos por pessoa', 'Quem será atendido', 'Pendências']) assert.ok(tit.some((x) => x.startsWith(e)), 'falta: ' + e);
     assert.ok(c.doc.querySelectorAll('#indicadores details.tab-det').length >= 4); assert.ok(c.doc.querySelectorAll('#indicadores [data-dica]').length > 20);
     const txt = c.txt('#indicadores');
-    assert.match(txt, /Consulta com pediatra5 · 83%/); assert.match(txt, /Amil2 · 33%/); assert.match(txt, /MARIA SOUZA2 · 100%/); assert.match(txt, /Aguardando a equipe/);
+    assert.match(txt, /Consulta com pediatra5 · 83%/); assert.match(txt, /Amil2 · 33%/); assert.match(txt, /Maria Souza2 · 100%/); assert.match(txt, /Aguardando a equipe/);
   });
   await t('sem pedidos no período: mensagem em vez de números', async () => {
     const c = await cenario([]); await abrirInd(c); assert.match(c.txt('#indicadores'), /Nenhum pedido neste período/);
