@@ -1,7 +1,7 @@
--- Pré-marcação: o painel passa a ver o 2º voucher de uma marcação de 1ª vez (09/12/2026)
+-- Pré-marcação: o painel passa a ver o 2º voucher da 1ª consulta com as médicas que exigem 2 blocos (09/12/2026)
 -- Fluxo: entrada (nenhuma: os dados já estão em pre_marcacao_real.voucher2 / hora2, gravados na marcação)
 --   -> processamento (nenhum: só leitura) -> saída (pre_marcacao_listar devolve voucher2 e hora2 dentro do campo "klingo"; só a equipe logada lê)
--- Por quê: a 1ª consulta ocupa DOIS horários seguidos e o Klingo gera DOIS vouchers (ex.: 33412 e 33413), mas o painel mostra 1 pedido.
+-- Por quê: a 1ª consulta com as médicas de config.primeira_consulta_medicas ocupa DOIS horários seguidos e o Klingo gera DOIS vouchers (ex.: 33412 e 33413), mas o painel mostra 1 pedido.
 -- O painel usa o campo para somar os vouchers no indicador "Marcadas pelo paciente" e mostrar os dois na ficha, batendo com o relatório do Klingo.
 -- Sem este SQL o painel continua funcionando: só não mostra o 2º voucher (campo ausente = "não sei").
 --

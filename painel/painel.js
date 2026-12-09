@@ -787,7 +787,7 @@
     for (const r of l) for (const k of [].concat(f(r))) if (k) { const c = chaveNome(k), e = m.get(c) || { rot: k, n: 0 }; e.n++; m.set(c, e); }
     return [...m.values()].map((e) => [e.rot, e.n]).sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), 'pt-BR'));
   }
-  // Uma marcação de 1ª vez ocupa DOIS horários seguidos e gera dois vouchers no Klingo (klingo.voucher e klingo.voucher2); o painel tem um pedido só.
+  // A 1ª consulta com as médicas da lista "primeira_consulta_medicas" ocupa DOIS horários seguidos e gera dois vouchers no Klingo (klingo.voucher e klingo.voucher2); o painel tem um pedido só.
   const vouchersDe = (r) => (r.klingo ? (r.klingo.voucher ? 1 : 0) + (r.klingo.voucher2 ? 1 : 0) : 0);
   const sabeVoucher2 = (r) => !!r.klingo && Object.prototype.hasOwnProperty.call(r.klingo, 'voucher2');   // banco antigo não manda o campo
   function metricas(l) {
@@ -938,7 +938,7 @@
     if (!m.total && !(a && a.total)) { partes.push(h('p', { class: 'vazio' }, 'Nenhum pedido neste período.')); }
     else partes.push(h('section', { class: 'w12' }, h('div', { class: 'kpis grande' },
       kpi('Pedidos recebidos', m.total, `${m.pre} pré-marcação(ões) · ${m.diretas} marcação(ões) direta(s) · ${m.whats} de WhatsApp`, { heroi: true, delta: d(m.total, a && a.total, { boa: null }) }),
-      kpi('Marcadas pelo paciente', m.diretas, 'Marcação direta concluída' + (m.voucher2Ok && m.vouchers !== m.diretas ? ` · ${m.vouchers} vouchers no Klingo (1ª vez gera 2)` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
+      kpi('Marcadas pelo paciente', m.diretas, 'Marcação direta concluída' + (m.voucher2Ok && m.vouchers !== m.diretas ? ` · ${m.vouchers} vouchers no Klingo (1ª consulta com algumas médicas ocupa 2)` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
       kpi('Agendadas pela equipe', m.agendadasEquipe, 'Horário registrado no painel', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
       kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }),
       kpi('Pedidos de WhatsApp', m.whats, 'Paciente pediu para a equipe chamar', { delta: d(m.whats, a && a.whats, { boa: null }) }),

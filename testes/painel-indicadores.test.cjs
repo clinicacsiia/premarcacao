@@ -130,7 +130,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const c = await cenario(); await abrirInd(c); await abrirPed(c);
     assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.ok(c.doc.querySelectorAll('#lista .item').length > 0);
   });
-  await t('1ª vez gera 2 vouchers no Klingo: o indicador soma os vouchers (como o relatório) e a ficha mostra os dois; banco antigo não inventa número', async () => {
+  await t('1ª consulta com médica de 2 blocos gera 2 vouchers: o indicador soma os vouchers (como o relatório) e a ficha mostra os dois; banco antigo não inventa número', async () => {
     const M = (id, klingo) => L({ id, protocolo: 'V' + id, tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido', horario_data: somaDias(hojeBA, 20), horario_hora: '14:30', klingo });
     const novo = [M('a', { voucher: '33412', estado: 'marcado', remarcacoes: 0, voucher2: '33413', hora2: '15:00:00' }), M('b', { voucher: '33420', estado: 'marcado', remarcacoes: 0, voucher2: null, hora2: null })];
     const c = await cenario(novo); await abrirInd(c);
