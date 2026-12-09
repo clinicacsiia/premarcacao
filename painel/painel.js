@@ -62,7 +62,13 @@
     if (e && e.status === 0) return 'Sem conexão com a internet. Tente de novo.';
     return 'Não foi possível concluir agora. Tente de novo.';
   }
-  async function http(url, init) { try { return await fetch(url, init); } catch { const e = new Error('rede'); e.status = 0; throw e; } }
+  // Toda chamada tem prazo: sem isso, uma conexão pendurada deixava "carregando" ligado para sempre e a lista e os indicadores paravam de atualizar.
+  const HTTP_PRAZO_MS = 25e3;
+  async function http(url, init) {
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ac) setTimeout(() => ac.abort(), HTTP_PRAZO_MS);   // se a resposta já terminou, abortar não faz nada
+    try { return await fetch(url, ac ? Object.assign({}, init, { signal: ac.signal }) : init); } catch { const e = new Error('rede'); e.status = 0; throw e; }
+  }
   async function entrar(email, senha) {
     const r = await http(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha }) });
     if (!r.ok) { const e = new Error('login'); e.status = r.status; throw e; }
@@ -974,8 +980,9 @@
     if (n && n.access) S.sessao = n; else if (S.sessao) sair('');
   });
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* sem suporte: segue */ }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sessao) carregar(true); });
-  window.addEventListener('online', () => { if (S.sessao) carregar(true); });
+  const recarregarTudo = () => { if (!S.sessao) return; carregar(true); if (S.visao === 'indic') carregarIndicadores(true); };   // voltar para a aba ou a internet voltar: atualiza a lista E os indicadores já
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) recarregarTudo(); });
+  window.addEventListener('online', recarregarTudo);
   setInterval(() => {
     if (!S.sessao) return;
     if (!document.hidden) { carregar(true); if (S.visao === 'indic' && Date.now() - S.ind.em > 60e3) carregarIndicadores(true); }

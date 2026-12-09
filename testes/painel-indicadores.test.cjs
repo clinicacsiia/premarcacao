@@ -130,6 +130,26 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const c = await cenario(); await abrirInd(c); await abrirPed(c);
     assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.ok(c.doc.querySelectorAll('#lista .item').length > 0);
   });
+  await t('conexão pendurada: a chamada tem prazo e os indicadores voltam a atualizar sozinhos (antes ficavam congelados)', async () => {
+    const dom = new JSDOM(HTML, { runScripts: 'outside-only', url: 'https://clinicacsiia.github.io/premarcacao/painel/', pretendToBeVisual: true });
+    const w = dom.window, log = { listar: 0, comSinal: 0 }; let pendurar = true;
+    w.setTimeout = (f, ms, ...a) => setTimeout(f, ms >= 25e3 ? 40 : ms, ...a);   // o prazo real é de 25 s: aqui encolhe para 40 ms
+    w.localStorage.setItem('painel_sessao_v1', JSON.stringify({ access: 'jwt', refresh: 'r', exp: Date.now() + 3600e3, email: 'eq@x.com' }));
+    w.fetch = (url, init) => {
+      const u = String(url), j = (d) => Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(d), json: async () => d });
+      if (/rpc\/pre_marcacao_listar/.test(u)) {
+        log.listar++; if (init && init.signal) log.comSinal++;
+        if (pendurar) return new Promise((_, rej) => { if (init && init.signal) init.signal.addEventListener('abort', () => rej(new Error('abortado'))); });   // nunca responde, até o prazo estourar
+        return j(LINHAS.filter((r) => Date.parse(r.criado_em) > Date.now() - 180 * 864e5));
+      }
+      return j(/rpc\/pre_marcacao_modo/.test(u) ? { teste: true, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2, prazo_pre_horas: 24 } : {});
+    };
+    w.scrollTo = () => {}; w.eval(JS); await espera(200);   // a 1ª carga pendura e o prazo a derruba
+    assert.ok(log.comSinal >= 1, 'a chamada leva um sinal de cancelamento (prazo)');
+    pendurar = false;
+    w.document.getElementById('btIndic').click(); await espera(150);
+    assert.ok(w.document.querySelector('.kpi'), 'os indicadores carregam depois que a chamada pendurada é derrubada');
+  });
   console.log(`\n${n} testes dos indicadores passaram`);
   process.exit(process.exitCode || 0);
 })();
