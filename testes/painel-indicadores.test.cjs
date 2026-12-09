@@ -56,9 +56,6 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.equal(kpi(c, 'Marcadas pelo paciente'), '1');
     assert.equal(kpi(c, 'Agendadas pela equipe'), '1');
     assert.equal(kpi(c, 'Pré-marcações que viraram horário'), '33%');   // 1 de 3 pré-marcações reais
-    assert.equal(kpi(c, 'Canceladas'), '1'); assert.equal(kpi(c, 'Prazo encerrado'), '1');
-    assert.match(kpi(c, 'Tempo até o 1º atendimento'), /^2 h 00 min$/);   // mediana de 1 h e 3 h
-    assert.equal(kpi(c, 'Atendidos pela equipe'), '50%');       // 2 de 4 (pré-marcações e WhatsApp)
   });
   await t('compara com o período anterior (setas e valor anterior)', async () => {
     const c = await cenario(); await abrirInd(c); await ult30(c);

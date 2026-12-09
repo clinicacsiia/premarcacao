@@ -940,13 +940,7 @@
       kpi('Pedidos recebidos', m.total, `${m.pre} pré-marcação(ões) · ${m.diretas} marcação(ões) direta(s) · ${m.whats} de WhatsApp`, { heroi: true, delta: d(m.total, a && a.total, { boa: null }) }),
       kpi('Marcadas pelo paciente', m.diretas, 'Marcação direta concluída' + (m.voucher2Ok && m.vouchers !== m.diretas ? ` · ${m.vouchers} vouchers no Klingo (1ª consulta com algumas médicas ocupa 2)` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
       kpi('Agendadas pela equipe', m.agendadasEquipe, 'Horário registrado no painel', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
-      kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }),
-      kpi('Pedidos de WhatsApp', m.whats, 'Paciente pediu para a equipe chamar', { delta: d(m.whats, a && a.whats, { boa: null }) }),
-      kpi('Pré-marcações com envio informado', m.zap ? pct(m.zap.informou, m.pre) : '—', m.zap ? `${m.zap.informou} disseram que enviaram · ${m.zap.abriu} abriram o WhatsApp sem informar · ${m.zap.nada} não abriram` : 'Aguardando o banco devolver o estado do WhatsApp', { tom: m.zap && m.zap.nada ? 'alerta' : '' }),
-      kpi('Atendidos pela equipe', m.equipe ? pct(m.atendidos, m.equipe) : '—', `${m.atendidos} de ${m.equipe} pré-marcações e pedidos de WhatsApp`),
-      kpi('Tempo até o 1º atendimento', m.esperaMediana === null ? '—' : dur(m.esperaMediana), m.comEspera ? `Mediana de ${m.comEspera} pedido(s)` : 'Nenhum atendido ainda', { delta: d(m.esperaMediana, a && a.esperaMediana, { boa: 'baixa', fmt: dur }) }),
-      kpi('Canceladas', m.cancelados, `${pct(m.cancelados, m.total)} dos pedidos`, { delta: d(m.cancelados, a && a.cancelados, { boa: 'baixa' }) }),
-      kpi('Prazo encerrado', m.vencidos, `${pct(m.vencidos, m.total)} dos pedidos`, { tom: m.vencidos ? 'alerta' : '', delta: d(m.vencidos, a && a.vencidos, { boa: 'baixa' }) }))));
+      kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }))));
     partes.push(h('div', { class: 'dash w12' }, graficoDias(c), graficoAgenda(c), graficoHoras(c), graficoSemana(c),
       ranking('Situação dos pedidos', c.porSituacao), ranking('Tipos de consulta mais pedidos', c.porConsulta), ranking('Convênio / forma de pagamento', c.porPagador),
       ranking('Médicas(os) mais procurados', c.porMedico, 'Nenhum pedido com médico(a) escolhido(a).'), ranking('Atendimentos por pessoa da equipe', c.porAtendente, 'Nenhum pedido atendido ainda.'), ranking('Quem será atendido', c.porQuem),
