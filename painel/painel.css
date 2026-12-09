@@ -141,6 +141,9 @@ main { max-width: 1100px; margin: 0 auto; padding: 14px 16px 80px; }
 @media (prefers-color-scheme: dark) { .indic { --s1: #338ced; --s2: #e76624; --s3: #00a888; } }
 .indic-barra { display: flex; gap: 8px 24px; flex-wrap: wrap; margin-bottom: 4px; }
 .indic-barra .chips { margin: 4px 0 6px; }
+.indic-datas { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: flex-end; margin: 4px 0 6px; }
+.indic-data { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 600; }
+.indic-data input { font: inherit; font-size: 14px; min-height: 36px; padding: 0 8px; border-radius: 8px; border: 1.5px solid var(--borda-forte); background: var(--cartao); color: var(--texto); }
 .dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .dash > .bloco, .indic > .bloco { margin: 0; }
 .indic > .agora { margin-top: 8px; }

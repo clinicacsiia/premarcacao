@@ -47,7 +47,7 @@
   const telBonito = (t) => { const d = soDigitos(t).replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : String(t || ''); };
 
   /* ---------- estado (só em memória) ---------- */
-  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, opcoes: null, novosNaoVistos: 0, modo: null, visao: 'pedidos', ind: { per: '30', origem: 'todos', linhas: null, em: 0, carregando: false, erro: false } };
+  const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, opcoes: null, novosNaoVistos: 0, modo: null, visao: 'pedidos', ind: { per: 'hoje', origem: 'real', de: '', ate: '', linhas: null, em: 0, carregando: false, erro: false } };
   const ROT_FILA = { novo: 'Nova', em_contato: 'Em contato', resolvido: 'Resolvida', descartado: 'Descartada' };
   const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado', vencido: 'Prazo encerrado' };
 
@@ -734,8 +734,9 @@
 
 
   /* ---------- aba "Indicadores": painel único com números e gráficos calculados a partir dos pedidos (só leitura; nada é gravado) ---------- */
-  const PERIODOS = [['hoje', 'Hoje'], ['ontem', 'Ontem'], ['7', '7 dias'], ['30', '30 dias'], ['90', '90 dias'], ['180', '180 dias']];
-  const ORIGENS = [['todos', 'Todos'], ['real', 'Reais'], ['teste', 'Teste']];
+  const PERIODOS = [['hoje', 'Hoje'], ['ontem', 'Ontem'], ['fds', 'Fim de semana'], ['custom', 'Escolher datas']];   // fim de semana = sábado e domingo mais recentes; "Escolher datas" = início e fim digitados
+  // Os indicadores olham só pedidos reais (tudo que não é de teste); não há mais filtro de origem na tela.
+  const IND_MAX_DIAS = 179;   // o banco devolve até 180 dias: datas mais antigas que isso não têm dados
   const TIPOS = [['pre_marcacao', 'Pré-marcação', 'var(--s1)'], ['marcacao', 'Marcação direta', 'var(--s2)'], ['contato_whatsapp', 'Quer WhatsApp', 'var(--s3)']];
   const IND_LIMITE = 500;   // a função do banco devolve no máximo 500 pedidos
   const somaDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
@@ -743,12 +744,18 @@
   const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—');
   const horaCheia = (ts) => Number(new Date(ts).toLocaleString('pt-BR', { hour: '2-digit', hour12: false, timeZone: 'America/Bahia' })) % 24;
   const diasDoPeriodo = (n, fim) => Array.from({ length: n }, (_, i) => somaDias(fim, i - n + 1));
-  function intervalo(per, hoje) {
-    const n = per === 'hoje' || per === 'ontem' ? 1 : Number(per), fim = per === 'ontem' ? somaDias(hoje, -1) : hoje, ini = somaDias(fim, 1 - n);
-    return { n, ini, fim, pIni: somaDias(ini, -n), pFim: somaDias(ini, -1), rotAnt: per === 'hoje' ? 'ontem' : per === 'ontem' ? 'anteontem' : 'período anterior', parcial: per === 'hoje' };
+  const entreDias = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5);
+  function intervalo(per, hoje, de, ate) {
+    let ini, fim, rotAnt = 'período anterior';
+    if (per === 'hoje') { ini = fim = hoje; rotAnt = 'ontem'; }
+    else if (per === 'ontem') { ini = fim = somaDias(hoje, -1); rotAnt = 'anteontem'; }
+    else if (per === 'fds') { ini = somaDias(hoje, -((dowDe(hoje) + 1) % 7)); fim = somaDias(ini, 1) > hoje ? hoje : somaDias(ini, 1); rotAnt = 'fim de semana anterior'; }   // sábado mais recente até o domingo seguinte (ou até hoje, se o fim de semana ainda não acabou)
+    else { const min = somaDias(hoje, -IND_MAX_DIAS); fim = ate && ate <= hoje ? ate : hoje; ini = de && de <= fim ? de : fim; if (ini < min) ini = min; if (fim < ini) fim = ini; }
+    const n = entreDias(ini, fim) + 1, pIni = per === 'fds' ? somaDias(ini, -7) : somaDias(ini, -n), pFim = per === 'fds' ? somaDias(pIni, n - 1) : somaDias(ini, -1);
+    return { n, ini, fim, pIni, pFim, rotAnt, parcial: n === 1 && fim === hoje };   // um único dia que ainda não acabou: só mostra o número anterior, sem seta
   }
-  function diasParaBuscar(per, hoje) {   // quantos dias pedir ao banco: o período, o anterior (para comparar) e pelo menos 30 (agenda e gráfico dos últimos dias)
-    const v = intervalo(per, hoje), preciso = Math.round((Date.parse(hoje + 'T12:00:00Z') - Date.parse(v.pIni + 'T12:00:00Z')) / 864e5) + 2;
+  function diasParaBuscar(per, hoje, de, ate) {   // quantos dias pedir ao banco: o período, o anterior (para comparar) e pelo menos 30 (agenda e gráfico dos últimos dias)
+    const v = intervalo(per, hoje, de, ate), preciso = entreDias(v.pIni, hoje) + 2;
     return { dias: Math.min(180, Math.max(30, preciso)), comparar: preciso <= 180 };
   }
   function contar(l, f) {
@@ -765,24 +772,24 @@
       equipe: equipe.length, atendidos: equipe.filter((r) => r.atendido_em).length, esperaMediana: mediana(esperas), comEspera: esperas.length
     };
   }
-  function calcIndicadores(linhas, per, origem, hoje) {
-    const todas = linhas || [], ok = (r) => origem === 'todos' || (origem === 'teste' ? r.origem === 'teste' : r.origem !== 'teste');
-    const base = todas.filter(ok), v = intervalo(per, hoje), busca = diasParaBuscar(per, hoje);
+  function calcIndicadores(linhas, per, origem, hoje, de, ate) {
+    const todas = linhas || [], ok = (r) => r.origem !== 'teste';   // só pedidos reais (tudo que não é de teste)
+    const base = todas.filter(ok), v = intervalo(per, hoje, de, ate), busca = diasParaBuscar(per, hoje, de, ate);
     const noIntervalo = (l, a, b) => l.filter((r) => { const d = diaDe(r.criado_em); return d >= a && d <= b; });
     const l = noIntervalo(base, v.ini, v.fim), m = metricas(l), ant = busca.comparar ? metricas(noIntervalo(base, v.pIni, v.pFim)) : null;
-    // pedidos por dia (ou por semana): para "hoje" e "ontem" mostra os 14 dias até a data
-    const nC = v.n <= 1 ? 14 : v.n, dd = diasDoPeriodo(nC, v.fim), tam = nC <= 31 ? 1 : 7, buckets = [];
+    // pedidos por dia (ou por semana): para períodos curtos (menos de 7 dias) mostra os 14 dias até a data final
+    const nC = v.n < 7 ? 14 : v.n, dd = diasDoPeriodo(nC, v.fim), tam = nC <= 31 ? 1 : 7, buckets = [];
     for (let e = dd.length; e > 0; e -= tam) buckets.unshift({ dias: dd.slice(Math.max(0, e - tam), e), n: { pre_marcacao: 0, marcacao: 0, contato_whatsapp: 0 } });
     const idx = new Map(); buckets.forEach((b, i) => b.dias.forEach((d) => idx.set(d, i)));
     for (const r of noIntervalo(base, dd[0], v.fim)) { const b = buckets[idx.get(diaDe(r.criado_em))]; if (b) b.n[b.n[r.tipo] === undefined ? 'pre_marcacao' : r.tipo]++; }
     const horas = new Array(24).fill(0), semana = new Array(7).fill(0);
     for (const r of l) { horas[horaCheia(r.criado_em)]++; semana[dowDe(diaDe(r.criado_em))]++; }
-    // agora (tempo real; todos os pedidos, sem filtro de origem)
-    const prox = diasDoPeriodo(7, somaDias(hoje, 6)).map((d) => ({ d, n: todas.filter((r) => r.situacao === 'marcado' && r.horario_data === d).length }));
+    // agora (tempo real; todos os pedidos reais, de qualquer data)
+    const prox = diasDoPeriodo(7, somaDias(hoje, 6)).map((d) => ({ d, n: base.filter((r) => r.situacao === 'marcado' && r.horario_data === d).length }));
     const rotPer = { manha: 'Manhã', tarde: 'Tarde', noite: 'Noite' };
     return {
       iv: v, busca, m, ant, tam, buckets, nC, horas, semana, prox, truncado: todas.length >= IND_LIMITE,
-      agora: { novas: todas.filter(FILTROS.novas).length, contato: todas.filter(FILTROS.contato).length, vencendo: todas.filter(FILTROS.vencendo).length, hoje: prox[0].n, amanha: prox[1].n, prox7: prox.reduce((a, x) => a + x.n, 0) },
+      agora: { novas: base.filter(FILTROS.novas).length, contato: base.filter(FILTROS.contato).length, vencendo: base.filter(FILTROS.vencendo).length, hoje: prox[0].n, amanha: prox[1].n, prox7: prox.reduce((a, x) => a + x.n, 0) },
       porSituacao: contar(l, (r) => ROT_SIT[r.situacao] || r.situacao), porConsulta: contar(l, (r) => r.consulta || 'Consulta (sem nome)'), porPagador: contar(l, (r) => r.pagador || 'Particular'),
       porMedico: contar(l, (r) => r.medico), porAtendente: contar(l, (r) => r.atendido_por_nome), porPendencia: contar(l, (r) => r.pendencias || []),
       porQuem: contar(l, (r) => (r.tipo_ident === 'filho' ? 'Filho(a) / dependente' : r.tipo_ident === 'proprio' ? 'A própria pessoa' : '')),
@@ -791,17 +798,17 @@
   }
   async function carregarIndicadores(silencioso) {
     const I = S.ind; if (I.carregando || !S.sessao) return; I.carregando = true; I.erro = false;
-    const per = I.per, { dias } = diasParaBuscar(per, hojeBahia());
+    const per = I.per, chave = per + I.de + I.ate, { dias } = diasParaBuscar(per, hojeBahia(), I.de, I.ate);
     if (!silencioso && !I.linhas) desenharIndicadores();
     try {
       const l = await rpc('pre_marcacao_listar', { p: { dias } });
       if (!Array.isArray(l)) throw new Error('resposta');
-      if (per === I.per) { I.linhas = l; I.em = Date.now(); }
+      if (chave === I.per + I.de + I.ate) { I.linhas = l; I.em = Date.now(); }
     } catch (e) {
       if (e && e.code === '42501') { sair('Esta conta não tem acesso à equipe. Entre com outra conta.'); return; }
       if (e && e.status === 401) { sair('A sessão expirou. Entre de novo.'); return; }
       I.erro = msgErro(e); if (!silencioso) toast(I.erro, 'ruim');
-    } finally { I.carregando = false; if (S.visao === 'indic') { desenharIndicadores(); if (per !== I.per) carregarIndicadores(true); } }
+    } finally { I.carregando = false; if (S.visao === 'indic') { desenharIndicadores(); if (chave !== I.per + I.de + I.ate) carregarIndicadores(true); } }
   }
   function desenharVisoes() {
     $('#paginaPedidos').hidden = S.visao !== 'pedidos'; $('#indicadores').hidden = S.visao !== 'indic';
@@ -885,18 +892,22 @@
   function desenharIndicadores() {
     const caixa = $('#indicadores'), I = S.ind;
     const opc = (lista, atual, onch, rot) => h('div', { class: 'chips', role: 'group', 'aria-label': rot }, lista.map(([v, t]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(atual === v), onclick: () => onch(v) }, t)));
+    const hoje = hojeBahia(), recarregar = () => { I.linhas = null; desenharIndicadores(); carregarIndicadores(false); };
+    const escolher = (v) => { if (I.per === v) return; I.per = v; if (v === 'custom' && !I.de) { I.de = somaDias(hoje, -6); I.ate = hoje; } recarregar(); };
+    const campo = (rot, id, valor, aoMudar) => h('label', { class: 'indic-data' }, rot, h('input', { type: 'date', id, value: valor, min: somaDias(hoje, -IND_MAX_DIAS), max: hoje, onchange: (e) => { if (e.target.value) aoMudar(e.target.value); } }));
+    const mudouData = (campoMudado, v) => { I[campoMudado] = v; if (I.de > I.ate) { if (campoMudado === 'de') I.ate = v; else I.de = v; } recarregar(); };   // início depois do fim: o outro lado acompanha
     const barra = h('div', { class: 'indic-barra' },
-      h('div', {}, h('b', { class: 'peq mudo' }, 'Período'), opc(PERIODOS, I.per, (v) => { if (I.per === v) return; I.per = v; I.linhas = null; desenharIndicadores(); carregarIndicadores(false); }, 'Período')),
-      h('div', {}, h('b', { class: 'peq mudo' }, 'Pedidos'), opc(ORIGENS, I.origem, (v) => { I.origem = v; desenharIndicadores(); }, 'Origem dos pedidos')));
+      h('div', {}, h('b', { class: 'peq mudo' }, 'Período'), opc(PERIODOS, I.per, escolher, 'Período')),
+      I.per === 'custom' ? h('div', { class: 'indic-datas' }, campo('De', 'indDe', I.de, (v) => mudouData('de', v)), campo('até', 'indAte', I.ate, (v) => mudouData('ate', v))) : null);
     const partes = [barra];
     if (I.erro) partes.push(h('p', { class: 'aviso' }, I.linhas ? `Sem atualizar. ${I.erro}` : I.erro));
     if (!I.linhas) { partes.push(h('p', { class: 'vazio' }, I.erro ? 'Não foi possível carregar os indicadores.' : 'Carregando os indicadores…')); caixa.replaceChildren(...partes); return; }
-    let c; try { c = calcIndicadores(I.linhas, I.per, I.origem, hojeBahia()); } catch (e) { console.error(e); partes.push(h('p', { class: 'aviso' }, 'Não foi possível montar os indicadores com estes dados. Tente "Atualizar"; se continuar, avise quem cuida do painel.')); caixa.replaceChildren(...partes); return; }
+    let c; try { c = calcIndicadores(I.linhas, I.per, I.origem, hojeBahia(), I.de, I.ate); } catch (e) { console.error(e); partes.push(h('p', { class: 'aviso' }, 'Não foi possível montar os indicadores com estes dados. Tente "Atualizar"; se continuar, avise quem cuida do painel.')); caixa.replaceChildren(...partes); return; }
     const m = c.m, a = c.ant, v = c.iv, A = c.agora;
     const d = (atual, ant, o) => deltaTxt(atual, ant, Object.assign({ rot: v.rotAnt, parcial: v.parcial }, o));
     const conv = m.pre ? (100 * m.preMarcadas) / m.pre : null, convAnt = a && a.pre ? (100 * a.preMarcadas) / a.pre : null;
     const ir = (f) => () => irParaVisao('pedidos', f);
-    partes.push(h('section', { class: 'bloco w12 agora' }, h('h3', {}, 'Agora ', h('small', { class: 'mudo' }, '· tempo real, todos os pedidos (clique para abrir a lista)')),
+    partes.push(h('section', { class: 'bloco w12 agora' }, h('h3', {}, 'Agora ', h('small', { class: 'mudo' }, '· tempo real, pedidos reais (clique para abrir a lista)')),
       h('div', { class: 'kpis' },
         kpi('Sem atendimento', A.novas, 'Fila "Nova", ainda no prazo', { tom: A.novas ? 'alerta' : '', onclick: ir('novas') }), kpi('Em contato', A.contato, 'A equipe já está atendendo', { onclick: ir('contato') }),
         kpi('Vencendo em 3 h', A.vencendo, 'Prazo quase acabando', { tom: A.vencendo ? 'alerta' : '', onclick: ir('vencendo') }), kpi('Consultas hoje', A.hoje, 'Horários marcados', { onclick: ir('hoje') }),
@@ -916,7 +927,7 @@
       ranking('Situação dos pedidos', c.porSituacao), ranking('Tipos de consulta mais pedidos', c.porConsulta), ranking('Convênio / forma de pagamento', c.porPagador),
       ranking('Médicas(os) mais procurados', c.porMedico, 'Nenhum pedido com médico(a) escolhido(a).'), ranking('Atendimentos por pessoa da equipe', c.porAtendente, 'Nenhum pedido atendido ainda.'), ranking('Quem será atendido', c.porQuem),
       ranking('Período preferido', c.porPeriodoPref, 'Ninguém indicou preferência.'), ranking('Dia da semana preferido', c.porDiaPref, 'Ninguém indicou preferência.'), ranking('Pendências mais comuns', c.porPendencia, 'Nenhuma pendência no período.')));
-    partes.push(h('p', { class: 'mudo peq' }, `Dados dos pedidos de ${v.n === 1 ? dataLonga(v.ini) : dataLonga(v.ini) + ' a ' + dataLonga(v.fim)}${I.em ? ' · atualizado às ' + horaDe(I.em) : ''}. As setas comparam com ${v.rotAnt}${a ? '' : ' (indisponível: passa de 180 dias)'}; "Agora" olha todos os pedidos abertos. ` + (c.truncado ? `Atenção: o painel recebe no máximo ${IND_LIMITE} pedidos por vez, então os números podem estar incompletos. ` : '')));
+    partes.push(h('p', { class: 'mudo peq' }, `Dados dos pedidos de ${v.n === 1 ? dataLonga(v.ini) : dataLonga(v.ini) + ' a ' + dataLonga(v.fim)}${I.em ? ' · atualizado às ' + horaDe(I.em) : ''}. As setas comparam com ${v.rotAnt}${a ? '' : ' (indisponível: passa de 180 dias)'}; "Agora" olha todos os pedidos reais abertos. ` + (c.truncado ? `Atenção: o painel recebe no máximo ${IND_LIMITE} pedidos por vez, então os números podem estar incompletos. ` : '')));
     caixa.replaceChildren(...partes);
   }
 

@@ -33,6 +33,11 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const clicar = async (c, sel, t) => { [...c.doc.querySelectorAll(sel)].find((b) => b.textContent.trim() === t).click(); await espera(60); };
 const abrirInd = async (c) => { c.doc.getElementById('btIndic').click(); await espera(60); }, abrirPed = abrirInd;   // o mesmo botão do topo alterna as duas telas
 const kpi = (c, rot) => { const k = [...c.doc.querySelectorAll('.kpi')].find((x) => x.querySelector('span').textContent === rot); return k && k.querySelector('b').textContent; };
+// "Escolher datas": preenche início e fim (os campos são refeitos a cada mudança, por isso a leitura de novo)
+const datas = async (c, de, ate) => { await clicar(c, '.chip', 'Escolher datas'); for (const [id, v] of [['indDe', de], ['indAte', ate]]) { const i = c.doc.getElementById(id); i.value = v; i.dispatchEvent(new c.w.Event('change', { bubbles: true })); await espera(60); } };
+const ult30 = (c) => datas(c, somaDias(hojeBA, -29), hojeBA);
+const dowBA = new Date(hojeBA + 'T12:00:00Z').getUTCDay(), sabado = somaDias(hojeBA, -((dowBA + 1) % 7)), domingoFds = somaDias(sabado, 1) > hojeBA ? hojeBA : somaDias(sabado, 1);
+const reaisEntre = (a, b) => LINHAS.filter((r) => r.origem !== 'teste' && r.criado_em.slice(0, 10) >= a && r.criado_em.slice(0, 10) <= b).length;
 let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok  -', nome); } catch (e) { console.log('FALHOU -', nome, '\n  ', e.stack.split('\n').slice(0, 3).join('\n')); process.exitCode = 1; } };
 (async () => {
   await t('painel abre em Pedidos; Indicadores só aparece ao clicar na aba', async () => {
@@ -45,29 +50,29 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     b.click(); await espera(60); assert.equal(c.doc.getElementById('indicadores').hidden, false); assert.match(b.textContent, /Pedidos/); assert.ok(c.doc.querySelector('.kpis'));
     b.click(); await espera(30); assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(b.textContent, /Indicadores/);
   });
-  await t('30 dias, todos: conta pedidos, marcações, conversão, cancelados e vencidos', async () => {
-    const c = await cenario(); await abrirInd(c);
-    assert.equal(kpi(c, 'Pedidos recebidos'), '7');            // P8 (40 dias atrás) fica de fora
+  await t('datas dos últimos 30 dias: conta pedidos reais, marcações, conversão, cancelados e vencidos', async () => {
+    const c = await cenario(); await abrirInd(c); await ult30(c);
+    assert.equal(kpi(c, 'Pedidos recebidos'), '6');            // P8 (40 dias atrás) e o pedido de teste (P7) ficam de fora
     assert.equal(kpi(c, 'Marcadas pelo paciente'), '1');
     assert.equal(kpi(c, 'Agendadas pela equipe'), '1');
-    assert.equal(kpi(c, 'Pré-marcações que viraram horário'), '25%');   // 1 de 4 pré-marcações
-    assert.equal(kpi(c, 'Canceladas'), '2'); assert.equal(kpi(c, 'Prazo encerrado'), '1');
+    assert.equal(kpi(c, 'Pré-marcações que viraram horário'), '33%');   // 1 de 3 pré-marcações reais
+    assert.equal(kpi(c, 'Canceladas'), '1'); assert.equal(kpi(c, 'Prazo encerrado'), '1');
     assert.match(kpi(c, 'Tempo até o 1º atendimento'), /^2 h 00 min$/);   // mediana de 1 h e 3 h
-    assert.equal(kpi(c, 'Atendidos pela equipe'), '40%');       // 2 de 5 (pré-marcações e WhatsApp)
+    assert.equal(kpi(c, 'Atendidos pela equipe'), '50%');       // 2 de 4 (pré-marcações e WhatsApp)
   });
   await t('compara com o período anterior (setas e valor anterior)', async () => {
-    const c = await cenario(); await abrirInd(c);
+    const c = await cenario(); await abrirInd(c); await ult30(c);
     const d = (rot) => [...c.doc.querySelectorAll('.kpi')].find((x) => x.querySelector('span').textContent === rot).querySelector('.delta').textContent;
-    assert.match(d('Pedidos recebidos'), /▲ 600% · período anterior: 1/);   // 7 contra 1 (P8)
+    assert.match(d('Pedidos recebidos'), /▲ 500% · período anterior: 1/);   // 6 contra 1 (P8)
     assert.ok(c.log.listar.includes(61), 'pede também o período anterior ao banco');
   });
   await t('Ontem e Hoje: filtros de um dia, com comparação parcial para hoje', async () => {
     const c = await cenario(); await abrirInd(c);
-    await clicar(c, '.chip', 'Ontem'); assert.equal(kpi(c, 'Pedidos recebidos'), '2'); assert.equal(c.doc.querySelector('.chip[aria-pressed="true"]').textContent, 'Ontem');
-    await clicar(c, '.chip', 'Reais'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
-    await clicar(c, '.chip', 'Todos'); await clicar(c, '.chip', 'Hoje'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
+    assert.equal(c.doc.querySelector('.chip[aria-pressed="true"]').textContent, 'Hoje', 'abre em Hoje');
+    await clicar(c, '.chip', 'Ontem'); assert.equal(kpi(c, 'Pedidos recebidos'), '1'); assert.equal(c.doc.querySelector('.chip[aria-pressed="true"]').textContent, 'Ontem');   // o pedido de teste de ontem não conta
+    await clicar(c, '.chip', 'Hoje'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
     const dl = [...c.doc.querySelectorAll('.kpi')].find((x) => x.querySelector('span').textContent === 'Pedidos recebidos').querySelector('.delta').textContent;
-    assert.equal(dl, 'ontem: 2');   // hoje ainda não acabou: só mostra o número de ontem, sem seta
+    assert.equal(dl, 'ontem: 1');   // hoje ainda não acabou: só mostra o número de ontem, sem seta
     assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /Pedidos por dia · 14 dias/);
   });
   await t('"Agora": fila, consultas de amanhã e atalho que abre a lista filtrada', async () => {
@@ -76,26 +81,38 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     await clicar(c, 'button.kpi span', 'Sem atendimento'); [...c.doc.querySelectorAll('button.kpi')].find((b) => b.textContent.includes('Sem atendimento')).click(); await espera(60);
     assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.match(c.txt('#resumo .num.sel'), /Novas/); assert.equal(c.doc.querySelectorAll('#lista .item').length, 1);
   });
-  await t('filtro de origem: Reais ignora o teste; Teste mostra só o teste', async () => {
+  await t('sem filtro de origem: a tela só tem Período e olha sempre os pedidos reais', async () => {
     const c = await cenario(); await abrirInd(c);
-    await clicar(c, '.chip', 'Reais'); assert.equal(kpi(c, 'Pedidos recebidos'), '6');
-    await clicar(c, '.chip', 'Teste'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
+    assert.deepEqual([...c.doc.querySelectorAll('.indic-barra .chip')].map((b) => b.textContent), ['Hoje', 'Ontem', 'Fim de semana', 'Escolher datas']);
+    assert.doesNotMatch(c.txt('.indic-barra'), /Pedidos|Reais|Teste|Todos/); assert.equal(c.doc.getElementById('indDe'), null, 'datas só aparecem em "Escolher datas"');
+    await ult30(c); assert.equal(kpi(c, 'Pedidos recebidos'), '6'); assert.equal(kpi(c, 'Sem atendimento'), '1');   // o pedido de teste (P7, nova) não entra nem no "Agora"
   });
-  await t('período: 7 dias pede 30 ao banco (mínimo); 90 dias pede 180, traz o pedido antigo e agrupa por semana', async () => {
-    const c = await cenario(); await abrirInd(c);
-    await clicar(c, '.chip', '90 dias'); assert.ok(c.log.listar.includes(180)); assert.equal(kpi(c, 'Pedidos recebidos'), '8');
-    assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /por semana/);
-    assert.match(c.txt('#indicadores'), /indisponível: passa de 180 dias/);
-    await clicar(c, '.chip', '7 dias'); assert.equal(kpi(c, 'Pedidos recebidos'), '7');
-    assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /Pedidos por dia · 7 dias/);
+  await t('Fim de semana: sábado e domingo mais recentes (até hoje), comparados com o anterior', async () => {
+    const c = await cenario(); await abrirInd(c); await clicar(c, '.chip', 'Fim de semana');
+    assert.equal(c.doc.querySelector('.chip[aria-pressed="true"]').textContent, 'Fim de semana');
+    assert.equal(kpi(c, 'Pedidos recebidos'), String(reaisEntre(sabado, domingoFds)));
+    assert.match(c.txt('#indicadores'), /sáb, \d\d\/\d\d\/\d{4}/); assert.match(c.txt('#indicadores'), /fim de semana anterior/);
+    assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /Pedidos por dia · 14 dias/);
+  });
+  await t('Escolher datas: início e fim livres; início depois do fim arrasta o fim; mais de 30 dias busca 180 e agrupa por semana', async () => {
+    const c = await cenario(); await abrirInd(c); await clicar(c, '.chip', 'Escolher datas');
+    const de = () => c.doc.getElementById('indDe'), ate = () => c.doc.getElementById('indAte');
+    assert.equal(de().value, somaDias(hojeBA, -6)); assert.equal(ate().value, hojeBA); assert.equal(ate().max, hojeBA); assert.equal(de().min, somaDias(hojeBA, -179));
+    assert.equal(kpi(c, 'Pedidos recebidos'), '6'); assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /Pedidos por dia · 7 dias/);   // últimos 7 dias: P1 a P6
+    await datas(c, somaDias(hojeBA, -2), somaDias(hojeBA, -1)); assert.equal(kpi(c, 'Pedidos recebidos'), '2');   // antes de ontem (P2) e ontem (P3)
+    de().value = hojeBA; de().dispatchEvent(new c.w.Event('change', { bubbles: true })); await espera(60);
+    assert.equal(ate().value, hojeBA, 'o fim acompanha o início'); assert.equal(kpi(c, 'Pedidos recebidos'), '1');
+    de().value = somaDias(hojeBA, -100); de().dispatchEvent(new c.w.Event('change', { bubbles: true })); await espera(60);
+    assert.ok(c.log.listar.includes(180)); assert.equal(kpi(c, 'Pedidos recebidos'), '7');   // agora traz P8
+    assert.match(c.doc.querySelector('.dash .bloco h3').textContent, /por semana/); assert.match(c.txt('#indicadores'), /indisponível: passa de 180 dias/);
   });
   await t('painel único: gráficos e rankings na mesma página, com tabela alternativa', async () => {
-    const c = await cenario(); await abrirInd(c);
+    const c = await cenario(); await abrirInd(c); await ult30(c);
     const tit = [...c.doc.querySelectorAll('#indicadores h3')].map((x) => x.textContent);
     for (const e of ['Agora', 'Pedidos por dia', 'Consultas marcadas', 'Que horas os pedidos chegam', 'Pedidos por dia da semana', 'Situação dos pedidos', 'Tipos de consulta', 'Convênio', 'Médicas', 'Atendimentos por pessoa', 'Quem será atendido', 'Pendências']) assert.ok(tit.some((x) => x.startsWith(e)), 'falta: ' + e);
     assert.ok(c.doc.querySelectorAll('#indicadores details.tab-det').length >= 4); assert.ok(c.doc.querySelectorAll('#indicadores [data-dica]').length > 20);
     const txt = c.txt('#indicadores');
-    assert.match(txt, /Consulta com pediatra6 · 86%/); assert.match(txt, /Amil2 · 29%/); assert.match(txt, /MARIA SOUZA2 · 100%/); assert.match(txt, /Aguardando a equipe/);
+    assert.match(txt, /Consulta com pediatra5 · 83%/); assert.match(txt, /Amil2 · 33%/); assert.match(txt, /MARIA SOUZA2 · 100%/); assert.match(txt, /Aguardando a equipe/);
   });
   await t('sem pedidos no período: mensagem em vez de números', async () => {
     const c = await cenario([]); await abrirInd(c); assert.match(c.txt('#indicadores'), /Nenhum pedido neste período/);
