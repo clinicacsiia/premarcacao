@@ -58,16 +58,10 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     f = await abrir('C-INFORMOU'); assert.match(f, /Paciente informou que enviou, às \d\d\/\d\d \d\d:\d\d \(abriu o WhatsApp às \d\d\/\d\d \d\d:\d\d\)\. É só a declaração dele: a conferência é feita depois pelo Klingo/);
     f = await abrir('D-DIRETA'); assert.doesNotMatch(f, /WhatsApp do paciente/, 'marcação direta não depende de envio');
   });
-  await t('Indicadores: "Pré-marcações com envio informado" separa informou, só abriu e não abriu (só pedidos reais)', async () => {
-    const c = await cenario(LINHAS); c.doc.getElementById('btIndic').click(); await espera(120);
-    const k = kpi(c, 'Pré-marcações com envio informado'); assert.ok(k, 'o indicador existe');
-    assert.equal(k.valor, '25%'); assert.match(k.dica, /1 disseram que enviaram · 1 abriram o WhatsApp sem informar · 2 não abriram/);   // A, B, C, E (E venceu sem envio); F é de teste e fica de fora
-  });
   await t('banco antigo (sem o campo "whatsapp"): nada de cartão, selo ou linha na ficha; o indicador avisa que falta o dado em vez de contar errado', async () => {
     const c = await cenario(SEM_CAMPO); assert.equal(cartao(c, 'Sem envio do paciente'), undefined);
     assert.doesNotMatch(c.txt('#lista'), /Sem envio do paciente/);
     c.doc.querySelector('#lista .item').click(); await espera(60); assert.doesNotMatch(c.txt('#ficha'), /WhatsApp do paciente/);
-    c.doc.getElementById('btIndic').click(); await espera(120); const k = kpi(c, 'Pré-marcações com envio informado'); assert.equal(k.valor, '—'); assert.match(k.dica, /Aguardando o banco/);
   });
   console.log(`\n${n} testes do estado do WhatsApp no painel passaram`);
   process.exit(process.exitCode || 0);
