@@ -276,7 +276,7 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Atualização forçada (08/12/2026)
 - `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
-- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261209b` (painel `20261209c`) (aparece bem pequena no canto inferior direito da tela inicial).
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261209d` (painel `20261209c`) (aparece bem pequena no canto inferior direito da tela inicial).
 - Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.
 
 
@@ -321,3 +321,11 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Rodada do **histórico de 360 dias** feita em 09/12 (30.795 linhas do Klingo em 8 s, 15.790 consultas atendidas). `consulta_feita` passou de ~16 mil para ~32 mil linhas: as antigas (id `a:…`, do relatório 14637) e as novas (id numérico, do 14359) descrevem os mesmos atendimentos. É inofensivo: `primeira_consulta_ok` e `retorno_recente_ok` só perguntam "existe?" / "o mais recente", nunca contam linhas.
 - Lotes de 25 linhas (e divisão automática ao tomar timeout do banco, erro `57014`): a primeira carga de ~450 marcações novas estourava o limite de 8 s.
 - Testes: `testes/sync-jornada-klingo.test.mjs` (leitura/filtros/janelas) e `testes/status-klingo-paciente.test.cjs` (telas do paciente).
+
+## Revisão dos textos da tela final da pré-marcação (09/12/2026, site v20261209d)
+- Ordem: primeiro **"O que falta você informar"**, depois o bloco do WhatsApp, depois o prazo (antes a lista vinha por último e os textos de cima já falavam dela).
+- Prazo dito uma vez só nesta tela: o bloco do WhatsApp só repete a data quando não há "O que falta" (nesse caso não existe o aviso de prazo). Uma só palavra para o que a pessoa faz: **resolver** o que falta (antes: resolver, confirmar e completar) e uma só para o que se perde: **pré-marcação** (antes: pedido e pré-marcação).
+- "Envio ainda não confirmado" virou **"Falta enviar a mensagem no WhatsApp"** (também na linha "Situação" e em Acompanhar). "Resolva o que falta sozinho (a consulta é marcada)" virou "Se preferir, resolva o que falta neste link e a consulta é marcada". "Faça isso" (sem dizer o quê) virou "Envie até …".
+- "Toque no botão verde" (havia dois botões verdes) virou **"toque em “Abrir WhatsApp para enviar”"**. O texto do botão agora fica centralizado na vertical.
+- Testes ajustados: `pre-marcacao-whatsapp-envio` e `pre-marcacao-cpf`.
+

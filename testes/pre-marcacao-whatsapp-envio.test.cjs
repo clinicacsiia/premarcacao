@@ -48,7 +48,7 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
 (async () => {
   await t('Suas solicitações: pré-marcação sem envio mostra "falta enviar", o botão do WhatsApp com o número das configurações e o prazo', async () => {
     const c = await cenario({ solicitacoes: [sol(5)] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
-    assert.match(c.texto(), /Envio ainda não confirmado/); assert.match(c.texto(), /para a equipe poder ajudar/); assert.match(c.texto(), /Faça isso até .*senão a pré-marcação é cancelada/); assert.match(c.texto(), /Resolva o que falta sozinho \(a consulta é marcada\)/);
+    assert.match(c.texto(), /Falta enviar a mensagem no WhatsApp/); assert.match(c.texto(), /para a equipe poder ajudar/); assert.match(c.texto(), /Você tem até .* para completar/); assert.match(c.texto(), /resolva o que falta neste link e a consulta é marcada/);
     const a = c.doc.getElementById('marcZapBt'); assert.ok(a.href.startsWith('https://wa.me/5571988887777?text=')); assert.ok(!a.target, 'abre na mesma página: aba nova podia ser bloqueada');
     assert.equal(c.doc.getElementById('marcZapPergunta').hidden, true, 'a pergunta só aparece depois de tocar no botão');
   });
@@ -67,7 +67,7 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
     const c = await cenario({ solicitacoes: [sol(5)] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
     c.doc.getElementById('marcZapBt').click(); await espera(20); c.doc.getElementById('marcZapSim').click(); await espera(120);
     assert.ok(salva(c).dados.whatsapp.enviadoEm); assert.equal(c.doc.getElementById('marcZapBt'), null);
-    assert.match(c.texto(), /Você informou que enviou a mensagem/); assert.doesNotMatch(c.texto(), /Envio ainda não confirmado/);
+    assert.match(c.texto(), /Você informou que enviou a mensagem/); assert.doesNotMatch(c.texto(), /Falta enviar a mensagem no WhatsApp\./);
   });
   await t('pedido já enviado ou fora do prazo não pede a mensagem', async () => {
     const enviado = sol(5, {}, { pendencias: [], pendIds: [], whatsapp: { enviadoEm: new Date().toISOString() } }), vencido = sol(-1, { protocolo: 'TESTE-2' });
