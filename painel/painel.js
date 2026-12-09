@@ -62,7 +62,13 @@
     if (e && e.status === 0) return 'Sem conexão com a internet. Tente de novo.';
     return 'Não foi possível concluir agora. Tente de novo.';
   }
-  async function http(url, init) { try { return await fetch(url, init); } catch { const e = new Error('rede'); e.status = 0; throw e; } }
+  // Toda chamada tem prazo: sem isso, uma conexão pendurada deixava "carregando" ligado para sempre e a lista e os indicadores paravam de atualizar.
+  const HTTP_PRAZO_MS = 25e3;
+  async function http(url, init) {
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ac) setTimeout(() => ac.abort(), HTTP_PRAZO_MS);   // se a resposta já terminou, abortar não faz nada
+    try { return await fetch(url, ac ? Object.assign({}, init, { signal: ac.signal }) : init); } catch { const e = new Error('rede'); e.status = 0; throw e; }
+  }
   async function entrar(email, senha) {
     const r = await http(`${SB}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: senha }) });
     if (!r.ok) { const e = new Error('login'); e.status = r.status; throw e; }
@@ -425,7 +431,7 @@
     if (r.situacao === 'cancelado') { filhos.push(h('div', { class: 'box-ruim' }, r.klingo ? 'Esta marcação foi cancelada no Klingo. Não dá para agendar neste pedido.' : 'O paciente cancelou este pedido. Não dá para agendar.')); caixa.replaceChildren(...filhos); return; }
     if (r.klingo && r.klingo.estado === 'marcado' && r.situacao === 'marcado') {   // o paciente marcou DIRETO no Klingo: trocar o horário aqui desencontraria o painel e a agenda
       const porEq = marcouPelaEquipe(r);
-      filhos.push(h('div', { class: 'box-ok' }, porEq ? `✅ Marcado no Klingo pela equipe (${porEq}): ` : '✅ Marcado no Klingo pelo paciente: ', h('b', {}, textoAgendado(r)), h('div', { class: 'peq' }, `Voucher ${r.klingo.voucher}${r.klingo.remarcacoes ? ' · remarcado ' + r.klingo.remarcacoes + ' vez(es)' : ''}`)),
+      filhos.push(h('div', { class: 'box-ok' }, porEq ? `✅ Marcado no Klingo pela equipe (${porEq}): ` : '✅ Marcado no Klingo pelo paciente: ', h('b', {}, textoAgendado(r)), h('div', { class: 'peq' }, `${r.klingo.voucher2 ? 'Vouchers ' + r.klingo.voucher + ' e ' + r.klingo.voucher2 + ' (2 horários seguidos' + (r.klingo.hora2 ? ': o 2º às ' + String(r.klingo.hora2).slice(0, 5) : '') + ')' : 'Voucher ' + r.klingo.voucher}${r.klingo.remarcacoes ? ' · remarcado ' + r.klingo.remarcacoes + ' vez(es)' : ''}`)),
         h('div', { class: 'acoes' }, h('button', { class: 'bt perigo peq', type: 'button', onclick: () => modalCancelarKlingo(r) }, 'Cancelar no Klingo')),
         h('p', { class: 'mudo peq' }, porEq ? 'A equipe marcou esta vaga no Klingo. Para trocar o horário, cancele aqui (a vaga volta para a agenda) e agende outro.' : 'O paciente marcou direto na agenda do Klingo. Para trocar o horário, cancele aqui (a vaga volta para a agenda e ele pode marcar outra) ou peça que remarque pelo site.'));
       caixa.replaceChildren(...filhos); return;
@@ -781,10 +787,14 @@
     for (const r of l) for (const k of [].concat(f(r))) if (k) { const c = chaveNome(k), e = m.get(c) || { rot: k, n: 0 }; e.n++; m.set(c, e); }
     return [...m.values()].map((e) => [e.rot, e.n]).sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), 'pt-BR'));
   }
+  // A 1ª consulta com as médicas da lista "primeira_consulta_medicas" ocupa DOIS horários seguidos e gera dois vouchers no Klingo (klingo.voucher e klingo.voucher2); o painel tem um pedido só.
+  const vouchersDe = (r) => (r.klingo ? (r.klingo.voucher ? 1 : 0) + (r.klingo.voucher2 ? 1 : 0) : 0);
+  const sabeVoucher2 = (r) => !!r.klingo && Object.prototype.hasOwnProperty.call(r.klingo, 'voucher2');   // banco antigo não manda o campo
   function metricas(l) {
     const pre = l.filter((r) => r.tipo === 'pre_marcacao'), equipe = l.filter((r) => r.tipo !== 'marcacao');
     const esperas = equipe.filter((r) => r.atendido_em).map((r) => Date.parse(r.atendido_em) - Date.parse(r.criado_em)).filter((x) => x >= 0);
     return {
+      vouchers: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0), voucher2Ok: l.some(sabeVoucher2),
       total: l.length, pre: pre.length, diretas: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length, whats: l.filter((r) => r.tipo === 'contato_whatsapp').length,
       agendadasEquipe: l.filter(agendadaEquipe).length, preMarcadas: pre.filter((r) => r.situacao === 'marcado').length, cancelados: l.filter((r) => r.situacao === 'cancelado').length, vencidos: l.filter((r) => r.situacao === 'vencido').length,
       zap: pre.some((r) => zapDe(r) !== undefined) ? { informou: pre.filter((r) => (zapDe(r) || {}).enviadoEm).length, abriu: pre.filter((r) => { const z = zapDe(r) || {}; return z.abertoEm && !z.enviadoEm; }).length, nada: pre.filter((r) => { const z = zapDe(r); return z && !z.abertoEm && !z.enviadoEm; }).length } : null,
@@ -928,7 +938,7 @@
     if (!m.total && !(a && a.total)) { partes.push(h('p', { class: 'vazio' }, 'Nenhum pedido neste período.')); }
     else partes.push(h('section', { class: 'w12' }, h('div', { class: 'kpis grande' },
       kpi('Pedidos recebidos', m.total, `${m.pre} pré-marcação(ões) · ${m.diretas} marcação(ões) direta(s) · ${m.whats} de WhatsApp`, { heroi: true, delta: d(m.total, a && a.total, { boa: null }) }),
-      kpi('Marcadas pelo paciente', m.diretas, 'Marcação direta concluída', { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
+      kpi('Marcadas pelo paciente', m.diretas, 'Marcação direta concluída' + (m.voucher2Ok && m.vouchers !== m.diretas ? ` · ${m.vouchers} vouchers no Klingo (1ª consulta com algumas médicas ocupa 2)` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
       kpi('Agendadas pela equipe', m.agendadasEquipe, 'Horário registrado no painel', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
       kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }),
       kpi('Pedidos de WhatsApp', m.whats, 'Paciente pediu para a equipe chamar', { delta: d(m.whats, a && a.whats, { boa: null }) }),
@@ -974,8 +984,9 @@
     if (n && n.access) S.sessao = n; else if (S.sessao) sair('');
   });
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* sem suporte: segue */ }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.sessao) carregar(true); });
-  window.addEventListener('online', () => { if (S.sessao) carregar(true); });
+  const recarregarTudo = () => { if (!S.sessao) return; carregar(true); if (S.visao === 'indic') carregarIndicadores(true); };   // voltar para a aba ou a internet voltar: atualiza a lista E os indicadores já
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) recarregarTudo(); });
+  window.addEventListener('online', recarregarTudo);
   setInterval(() => {
     if (!S.sessao) return;
     if (!document.hidden) { carregar(true); if (S.visao === 'indic' && Date.now() - S.ind.em > 60e3) carregarIndicadores(true); }

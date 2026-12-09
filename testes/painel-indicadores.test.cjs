@@ -130,6 +130,37 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const c = await cenario(); await abrirInd(c); await abrirPed(c);
     assert.equal(c.doc.getElementById('paginaPedidos').hidden, false); assert.ok(c.doc.querySelectorAll('#lista .item').length > 0);
   });
+  await t('1ª consulta com médica de 2 blocos gera 2 vouchers: o indicador soma os vouchers (como o relatório) e a ficha mostra os dois; banco antigo não inventa número', async () => {
+    const M = (id, klingo) => L({ id, protocolo: 'V' + id, tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido', horario_data: somaDias(hojeBA, 20), horario_hora: '14:30', klingo });
+    const novo = [M('a', { voucher: '33412', estado: 'marcado', remarcacoes: 0, voucher2: '33413', hora2: '15:00:00' }), M('b', { voucher: '33420', estado: 'marcado', remarcacoes: 0, voucher2: null, hora2: null })];
+    const c = await cenario(novo); await abrirInd(c);
+    assert.equal(kpi(c, 'Marcadas pelo paciente'), '2'); assert.match(c.txt('#indicadores'), /3 vouchers no Klingo/);
+    const antigo = [M('a', { voucher: '33412', estado: 'marcado', remarcacoes: 0 }), M('b', { voucher: '33420', estado: 'marcado', remarcacoes: 0 })];
+    const c2 = await cenario(antigo); await abrirInd(c2);
+    assert.equal(kpi(c2, 'Marcadas pelo paciente'), '2'); assert.doesNotMatch(c2.txt('#indicadores'), /vouchers no Klingo/);
+    const c3 = await cenario(novo); [...c3.doc.querySelectorAll('#abas .aba')].find((x) => /^Todas/.test(x.textContent)).click(); await espera(40); c3.doc.querySelector('#lista .item').click(); await espera(60);
+    assert.match(c3.txt('#ficha'), /Vouchers 33412 e 33413 \(2 horários seguidos: o 2º às 15:00\)/);
+  });
+  await t('conexão pendurada: a chamada tem prazo e os indicadores voltam a atualizar sozinhos (antes ficavam congelados)', async () => {
+    const dom = new JSDOM(HTML, { runScripts: 'outside-only', url: 'https://clinicacsiia.github.io/premarcacao/painel/', pretendToBeVisual: true });
+    const w = dom.window, log = { listar: 0, comSinal: 0 }; let pendurar = true;
+    w.setTimeout = (f, ms, ...a) => setTimeout(f, ms >= 25e3 ? 40 : ms, ...a);   // o prazo real é de 25 s: aqui encolhe para 40 ms
+    w.localStorage.setItem('painel_sessao_v1', JSON.stringify({ access: 'jwt', refresh: 'r', exp: Date.now() + 3600e3, email: 'eq@x.com' }));
+    w.fetch = (url, init) => {
+      const u = String(url), j = (d) => Promise.resolve({ ok: true, status: 200, text: async () => JSON.stringify(d), json: async () => d });
+      if (/rpc\/pre_marcacao_listar/.test(u)) {
+        log.listar++; if (init && init.signal) log.comSinal++;
+        if (pendurar) return new Promise((_, rej) => { if (init && init.signal) init.signal.addEventListener('abort', () => rej(new Error('abortado'))); });   // nunca responde, até o prazo estourar
+        return j(LINHAS.filter((r) => Date.parse(r.criado_em) > Date.now() - 180 * 864e5));
+      }
+      return j(/rpc\/pre_marcacao_modo/.test(u) ? { teste: true, antecedencia_horas: 24, cancelamento_horas: 24, max_remarcacoes: 2, prazo_pre_horas: 24 } : {});
+    };
+    w.scrollTo = () => {}; w.eval(JS); await espera(200);   // a 1ª carga pendura e o prazo a derruba
+    assert.ok(log.comSinal >= 1, 'a chamada leva um sinal de cancelamento (prazo)');
+    pendurar = false;
+    w.document.getElementById('btIndic').click(); await espera(150);
+    assert.ok(w.document.querySelector('.kpi'), 'os indicadores carregam depois que a chamada pendurada é derrubada');
+  });
   console.log(`\n${n} testes dos indicadores passaram`);
   process.exit(process.exitCode || 0);
 })();
