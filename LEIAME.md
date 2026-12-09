@@ -276,7 +276,7 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Atualização forçada (08/12/2026)
 - `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
-- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261208f` (aparece bem pequena no canto inferior direito da tela inicial).
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261209b` (painel `20261209c`) (aparece bem pequena no canto inferior direito da tela inicial).
 - Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.
 
 
@@ -287,6 +287,15 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Removido o resultado "Equipe avisada / Vamos chamar você no WhatsApp" (não era mais alcançável) e o aviso "O pedido fica guardado até…" (repetia o "Envie até…" do bloco do WhatsApp).
 - Pequenos: "Agendada pela equipe" (consulta é feminino); ponto final no subtítulo do pagamento; "(valor fictício de teste)" só aparece com o teste ligado.
 - **Ainda para o jurídico (não alterado):** `termos.html` e `privacidade.html` descrevem o chat antigo (assistente, foto do pedido, exames) e não citam a pré-marcação com prazo, a confirmação pelo WhatsApp (a mensagem vai com nome, telefone, consulta e convênio), a foto da carteirinha nem o registro de ciência (data/hora, fuso, aparelho, navegador).
+
+## Envio pelo WhatsApp: por que a mensagem podia não chegar (09/12/2026, site v20261209b, painel v20261209c)
+- **O sistema não envia WhatsApp sozinho.** Ele abre o WhatsApp do celular do paciente com a mensagem pronta; só chega à clínica se o paciente tocar em Enviar. "Sim, enviei" é só a declaração dele: a conferência real é feita depois pelo Klingo (quando o paciente aparece como marcado).
+- **Aviso ao paciente (24 h, configurável):** resolver sozinho o que falta (a consulta é marcada) **ou** enviar a mensagem pelo WhatsApp para a equipe poder ajudar; passado o prazo, a pré-marcação é cancelada. Textos no aviso do topo, pop-up de ciência, tela "Quer deixar uma pré-marcação?", resumo, política de condições, tela final, bloco do WhatsApp e pop-up ao voltar ao link.
+- **WhatsApp abre na mesma página** (antes: aba nova, que o navegador podia bloquear). Ordem: registra o pedido, marca "abriu o WhatsApp", espera o servidor receber (até 3 s; sem rede segue e reenvia depois) e só então sai. O botão verde de "Acompanhar" faz o mesmo. `integracao-simulada.js`: `sincronizarAgora()` e `keepalive` no envio.
+- **Defeito corrigido na fila de envio:** se o pedido mudava enquanto o envio estava a caminho (ex.: abriu o WhatsApp logo após registrar), o site marcava tudo como enviado e a mudança nunca chegava ao servidor. Agora só marca como enviado se o pedido não mudou no meio; a versão nova segue na fila.
+- **Painel:** cartão/filtro **"Sem envio do paciente"** (pré-marcação aberta sem "Sim, enviei"; abrir o WhatsApp sem informar conta como sem envio), linha **"WhatsApp do paciente"** na ficha (não abriu / abriu sem informar / informou que enviou, com horários), selo vermelho e cartão urgente quando falta menos que o "Avisar quando faltar" das Configurações, e o indicador **"Pré-marcações com envio informado"**.
+- **Precisa do SQL `supabase/pre-marcacao-whatsapp-estado.sql`** (a função `pre_marcacao_listar` passa a devolver `whatsapp`). Sem ele o painel funciona como antes e esconde esses itens (o indicador mostra "Aguardando o banco…").
+- **Textos de "primeira consulta" e "retorno recente"** (função `pre-marcacao-klingo`, `MSG_REGRA`): agora dizem que o paciente envia a mensagem e a equipe responde por lá (antes: "a equipe entra em contato", que contradizia o site). Precisa publicar a função. Pedidos antigos guardam o texto antigo no motivo.
 
 ## Status real para o paciente + relatório do Klingo que "voltava sozinho" (09/12/2026, v20261209a)
 **O que o paciente passa a ver**

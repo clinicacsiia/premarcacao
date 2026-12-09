@@ -76,6 +76,8 @@
     if (x.motivo) l.push('Motivo da pré-marcação: ' + x.motivo);
     return l.join('\n');
   }
+  // Leva ao WhatsApp na mesma página, depois de o servidor receber o registro (no máximo 3 s; sem rede, o registro fica guardado e segue depois).
+  async function irAoWhats(url) { try { await S.sincronizarAgora(3000); } catch { /* segue mesmo assim */ } navegar(url); }
   // Bloco com o botão do WhatsApp e a pergunta "Você enviou a mensagem?". aoMudar() redesenha a tela de quem chamou.
   function blocoWhats(x, aoMudar) {
     if (zapEnviado(x)) return h('div', { class: 'marc-info', id: 'marcZapOk' }, h('b', {}, 'Você informou que enviou a mensagem. '), 'Aguarde a confirmação da clínica pelo WhatsApp. O horário ainda não está confirmado.');
@@ -84,15 +86,22 @@
       h('div', { style: 'display:flex;gap:8px;margin-top:8px' },
         h('button', { class: 'marc-bt verde', type: 'button', id: 'marcZapSim', style: 'flex:1', onclick: () => { try { S.solicitacaoAtualizar(proto, (y) => { y.dados.whatsapp = Object.assign({}, y.dados.whatsapp, { enviadoEm: new Date().toISOString() }); }); } catch { alert('Não foi possível registrar agora. Tente de novo.'); return; } aoMudar(); } }, 'Sim, enviei'),
         h('button', { class: 'marc-bt sec', type: 'button', id: 'marcZapNaoBt', style: 'flex:1', onclick: () => { nao.hidden = false; } }, 'Não enviei ainda')), nao);
-    const link = h('a', { class: 'marc-bt verde', id: 'marcZapBt', href: S.whatsappLink(mensagemWhats(x)), target: '_blank', rel: 'noopener', style: 'display:block;text-align:center;text-decoration:none;box-sizing:border-box',
-      onclick: () => { pergunta.hidden = false; try { S.solicitacaoAtualizar(proto, (y) => { y.dados.whatsapp = Object.assign({}, y.dados.whatsapp, { abertoEm: new Date().toISOString() }); }); } catch { /* sem espaço: a pergunta continua na tela */ } } }, ABRIR_WHATS);
-    return h('div', { class: 'marc-aviso', id: 'marcZapBloco' }, h('b', {}, 'Envio ainda não confirmado. '), 'Abra o WhatsApp e toque em Enviar na mensagem pronta. Depois, volte aqui e indique que enviou.' + (x.venceEm ? ' Envie até ' + prazoTxt(x.venceEm) + '.' : ''), x.dados && x.dados.carteirinha ? h('p', { id: 'marcZapFoto', style: 'margin:8px 0 0' }, h('b', {}, '📎 Envie também a foto da carteirinha: '), 'na conversa do WhatsApp, toque no clipe e escolha a foto.') : null, h('div', { style: 'margin-top:10px' }, link), pergunta);
+    // Abre na MESMA página (sem aba nova, que o navegador pode bloquear). Antes de sair, registra a abertura no aparelho e espera o servidor receber (até 3 s): a equipe passa a ver que o paciente abriu o WhatsApp.
+    const href = S.whatsappLink(mensagemWhats(x));
+    let indo = false;
+    const link = h('a', { class: 'marc-bt verde', id: 'marcZapBt', href, rel: 'noopener', style: 'display:block;text-align:center;text-decoration:none;box-sizing:border-box',
+      onclick: (e) => {
+        e.preventDefault(); if (indo) return; indo = true; pergunta.hidden = false;
+        try { S.solicitacaoAtualizar(proto, (y) => { y.dados.whatsapp = Object.assign({}, y.dados.whatsapp, { abertoEm: new Date().toISOString() }); }); } catch { /* sem espaço: a pergunta continua na tela */ }
+        irAoWhats(href).finally(() => { indo = false; });
+      } }, ABRIR_WHATS);
+    return h('div', { class: 'marc-aviso', id: 'marcZapBloco' }, h('b', {}, 'Envio ainda não confirmado. '), (solPrecisa(x) ? 'Resolva o que falta sozinho (a consulta é marcada) ou abra o WhatsApp e toque em Enviar na mensagem pronta, para a equipe poder ajudar. ' : 'Abra o WhatsApp e toque em Enviar na mensagem pronta, para a equipe poder ajudar. ') + 'Depois, volte aqui e indique que enviou.' + (x.venceEm ? ' Faça isso até ' + prazoTxt(x.venceEm) + ', senão a pré-marcação é cancelada.' : ''), x.dados && x.dados.carteirinha ? h('p', { id: 'marcZapFoto', style: 'margin:8px 0 0' }, h('b', {}, '📎 Envie também a foto da carteirinha: '), 'na conversa do WhatsApp, toque no clipe e escolha a foto.') : null, h('div', { style: 'margin-top:10px' }, link), pergunta);
   }
   // Condições mostradas ao paciente. A 1ª linha da política é só da PRÉ-MARCAÇÃO: quem marcou direto não a vê; e, se não falta nada a informar, o que resta é enviar o WhatsApp.
   function politicaPara(pre, precisa) {
     const c = S.config(), p = c.politica.slice();
     if (!pre) return p.slice(1);
-    if (!precisa) p[0] = `A pré-marcação não garante o horário. Para mantê-la, envie a mensagem no WhatsApp em até ${c.prazo_pre_horas} horas. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`;
+    if (!precisa) p[0] = `A pré-marcação não garante o horário. Para a equipe poder ajudar, envie a mensagem no WhatsApp em até ${c.prazo_pre_horas} horas. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`;
     return p;
   }
   const completo = {
@@ -142,12 +151,12 @@
     const hrs = S.config().prazo_pre_horas + ' horas';
     if (st.completando) {
       const s0 = S.solicitacoes().find((x) => x.protocolo === st.completando), r = s0 && s0.venceEm ? restanteTxt(s0.venceEm) : '';
-      return [r ? `Você ainda tem ${r} para confirmar o que falta` : `Você tem ${hrs} para confirmar o que falta`, 'Preencha o que falta e confirme. Se o prazo terminar, a pré-marcação é cancelada e você precisa fazer uma nova.'];
+      return [r ? `Você ainda tem ${r} para confirmar o que falta` : `Você tem ${hrs} para confirmar o que falta`, 'Preencha o que falta e confirme: se der certo, a consulta é marcada. Se não conseguir, envie a mensagem pelo WhatsApp para a equipe poder ajudar. Se o prazo terminar, a pré-marcação é cancelada e você precisa fazer uma nova.'];
     }
     if (motivoPre(st) && preDecidida(st)) {   // só depois que a pessoa escolheu "não sei"/"sem a carteirinha agora" (ou o pedido é só da equipe); antes, a falta do dado é só a etapa ainda não preenchida
       return precisaCompletar(st)
-        ? [`Você tem ${hrs} para confirmar o que falta`, 'Volte a este link com os dados. Passado o prazo, ela é cancelada.']
-        : ['A pré-marcação não garante o horário', 'Envie a mensagem pelo WhatsApp e aguarde a confirmação da clínica.'];
+        ? [`Você tem ${hrs} para resolver o que falta`, 'Se resolver sozinho neste link, a consulta é marcada. Se não conseguir, envie a mensagem pelo WhatsApp para a equipe poder ajudar. Passado o prazo, ela é cancelada.']
+        : ['A pré-marcação não garante o horário', `Envie a mensagem pelo WhatsApp em até ${hrs} para a equipe poder ajudar. Passado o prazo, ela é cancelada.`];
     }
     return null;
   }
@@ -404,9 +413,9 @@
       h('div', {}, h('h2', { id: 'marcPopTitulo', tabindex: '-1' }, 'Antes de continuar'),
         h('p', { class: 'marc-forte' }, 'Você está fazendo uma ', h('b', {}, 'pré-marcação'), ': ela ', h('b', {}, 'não garante o horário'), '.'),
         h('div', { class: 'marc-aviso', id: 'marcCienteZap' }, h('ol', { class: 'marc-regras', style: 'margin:0;padding-left:20px' },
-          precisaCompletar(st) ? h('li', {}, 'Complete o que falta em até ', h('b', {}, `${horas} horas`), ', senão ela é cancelada.') : null,
-          h('li', {}, 'No resumo, toque em ', h('b', {}, '“' + ABRIR_WHATS + '”'), ' e toque em Enviar no WhatsApp.'),
-          h('li', {}, 'A equipe responde por lá e agenda o horário.'))),
+          precisaCompletar(st) ? h('li', {}, 'Em até ', h('b', {}, `${horas} horas`), ', resolva o que falta: se resolver sozinho, a consulta é marcada.') : null,
+          h('li', {}, precisaCompletar(st) ? 'Se não conseguir, no resumo toque em ' : 'No resumo, toque em ', h('b', {}, '“' + ABRIR_WHATS + '”'), ' e toque em Enviar no WhatsApp' + (precisaCompletar(st) ? ', para a equipe poder ajudar.' : `, em até ${horas} horas.`)),
+          h('li', {}, precisaCompletar(st) ? 'Sem resolver nem enviar a mensagem no prazo, a pré-marcação é cancelada.' : 'A equipe responde por lá e agenda o horário. Sem a mensagem no prazo, a pré-marcação é cancelada.'))),
         causas.length && precisaCompletar(st) ? h('div', { class: 'marc-info', style: 'font-size:15px' }, h('b', {}, 'Falta: '), causas.join(', ')) : null,
         h('label', { class: 'marc-chk' }, chk, h('span', {}, 'Li as regras e estou ciente.')),
         bt, h('div', { style: 'text-align:center' }, volta)));
@@ -659,7 +668,7 @@
       const causas = pendIds(st).filter((x) => x.id !== 'medico_horario').map((x) => x.rotulo), precisa = precisaCompletar(st);
       mostrar('Quer deixar uma pré-marcação?', null, h('div', {},
         h('div', { class: 'marc-aviso' }, h('b', {}, precisa ? 'O que falta você informar:' : 'Por que não dá para marcar agora:'), h('ul', { class: 'marc-regras', style: 'margin:6px 0 0' }, ...(causas.length ? causas : [motivoPre(st)]).map((t) => h('li', {}, t))), st.cpfPend ? h('p', { class: 'sub', id: 'marcCpfPorque', style: 'margin:8px 0 0' }, textoCpf(st.cpfPend.motivo, st.ident, st.cpfPend.com) + ' Atualize em Meus dados e volte a este link.') : null,
-          h('p', { id: 'marcNaoGarante', style: 'margin:10px 0 0;font-size:15px;font-weight:600' }, 'Ela não garante o horário. ', precisa ? 'Vale só se você completar no prazo.' : 'Envie a mensagem pelo WhatsApp e aguarde a confirmação da clínica.')),
+          h('p', { id: 'marcNaoGarante', style: 'margin:10px 0 0;font-size:15px;font-weight:600' }, 'Ela não garante o horário. ', precisa ? 'Em até ' + S.config().prazo_pre_horas + ' horas, resolva o que falta (a consulta é marcada) ou envie a mensagem pelo WhatsApp para a equipe poder ajudar.' : 'Envie a mensagem pelo WhatsApp para a equipe poder ajudar e aguarde a confirmação da clínica.')),
         h('div', { class: 'marc-lista', role: 'radiogroup' },
           opcao({ icone: '✅', titulo: 'Sim, quero a pré-marcação', detalhe: 'Você escolhe o horário preferido', sel: st.pre.aceita === 'sim', onclick: () => { st.pre.aceita = 'sim'; salvar(); if (st.pre.ciencia) redesenhar(); else { redesenhar(); abrirCiencia(); } } }),
           opcao({ icone: '✖️', titulo: 'Não, obrigado(a)', detalhe: st.completando ? 'Continua pendente até o prazo' : 'Nada é enviado', sel: st.pre.aceita === 'nao', onclick: () => { st.pre.aceita = 'nao'; salvar(); redesenhar(); } })),
@@ -719,7 +728,7 @@
           lin('Pagamento', pagtoTxt, 'pagto'), lin('Consulta', st.procNome, 'proc'), lin(pre ? 'Médico(a) de interesse' : 'Médico(a)', st.slot ? st.slot.profissional : (!st.medico || st.medico === 'qualquer') ? 'Tanto faz' : st.medicoNome, 'medico'),
           aplica.cart(st) ? lin('Carteirinha', st.cart.anexada ? (pre ? 'Foto anexada · envie no WhatsApp' : 'Foto anexada') : 'Não enviada', 'cart') : null,
           lin(pre ? (st.slot ? 'Horário desejado' : 'Preferência') : 'Data e horário', quando + (pre && st.slot ? ' (provisório)' : ''), pre ? (st.slot || st.pre.periodo ? 'prefer' : 'pre') : 'horario')))),
-        pre ? h('div', { class: 'marc-info', id: 'marcResumoZap' }, h('b', {}, 'Mensagem ainda não enviada. '), 'Ao continuar, o site registra a pré-marcação e abre o WhatsApp com a mensagem pronta. Toque em Enviar no WhatsApp e aguarde a confirmação da clínica.', aplica.cart(st) && st.cart.anexada ? ' Depois, toque no clipe 📎 e envie também a foto da carteirinha.' : '') : null,
+        pre ? h('div', { class: 'marc-info', id: 'marcResumoZap' }, h('b', {}, 'Mensagem ainda não enviada. '), 'Ao continuar, o site registra a pré-marcação e abre o WhatsApp (nesta mesma página) com a mensagem pronta. Toque em Enviar no WhatsApp para a equipe poder ajudar e aguarde a confirmação da clínica.', precisaCompletar(st) ? ` Se você resolver o que falta sozinho em até ${S.config().prazo_pre_horas} horas, a consulta é marcada.` : '', aplica.cart(st) && st.cart.anexada ? ' Depois, toque no clipe 📎 e envie também a foto da carteirinha.' : '') : null,
         pre ? h('div', { class: 'marc-aviso', id: 'marcResumoPendencias' }, precisaCompletar(st) ? [h('b', {}, 'Falta você informar: '), pendencias(st).join('; '), '.'] : [h('b', {}, 'A equipe vai conferir: '), motivoPre(st)]) : null),
         { botoes: [h('button', { class: 'marc-bt sec', type: 'button', onclick: voltar, style: 'flex:0 0 34%' }, 'Voltar'), h('button', { class: 'marc-bt verde', type: 'button', id: 'marcConfirmar', onclick: pre ? confirmarComWhats : () => confirmar() }, pre ? ABRIR_WHATS : 'Confirmar marcação')] });
     }
@@ -819,18 +828,18 @@
     erro(textoReal(f) + (f.motivo === 'incerto' ? '' : ' O seu horário atual continua valendo.'));
   }
 
-  // Pré-marcação: registra o pedido e abre o WhatsApp, sem enviar. A aba é aberta já no toque (depois da espera o navegador bloquearia).
+  // Pré-marcação: registra o pedido e abre o WhatsApp NA MESMA PÁGINA, sem enviar (aba nova podia ser bloqueada pelo navegador e o WhatsApp nunca abria).
+  // Ordem: 1) registra o pedido e marca "abriu o WhatsApp"; 2) espera o servidor receber (até 3 s); 3) só então sai da página rumo ao WhatsApp.
   async function confirmarComWhats() {
-    const aba = window.open('', '_blank');
-    if (aba) { try { aba.opener = null; aba.document.title = 'Abrindo o WhatsApp…'; aba.document.body.textContent = 'Abrindo o WhatsApp…'; } catch { /* só o texto de espera */ } }
-    let usada = false;
-    const abrirZap = (s) => {   // sem aba (bloqueada), o botão verde da tela seguinte continua valendo
-      if (!aba || !faltaEnvio(s)) return s;
-      aba.location.href = S.whatsappLink(mensagemWhats(s)); usada = true;
+    let destino = '';
+    const abrirZap = (s) => {   // se não der para guardar a abertura, o botão verde da tela seguinte continua valendo
+      if (!faltaEnvio(s)) return s;
       try { S.solicitacaoAtualizar(s.protocolo, (y) => { y.dados.whatsapp = Object.assign({}, y.dados.whatsapp, { abertoEm: new Date().toISOString() }); }); } catch { return s; }
+      destino = S.whatsappLink(mensagemWhats(s));
       return S.solicitacoes().find((x) => x.protocolo === s.protocolo) || s;
     };
-    try { await confirmar(abrirZap); } finally { if (aba && !usada) aba.close(); }
+    await confirmar(abrirZap);
+    if (destino) await irAoWhats(destino);
   }
   async function confirmar(abrirZap = (s) => s) {
     const b = document.getElementById('marcConfirmar'); if (b) { b.disabled = true; b.textContent = motivoPre(st) ? 'Registrando pré-marcação…' : 'Enviando…'; }
@@ -876,7 +885,7 @@
     document.getElementById('marcProg').hidden = true;
     const info = {
       ok: ['✅', remarc ? 'Remarcado!' : completou === 'completada' ? 'Completado!' : 'Marcado!', completou === 'completada' ? 'Você completou a pré-marcação e agora ela é uma marcação.' : s && s.real ? 'Seu horário foi marcado na agenda da clínica.' : 'Seu horário está reservado.'],
-      pre: ['🕒', 'Pré-marcação registrada', 'O horário ainda não está confirmado. ' + (zapEnviado(s) ? 'Aguarde a resposta da clínica pelo WhatsApp.' : 'Envie a mensagem pelo WhatsApp e aguarde a resposta da clínica.') + (solPrecisa(s) ? ' Volte a este link e complete o que falta dentro do prazo.' : '')],
+      pre: ['🕒', 'Pré-marcação registrada', 'O horário ainda não está confirmado. ' + (zapEnviado(s) ? 'Aguarde a resposta da clínica pelo WhatsApp.' : solPrecisa(s) ? 'Dentro do prazo, resolva o que falta (a consulta é marcada) ou envie a mensagem pelo WhatsApp para a equipe poder ajudar.' : 'Envie a mensagem pelo WhatsApp para a equipe poder ajudar e aguarde a resposta da clínica.') + (solPrecisa(s) ? ' Para resolver sozinho, volte a este link e complete o que falta.' : '')],
       nao: ['👍', 'Tudo bem, nada foi enviado', 'Você pode voltar quando quiser e fazer uma nova marcação.']
     }[tipo];
     const d = s && s.dados;
@@ -1084,7 +1093,7 @@
     const outros = vivasPendentes().length - (vivo ? 1 : 0);
     const corpoPop = vivo
       ? [h('h2', { id: 'marcRetornoTitulo', tabindex: '-1' }, 'Você tem uma pré-marcação pendente'),
-        h('div', { class: 'marc-aviso' }, 'Faltam ', tempo, faltaEnvio(alvo) && !solPrecisa(alvo) ? ' para você enviar a mensagem no WhatsApp e confirmar o agendamento. Depois disso, a pré-marcação é cancelada.' : ' para você confirmar o que falta. Depois disso, a pré-marcação é cancelada.'),
+        h('div', { class: 'marc-aviso' }, 'Faltam ', tempo, faltaEnvio(alvo) && !solPrecisa(alvo) ? ' para você enviar a mensagem no WhatsApp, para a equipe poder ajudar. Depois disso, a pré-marcação é cancelada.' : ' para você resolver o que falta (a consulta é marcada) ou enviar a mensagem no WhatsApp, para a equipe poder ajudar. Depois disso, a pré-marcação é cancelada.'),
         faltaEnvio(alvo) ? blocoWhats(alvo, () => { fechar(true); atualizarEntrada(); }) : null,
         h('p', { style: 'margin:0 0 6px;font-size:16px' }, h('b', {}, d.procNome || 'Consulta')),
         lista.length ? h('div', { class: 'marc-info', style: 'font-size:15px' }, h('b', {}, 'O que falta você informar:'), h('ul', { class: 'marc-regras', style: 'margin:4px 0 0' }, ...lista.map((t) => h('li', { style: 'font-size:15px' }, t)))) : null,

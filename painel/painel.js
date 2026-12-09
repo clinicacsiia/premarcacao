@@ -161,6 +161,19 @@
   const restante = (r) => (r.vence_em ? Date.parse(r.vence_em) - Date.now() : null);
   const vencendo = (r) => aberta(r) && r.vence_em && restante(r) < 3 * 3600e3;
   const agendadaEquipe = (r) => r.situacao === 'marcado' && !!r.agendado_em;
+  /* WhatsApp do paciente: o site registra quando ele ABRIU o WhatsApp e quando disse "Sim, enviei" (dados.whatsapp, devolvido pelo banco no campo "whatsapp").
+     "Sim, enviei" é só a declaração do paciente: quem confere depois é o Klingo, quando o paciente aparece como marcado. undefined = o banco ainda não devolve o campo (não dá para saber). */
+  const zapDe = (r) => (r.whatsapp === undefined ? undefined : r.whatsapp && typeof r.whatsapp === 'object' ? r.whatsapp : {});
+  const semEnvio = (r) => { const z = zapDe(r); return z !== undefined && r.tipo === 'pre_marcacao' && r.situacao === 'aguardando_equipe' && aberta(r) && !z.enviadoEm; };
+  const avisoZapMs = () => (Number(S.modo && S.modo.whatsapp_aviso_horas) || 6) * 3600e3;   // "Avisar quando faltar" das Configurações
+  const semEnvioPerto = (r) => semEnvio(r) && !!r.vence_em && restante(r) < avisoZapMs();
+  const temDadoZap = () => S.linhas.some((r) => zapDe(r) !== undefined);
+  function textoZap(r) {
+    const z = zapDe(r); if (z === undefined || r.tipo !== 'pre_marcacao') return null;
+    if (z.enviadoEm) return `Paciente informou que enviou, às ${dataHoraDe(z.enviadoEm)}${z.abertoEm ? ` (abriu o WhatsApp às ${dataHoraDe(z.abertoEm)})` : ''}. É só a declaração dele: a conferência é feita depois pelo Klingo, quando ele aparecer como marcado.`;
+    if (z.abertoEm) return `Abriu o WhatsApp às ${dataHoraDe(z.abertoEm)}, mas não informou que enviou a mensagem.`;
+    return 'Não abriu o WhatsApp pelo site e não informou envio. Vale chamar o paciente.';
+  }
   const nomePedido = (r) => r.nome_paciente || 'Sem nome';
   const respNome = (r) => r.responsavel || r.nome_paciente || '';
   const consultaDe = (r) => r.consulta || 'Consulta';
@@ -193,14 +206,14 @@
   const pagtoDe = (r) => (r.pagamento === 'convenio' ? ['Convênio', r.convenio ? 'plano: ' + r.convenio : '', r.plano ? 'produto: ' + r.plano : ''].filter(Boolean).join(' · ') : r.pagamento === 'particular' ? 'Particular' : (r.pagamento || 'Pagamento a confirmar'));
   const prefDe = (r) => { const d = (r.dias || []).map((x) => diaPref(x)), p = periodoPref(r.periodo); return { dias: d, periodo: p, txt: [d.length ? d.join(', ') : '', p ? { manha: 'manhã', tarde: 'tarde', noite: 'noite' }[p] : ''].filter(Boolean).join(' · ') }; };
   const FILTROS = {
-    abertas: (r) => aberta(r), novas: (r) => aberta(r) && r.fila === 'novo', contato: (r) => aberta(r) && r.fila === 'em_contato', vencendo: (r) => vencendo(r),
+    abertas: (r) => aberta(r), novas: (r) => aberta(r) && r.fila === 'novo', contato: (r) => aberta(r) && r.fila === 'em_contato', vencendo: (r) => vencendo(r), semenvio: (r) => semEnvio(r),
     agendadas: (r) => r.situacao === 'marcado', hoje: (r) => r.situacao === 'marcado' && r.horario_data === hojeBahia(), agendadashoje: (r) => agendadaEquipe(r) && diaDe(r.agendado_em) === hojeBahia(),
     encerradas: (r) => !aberta(r) && r.situacao !== 'marcado', todas: () => true
   };
   const ABAS = [['abertas', 'Abertas'], ['agendadas', 'Agendadas'], ['encerradas', 'Encerradas'], ['todas', 'Todas']];
   function ordenar(l, filtro) {
     const c = l.slice();
-    if (['abertas', 'novas', 'contato', 'vencendo'].includes(filtro)) c.sort((a, b) => (a.vence_em ? Date.parse(a.vence_em) : 9e15) - (b.vence_em ? Date.parse(b.vence_em) : 9e15) || Date.parse(a.criado_em) - Date.parse(b.criado_em));
+    if (['abertas', 'novas', 'contato', 'vencendo', 'semenvio'].includes(filtro)) c.sort((a, b) => (a.vence_em ? Date.parse(a.vence_em) : 9e15) - (b.vence_em ? Date.parse(b.vence_em) : 9e15) || Date.parse(a.criado_em) - Date.parse(b.criado_em));
     else if (filtro === 'agendadas' || filtro === 'hoje') c.sort((a, b) => String(a.horario_data || '9') + String(a.horario_hora || '').padStart(5, '0') < String(b.horario_data || '9') + String(b.horario_hora || '').padStart(5, '0') ? -1 : 1);
     else c.sort((a, b) => Date.parse(b.atualizado_em) - Date.parse(a.atualizado_em));
     return c;
@@ -235,7 +248,7 @@
   function desenharResumo() {
     const c = (f) => S.linhas.filter(FILTROS[f]).length;
     const card = (f, rot, alerta) => h('button', { class: 'num' + (alerta && c(f) ? ' alerta' : '') + (S.filtro === f ? ' sel' : ''), type: 'button', 'aria-pressed': String(S.filtro === f), onclick: () => { S.filtro = f; desenharTudo(); } }, h('b', {}, c(f)), h('span', {}, rot));
-    $('#resumo').replaceChildren(card('novas', 'Novas (ninguém atendeu)', false), card('contato', 'Em contato'), card('vencendo', 'Vencendo em 3 h', true), card('agendadashoje', 'Agendadas por vocês hoje'), card('hoje', 'Consultas hoje'));
+    $('#resumo').replaceChildren(...[card('novas', 'Novas (ninguém atendeu)', false), card('contato', 'Em contato'), card('vencendo', 'Vencendo em 3 h', true), temDadoZap() ? card('semenvio', 'Sem envio do paciente', true) : null, card('agendadashoje', 'Agendadas por vocês hoje'), card('hoje', 'Consultas hoje')].filter(Boolean));
   }
   function desenharAbas() {
     $('#abas').replaceChildren(...ABAS.map(([f, rot]) => h('button', { class: 'aba', type: 'button', role: 'tab', 'aria-selected': String(S.filtro === f), onclick: () => { S.filtro = f; desenharTudo(); } }, rot, h('small', {}, S.linhas.filter(FILTROS[f]).length))));
@@ -254,7 +267,7 @@
     return h('span', { class: 'tag ' + (ms <= 0 ? 'vm' : ms < 3 * 3600e3 ? 'am' : '') }, ms <= 0 ? `Prazo vencido há ${dur(ms)}` : `Vence em ${dur(ms)}`);
   }
   function itemLista(r) {
-    const urg = vencendo(r), cls = ['item', urg ? 'urgente' : aberta(r) && r.fila === 'novo' ? 'novo' : aberta(r) ? 'contato' : r.situacao === 'marcado' ? 'marcado' : 'fechado', S.sel === r.id ? 'sel-item' : ''].join(' ');
+    const urg = vencendo(r) || semEnvioPerto(r), cls = ['item', urg ? 'urgente' : aberta(r) && r.fila === 'novo' ? 'novo' : aberta(r) ? 'contato' : r.situacao === 'marcado' ? 'marcado' : 'fechado', S.sel === r.id ? 'sel-item' : ''].join(' ');
     const p = prefDe(r), quando = r.horario_data ? `${dataCurta(r.horario_data)} às ${r.horario_hora}` : '';
     return h('button', { class: cls, type: 'button', onclick: () => abrirFicha(r.id), 'data-id': r.id },
       h('div', { class: 'l1' }, h('span', { class: 'nome' }, nomePedido(r), r.responsavel ? h('small', { class: 'mudo' }, ` (resp.: ${primeiro(r.responsavel)})`) : null), h('span', { class: 'proto' }, r.protocolo)),
@@ -262,7 +275,7 @@
       h('div', { class: 'l3' },
         h('span', { class: 'tag ' + (r.fila === 'novo' ? 'az' : r.fila === 'em_contato' ? 'am' : r.fila === 'resolvido' ? 'vd' : '') }, ROT_FILA[r.fila] || r.fila),
         h('span', { class: 'tag ' + (r.situacao === 'marcado' ? 'vd' : r.situacao === 'cancelado' || r.situacao === 'vencido' ? 'vm' : '') }, ROT_SIT[r.situacao] || r.situacao || '—'),
-        tagPrazo(r), (r.pendencias || []).length && aberta(r) ? h('span', { class: 'tag am' }, `${r.pendencias.length} pendência(s)`) : null,
+        tagPrazo(r), semEnvioPerto(r) ? h('span', { class: 'tag vm' }, 'Sem envio do paciente') : null, (r.pendencias || []).length && aberta(r) ? h('span', { class: 'tag am' }, `${r.pendencias.length} pendência(s)`) : null,
         r.situacao === 'marcado' && quando ? h('span', { class: 'tag vd' }, `${agendadaEquipe(r) ? 'Agendado pela equipe' : r.klingo ? 'Marcado no Klingo' : 'Horário'}: ${quando}`) : null,
         aberta(r) && quando ? h('span', { class: 'tag' }, `Pediu ${quando}`) : null,
         h('span', { class: 'tag' }, 'Chegou ' + dataHoraDe(r.criado_em))));
@@ -308,7 +321,7 @@
         dlLinha('Médico(a) de interesse', r.medico), dlLinha('Preferência', p.txt ? 'Dias: ' + (p.dias.join(', ') || 'qualquer') + ' · Período: ' + (p.periodo || 'qualquer') : null),
         dlLinha('Horário que escolheu', r.horario_data && !agendadaEquipe(r) ? `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.horario_local ? ' · ' + r.horario_local : ''}` : null),
         dlLinha('O que falta o paciente informar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', motivoEquipe(r.motivo, r)),
-        dlLinha('Prazo', aberta(r) && r.vence_em ? (restante(r) <= 0 ? `Venceu há ${dur(restante(r))}` : `Vence em ${dur(restante(r))} (${dataHoraDe(r.vence_em)})`) : null))),
+        dlLinha('Prazo', aberta(r) && r.vence_em ? (restante(r) <= 0 ? `Venceu há ${dur(restante(r))}` : `Vence em ${dur(restante(r))} (${dataHoraDe(r.vence_em)})`) : null), dlLinha('WhatsApp do paciente', textoZap(r)))),
       blocoAtendimento(r), blocoAgenda(r), blocoWhats(r), blocoHistorico(r));
     el.scrollTop = topo;
   }
@@ -774,6 +787,7 @@
     return {
       total: l.length, pre: pre.length, diretas: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length, whats: l.filter((r) => r.tipo === 'contato_whatsapp').length,
       agendadasEquipe: l.filter(agendadaEquipe).length, preMarcadas: pre.filter((r) => r.situacao === 'marcado').length, cancelados: l.filter((r) => r.situacao === 'cancelado').length, vencidos: l.filter((r) => r.situacao === 'vencido').length,
+      zap: pre.some((r) => zapDe(r) !== undefined) ? { informou: pre.filter((r) => (zapDe(r) || {}).enviadoEm).length, abriu: pre.filter((r) => { const z = zapDe(r) || {}; return z.abertoEm && !z.enviadoEm; }).length, nada: pre.filter((r) => { const z = zapDe(r); return z && !z.abertoEm && !z.enviadoEm; }).length } : null,
       equipe: equipe.length, atendidos: equipe.filter((r) => r.atendido_em).length, esperaMediana: mediana(esperas), comEspera: esperas.length
     };
   }
@@ -918,6 +932,7 @@
       kpi('Agendadas pela equipe', m.agendadasEquipe, 'Horário registrado no painel', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
       kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }),
       kpi('Pedidos de WhatsApp', m.whats, 'Paciente pediu para a equipe chamar', { delta: d(m.whats, a && a.whats, { boa: null }) }),
+      kpi('Pré-marcações com envio informado', m.zap ? pct(m.zap.informou, m.pre) : '—', m.zap ? `${m.zap.informou} disseram que enviaram · ${m.zap.abriu} abriram o WhatsApp sem informar · ${m.zap.nada} não abriram` : 'Aguardando o banco devolver o estado do WhatsApp', { tom: m.zap && m.zap.nada ? 'alerta' : '' }),
       kpi('Atendidos pela equipe', m.equipe ? pct(m.atendidos, m.equipe) : '—', `${m.atendidos} de ${m.equipe} pré-marcações e pedidos de WhatsApp`),
       kpi('Tempo até o 1º atendimento', m.esperaMediana === null ? '—' : dur(m.esperaMediana), m.comEspera ? `Mediana de ${m.comEspera} pedido(s)` : 'Nenhum atendido ainda', { delta: d(m.esperaMediana, a && a.esperaMediana, { boa: 'baixa', fmt: dur }) }),
       kpi('Canceladas', m.cancelados, `${pct(m.cancelados, m.total)} dos pedidos`, { delta: d(m.cancelados, a && a.cancelados, { boa: 'baixa' }) }),

@@ -16,6 +16,7 @@ node painel-indicadores.test.cjs          # painel: aba Indicadores (números, p
 node painel-whatsapp-config.test.cjs     # painel: número do WhatsApp e prazos nas Configurações
 node marcacao-whatsapp-config.test.cjs    # site: número vindo do servidor, padrão seguro e cópia no aparelho
 node pre-marcacao-whatsapp-envio.test.cjs # fase 2: botão do WhatsApp, mensagem pronta, "Você enviou?" e pendência de envio
+node painel-whatsapp-estado.test.cjs     # painel: filtro "Sem envio", ficha, alerta de prazo e indicador do envio pelo WhatsApp
 node atualizacao-forcada.test.cjs        # versão antiga abre a nova sozinha (site e painel), uma vez por versão
 node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, mãe, CPF repetido, Meus dados
 node status-klingo-paciente.test.cjs      # status real do Klingo na tela do paciente (marcado, confirmado, atendido, cancelado; sem Remarcar/Cancelar quando a equipe marcou no Klingo)
