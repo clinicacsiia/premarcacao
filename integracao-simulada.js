@@ -31,7 +31,7 @@
   const politicaDe = (horas) => {
     const cancel = MODO.cancelamento_horas || 24, rem = MODO.max_remarcacoes == null ? 2 : MODO.max_remarcacoes;
     return [
-      `A pré-marcação não garante o horário. Para mantê-la, volte ao link em até ${horas} horas e complete o que falta. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`,   // só vale para PRÉ-MARCAÇÃO: a tela tira esta linha de quem marcou direto
+      `A pré-marcação não garante o horário. Você tem até ${horas} horas para resolver o que falta: se resolver sozinho neste link, a consulta é marcada. Se não conseguir, toque em “Abrir WhatsApp para enviar” e envie a mensagem para a equipe poder ajudar. Se o prazo passar, ela é cancelada e você precisa fazer uma nova.`,   // só vale para PRÉ-MARCAÇÃO: a tela tira esta linha de quem marcou direto
       `Você pode cancelar ou remarcar sem custo até ${cancel} horas antes do horário marcado.`,
       `Com menos de ${cancel} horas, o cancelamento deve ser feito pelo telefone da clínica.`,
       `Cada solicitação pode ser remarcada até ${rem} ${rem === 1 ? 'vez' : 'vezes'} pelo site.`,
@@ -334,20 +334,24 @@
     const med = e.medico && e.medico !== 'qualquer' ? { medicoId: String(e.medico), medicoNome: e.medicoNome || '' } : {};
     if (d.procId) d.busca = Object.assign({ procId: d.procId, pagador: pag }, med);
     const corpo = { protocolo: s.protocolo, chave: s.chave, tipo: s.tipo, status: s.status, motivo: s.motivo || d.motivo || '', venceEm: s.venceEm || null, dados: d, ...(real() ? { origem: 'piloto' } : {}) };   // em produção o prazo da pré-marcação é decidido pelo servidor
-    const r = await fetch(PAINEL_URL, { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p: corpo }) });
+    const texto = JSON.stringify({ p: corpo });   // keepalive deixa o envio terminar mesmo que a página seja trocada pelo WhatsApp (limite do navegador: 64 KB)
+    const r = await fetch(PAINEL_URL, { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: texto, ...(texto.length < 60000 ? { keepalive: true } : {}) });
     if (!r.ok) throw new Error('painel ' + r.status);
   }
-  let enviando = false;
-  async function sincronizar() {
-    if (enviando) return; enviando = true;
-    try {
-      for (const x of solicitacoes().filter((y) => y.sinc !== true).slice(0, 20)) {
-        try { await enviarUma(x); } catch { continue; }
-        const l = solicitacoes(), a = l.find((y) => y.protocolo === x.protocolo);
-        if (a) { a.sinc = true; a.chave = x.chave; gravar(K_SOL, l); }
-      }
-    } finally { enviando = false; }
+  /* Fila de envios: um de cada vez, na ordem. Cada chamada devolve uma promessa que termina quando a fila esvazia (sincronizarAgora espera por ela, com limite de tempo).
+     Se o pedido mudou ENQUANTO o envio estava a caminho (ex.: o paciente abriu o WhatsApp logo depois de registrar), ele NÃO é marcado como enviado: a versão nova segue no próximo envio. */
+  let fila = Promise.resolve();
+  async function rodarEnvios() {
+    for (const x of solicitacoes().filter((y) => y.sinc !== true).slice(0, 20)) {
+      const versao = x.mudouEm || 0;
+      try { await enviarUma(x); } catch { continue; }
+      const l = solicitacoes(), a = l.find((y) => y.protocolo === x.protocolo);
+      if (a) { a.chave = x.chave; if ((a.mudouEm || 0) === versao) a.sinc = true; gravar(K_SOL, l); }
+    }
   }
+  function sincronizar() { fila = fila.then(rodarEnvios, rodarEnvios).catch(() => {}); return fila; }
+  // Espera o envio ao painel terminar, no máximo `ms` (para registrar ANTES de sair da página rumo ao WhatsApp, sem travar se a rede estiver ruim).
+  const sincronizarAgora = (ms = 3000) => Promise.race([sincronizar(), espera(ms)]);
   setTimeout(sincronizar, 1500);
   setTimeout(() => modo(true), 100);
 
@@ -425,5 +429,5 @@
   function solicitacaoRemover(proto) { const l = solicitacoes(), n = l.filter((x) => x.protocolo !== proto); if (n.length !== l.length) solicitacoesSalvar(n); return n.length !== l.length; }
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, whatsapp, whatsappLink, whatsappBonito, avisoPrazoHoras, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, whatsapp, whatsappLink, whatsappBonito, avisoPrazoHoras, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, sincronizarAgora, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();

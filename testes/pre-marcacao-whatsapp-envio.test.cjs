@@ -20,7 +20,10 @@ async function cenario({ estado, solicitacoes, abrir = true } = {}) {
   const w = dom.window;
   if (estado) w.localStorage.setItem('teste_marc_estado_v1', JSON.stringify(ESTADO(estado)));
   if (solicitacoes) w.localStorage.setItem('teste_marc_solicitacoes_v1', JSON.stringify(solicitacoes));
-  w.fetch = async (url) => {
+  w.registros = []; w.navegou = [];   // o que o site mandou ao painel e para onde saiu (o WhatsApp abre na mesma página: CSI_NAV no lugar de trocar o endereço)
+  w.CSI_NAV = (u) => { w.navegou.push({ u, zapNoServidor: w.registros.map((r) => (r.dados || {}).whatsapp || null) }); };
+  w.fetch = async (url, init) => {
+    if (/pre_marcacao_registrar/.test(url)) { await espera(w.atrasoRegistrar || 0); w.registros.push(JSON.parse(init.body).p); return { ok: true, status: 200, json: async () => ({}) }; }
     const j = (d) => ({ ok: true, status: 200, json: async () => d });
     if (/pre_marcacao_modo/.test(url)) return j({ teste: true, whatsapp: '5571988887777', whatsapp_aviso_horas: 6 });
     if (/teste-opcoes-klingo/.test(url)) return j({ ok: true, convenios: ['AMIL'], consultasNaApi: [1132] });
@@ -45,8 +48,8 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
 (async () => {
   await t('Suas solicitações: pré-marcação sem envio mostra "falta enviar", o botão do WhatsApp com o número das configurações e o prazo', async () => {
     const c = await cenario({ solicitacoes: [sol(5)] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
-    assert.match(c.texto(), /Falta um passo: envie a mensagem para a clínica no WhatsApp/); assert.match(c.texto(), /Envie até/);
-    const a = c.doc.getElementById('marcZapBt'); assert.ok(a.href.startsWith('https://wa.me/5571988887777?text=')); assert.equal(a.target, '_blank');
+    assert.match(c.texto(), /Envio ainda não confirmado/); assert.match(c.texto(), /para a equipe poder ajudar/); assert.match(c.texto(), /Faça isso até .*senão a pré-marcação é cancelada/); assert.match(c.texto(), /Resolva o que falta sozinho \(a consulta é marcada\)/);
+    const a = c.doc.getElementById('marcZapBt'); assert.ok(a.href.startsWith('https://wa.me/5571988887777?text=')); assert.ok(!a.target, 'abre na mesma página: aba nova podia ser bloqueada');
     assert.equal(c.doc.getElementById('marcZapPergunta').hidden, true, 'a pergunta só aparece depois de tocar no botão');
   });
   await t('a mensagem já vai pronta: protocolo, paciente, consulta, convênio e plano, pendências e motivo', async () => {
@@ -64,12 +67,12 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
     const c = await cenario({ solicitacoes: [sol(5)] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
     c.doc.getElementById('marcZapBt').click(); await espera(20); c.doc.getElementById('marcZapSim').click(); await espera(120);
     assert.ok(salva(c).dados.whatsapp.enviadoEm); assert.equal(c.doc.getElementById('marcZapBt'), null);
-    assert.match(c.texto(), /Mensagem enviada/); assert.doesNotMatch(c.texto(), /Falta um passo: envie a mensagem/);
+    assert.match(c.texto(), /Você informou que enviou a mensagem/); assert.doesNotMatch(c.texto(), /Envio ainda não confirmado/);
   });
   await t('pedido já enviado ou fora do prazo não pede a mensagem', async () => {
     const enviado = sol(5, {}, { pendencias: [], pendIds: [], whatsapp: { enviadoEm: new Date().toISOString() } }), vencido = sol(-1, { protocolo: 'TESTE-2' });
     const c = await cenario({ solicitacoes: [enviado, vencido] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
-    assert.equal(c.doc.getElementById('marcZapBt'), null); assert.match(c.texto(), /Mensagem enviada · aguardando a equipe/);
+    assert.equal(c.doc.getElementById('marcZapBt'), null); assert.match(c.texto(), /Envio informado · aguardando a equipe/);
   });
   await t('ao voltar ao link: o pop-up de pendência traz o botão do WhatsApp quando só falta enviar', async () => {
     const c = await cenario({ solicitacoes: [sol(5, {}, { pendencias: [], pendIds: [], estado: null })], abrir: false }); c.w.CSI_MARCACAO.avisarRetorno(); await espera(80);
@@ -80,13 +83,34 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
     c.w.CSI_SIM.solicitacaoAtualizar('TESTE-1', (x) => { const w0 = x.dados.whatsapp; x.dados = { ...x.dados, plano: 'AMIL#1' }; x.dados.whatsapp = w0; });
     assert.equal(salva(c).dados.whatsapp.enviadoEm, '2026-12-08T12:00:00.000Z');
   });
-  await t('resumo: um botão só confirma a pré-marcação e abre o WhatsApp com a mensagem pronta', async () => {
+  await t('resumo: um toque registra a pré-marcação, avisa o servidor que abriu o WhatsApp e SÓ ENTÃO sai da página (mesma página, sem aba nova)', async () => {
     const c = await cenario({ estado: { passo: 'resumo', ...PRE_CONV, pre: { aceita: 'sim', periodo: 'manha', dias: [], ciencia: CIENCIA }, regras: true } });
-    const aba = { location: { href: '' }, document: { body: {} }, fechada: false, close() { this.fechada = true; } }; c.w.open = () => aba;
-    const b = c.doc.getElementById('marcConfirmar'); assert.match(b.textContent, /Confirmar e enviar no WhatsApp/);
+    let abriuAba = false; c.w.open = () => { abriuAba = true; return null; };
+    const b = c.doc.getElementById('marcConfirmar'); assert.match(b.textContent, /Abrir WhatsApp para enviar/);
     b.click(); await espera(2000);
-    assert.match(aba.location.href, /^https:\/\/wa\.me\/5571988887777\?text=/); assert.equal(aba.fechada, false);
-    assert.ok(salva(c).dados.whatsapp.abertoEm); assert.equal(c.doc.getElementById('marcZapPergunta').hidden, false);
+    assert.equal(abriuAba, false, 'não abre aba nova');
+    assert.equal(c.w.navegou.length, 1); assert.match(c.w.navegou[0].u, /^https:\/\/wa\.me\/5571988887777\?text=/);
+    assert.ok(c.w.navegou[0].zapNoServidor.some((z) => z && z.abertoEm), 'quando saiu da página, o servidor já sabia que o WhatsApp foi aberto');
+    assert.ok(salva(c).dados.whatsapp.abertoEm); assert.equal(salva(c).sinc, true); assert.equal(c.doc.getElementById('marcZapPergunta').hidden, false);
+  });
+  await t('botão verde da tela de acompanhamento: também abre na mesma página, depois de o servidor receber a abertura', async () => {
+    const c = await cenario({ solicitacoes: [sol(5)] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
+    c.doc.getElementById('marcZapBt').click(); await espera(300);
+    assert.equal(c.w.navegou.length, 1); assert.match(c.w.navegou[0].u, /^https:\/\/wa\.me\/5571988887777\?text=/);
+    assert.ok(c.w.navegou[0].zapNoServidor.some((z) => z && z.abertoEm));
+  });
+  await t('sem rede: não trava (sai em até ~3 s) e o registro fica guardado para ser reenviado', async () => {
+    const c = await cenario({ solicitacoes: [sol(5)] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
+    c.w.atrasoRegistrar = 10000; const t0 = Date.now(); c.doc.getElementById('marcZapBt').click(); await espera(3400);
+    assert.equal(c.w.navegou.length, 1); assert.ok(Date.now() - t0 < 4500); assert.ok(salva(c).dados.whatsapp.abertoEm); assert.equal(salva(c).sinc, false, 'ainda não chegou ao servidor: continua na fila');
+  });
+  await t('registrar e, logo depois, mudar o pedido (abriu o WhatsApp) não perde a mudança: o servidor recebe a versão nova', async () => {
+    const c = await cenario({ abrir: false }); c.w.atrasoRegistrar = 150;
+    const s0 = await c.w.CSI_SIM.marcar({ paciente: IDENT, procId: 'c-1132', procNome: 'Consulta com pediatra', pagto: 'particular', pendencias: [] }, { preMarcacao: true, motivo: 'Teste' });
+    c.w.CSI_SIM.solicitacaoAtualizar(s0.protocolo, (y) => { y.dados.whatsapp = { abertoEm: '2026-12-09T10:00:00.000Z' }; });   // acontece com o primeiro envio ainda a caminho
+    await c.w.CSI_SIM.sincronizarAgora(3000);
+    const ultimo = c.w.registros[c.w.registros.length - 1]; assert.equal(ultimo.dados.whatsapp.abertoEm, '2026-12-09T10:00:00.000Z');
+    assert.equal(salva(c).sinc, true);
   });
   await t('com foto da carteirinha: a mensagem avisa e a tela pede para anexar no WhatsApp; sem foto, nada disso', async () => {
     const com = await cenario({ solicitacoes: [sol(5, {}, { carteirinha: true })] }); com.w.CSI_MARCACAO.acompanhar(); await espera(120);

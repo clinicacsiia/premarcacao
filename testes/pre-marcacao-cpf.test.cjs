@@ -50,7 +50,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
   await t('"Seguir como pré-marcação" (sem CPF): a lista "O que falta você informar" diz o CPF e o prazo de 24 h está à vista', async () => {
     const c = await cenario(); c.doc.getElementById('marcConfirmar').click(); await espera(150);
     assert.match(c.texto(), /Atualize o cadastro para marcar direto/); c.doc.getElementById('marcSeguirPre').click(); await espera(100);
-    assert.match(c.texto(), /O que falta você informar:\s*CPF de Ana Souza no cadastro/); assert.match(c.texto(), /Você tem 24 horas para confirmar o que falta/);
+    assert.match(c.texto(), /O que falta você informar:\s*CPF de Ana Souza no cadastro/); assert.match(c.texto(), /Você tem 24 horas para resolver o que falta/);
     assert.equal(c.estado().cpfPend.motivo, 'sem_cpf');
   });
   await t('cada problema de CPF tem a sua pendência (falta, repetido, usa o do responsável, não confere)', async () => {
@@ -62,9 +62,9 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
   await t('depois de enviar: a tela final diz que falta o CPF, o prazo e leva a "Meus dados"; o pedido vai à equipe com a pendência', async () => {
     const c = await cenario({ estado: { semHorario: 'Falta o CPF no seu cadastro.', cpfPend: { motivo: 'sem_cpf', com: '', rotulo: 'CPF de Ana Souza no cadastro' }, pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA } } });
     c.doc.getElementById('marcConfirmar').click(); await espera(1200);
-    const x = c.texto(); assert.match(x, /PRÉ-MARCAÇÃO registrada/); assert.match(x, /Volte a este link e complete o que falta/); assert.match(x, /Pendente: falta você completar/);
+    const x = c.texto(); assert.match(x, /PRÉ-MARCAÇÃO registrada/); assert.match(x, /volte a este link e complete o que falta/); assert.match(x, /Pendente: falta você completar/);
     assert.match(x, /O que falta você informar:\s*CPF de Ana Souza no cadastro/); assert.match(x, /Você tem até .* para confirmar o que falta/); assert.match(x, /Para confirmar, acerte o CPF/); assert.doesNotMatch(x, /A equipe vai conferir o seu pedido e falar com você/);
-    c.doc.getElementById('marcCpfFimBt').click(); assert.deepEqual(c.navegou, ['acesso/?ir=dados']);
+    assert.match(c.navegou[0], /^https:\/\/wa\.me\//, 'o WhatsApp abriu na mesma página ao confirmar'); c.doc.getElementById('marcCpfFimBt').click(); assert.deepEqual(c.navegou.slice(1), ['acesso/?ir=dados']);
     const reg = c.chamadas.filter((k) => k[0] === 'pre_marcacao_registrar').pop()[1].p; assert.deepEqual(reg.dados.pendencias, ['CPF de Ana Souza no cadastro']); assert.deepEqual(reg.dados.pendIds, ['cpf']); assert.equal(reg.motivo, 'Falta o CPF no seu cadastro.'); assert.equal(reg.dados.estado, undefined);
   });
   await t('Suas solicitações: aparece "Pendente · você precisa completar", "Falta você informar: CPF…" e o botão Completar agora', async () => {

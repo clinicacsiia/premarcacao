@@ -78,8 +78,8 @@ const MSG: Record<string, string> = {
 };
 // Aviso específico de cada regra da clínica (substitui a frase genérica de regra_clinica).
 const MSG_REGRA: Record<string, string> = {
-  primeira_consulta: "Não encontramos atendimento recente seu com esta médica. Por isso, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho e confirme: a equipe entra em contato para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.",
-  retorno_recente: "Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação: a equipe entra em contato pelo WhatsApp para confirmar.",
+  primeira_consulta: "Não encontramos atendimento recente seu com esta médica. Por isso, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho, confirme e envie a mensagem pelo WhatsApp: a equipe responde por lá para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.",
+  retorno_recente: "Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe responde por lá para confirmar.",
 };
 const nega = (motivo: string, extra: Record<string, unknown> = {}, status = 200): R => ({ status, corpo: { ok: false, motivo, mensagem: MSG[motivo] ?? MSG.erro, ...extra } });
 const invalido = (campo: string): R => nega("dados_invalidos", { campo }, 400);

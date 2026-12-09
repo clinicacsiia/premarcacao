@@ -58,7 +58,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
   });
   await t('pré-marcação: aviso fixo + "não garante o horário" + a lista é do que FALTA O PACIENTE informar (nada de "a equipe vai confirmar")', async () => {
     const c = await cenario({ estado: { passo: 'pre', ...PRE_CONV } });
-    assert.match(c.aviso(), /Você tem 24 horas para confirmar o que falta/); assert.match(c.texto(), /não garante o horário/);
+    assert.match(c.aviso(), /Você tem 24 horas para resolver o que falta/); assert.match(c.aviso(), /resolver sozinho.*a consulta é marcada.*envie a mensagem pelo WhatsApp para a equipe poder ajudar/); assert.match(c.texto(), /não garante o horário/);
     assert.match(c.texto(), /O que falta você informar:\s*Produto do plano/); assert.doesNotMatch(c.texto(), /A equipe (precisa|vai) confirmar/);
   });
   await t('pop-up de ciência: "não garante" primeiro, 24 horas, voltar ao link, prazo => cancelada; sem "a equipe vai confirmar"', async () => {
@@ -66,7 +66,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     c.botao('Sim, quero a pré-marcação').click(); await espera(80);
     const p = c.doc.getElementById('marcPopTitulo').parentNode.textContent.replace(/\s+/g, ' ');
     assert.ok(p.indexOf('não garante o horário') < p.indexOf('24 horas'), 'o aviso de que não garante vem antes');
-    assert.match(p, /pré-marcação/); assert.match(p, /até 24 horas/); assert.match(p, /cancelada/); assert.match(p, /Confirmar e enviar no WhatsApp/); assert.match(p, /agenda o horário/); assert.match(p, /Produto do plano/);
+    assert.match(p, /pré-marcação/); assert.match(p, /até 24 horas/); assert.match(p, /cancelada/); assert.match(p, /resolva o que falta: se resolver sozinho, a consulta é marcada/); assert.match(p, /Abrir WhatsApp para enviar/); assert.match(p, /para a equipe poder ajudar/); assert.match(p, /Produto do plano/);
     assert.doesNotMatch(p, /equipe vai confirmar/);
   });
 
@@ -120,7 +120,7 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
   });
   await t('política de cancelamento: a frase da pré-marcação diz que é preciso voltar ao link e que, vencido o prazo, é cancelada (e acompanha o prazo)', async () => {
     const c = await cenario({ estado: {} });
-    assert.match(c.w.CSI_SIM.config().politica.join(' '), /volte ao link em até 24 horas.*cancelada/);
+    assert.match(c.w.CSI_SIM.config().politica.join(' '), /até 24 horas para resolver o que falta.*resolver sozinho.*a consulta é marcada.*Abrir WhatsApp para enviar.*equipe poder ajudar.*cancelada/);
     c.w.CSI_SIM.configSalvar({ prazo_pre_horas: 12 }); assert.match(c.w.CSI_SIM.config().politica.join(' '), /até 12 horas/);
   });
 
@@ -130,16 +130,16 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.match(c.texto(), /Cancelamento e remarcação/); assert.match(c.texto(), /sem custo até 24 horas antes/); assert.match(c.texto(), /remarcada até 2 vezes/);
     assert.doesNotMatch(c.texto(), /pré-marcação não garante/, 'quem marcou direto não vê a regra da pré-marcação');
     c = await cenario({ estado: { passo: 'regras', ...PRE_CONV, pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA } } });
-    assert.match(c.texto(), /A pré-marcação não garante o horário\. Para mantê-la, volte ao link em até 24 horas e complete o que falta/);
+    assert.match(c.texto(), /A pré-marcação não garante o horário\. Você tem até 24 horas para resolver o que falta/);
     c = await cenario({ estado: { passo: 'regras', procAtivo: false, pagto: 'particular', pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA } } });
-    assert.match(c.texto(), /Para mantê-la, envie a mensagem no WhatsApp em até 24 horas/); assert.doesNotMatch(c.texto(), /complete o que falta/);
+    assert.match(c.texto(), /Para a equipe poder ajudar, envie a mensagem no WhatsApp em até 24 horas/); assert.doesNotMatch(c.texto(), /resolver o que falta/);
   });
   await t('textos da pré-marcação seguem o fluxo do WhatsApp: pop-up cita o botão do resumo; sem "a equipe chama você"', async () => {
     const c = await cenario({ estado: { passo: 'pre', ...PRE_CONV, plano: 'nao_sei', pre: { aceita: '', periodo: '', dias: [], ciencia: null } } });
     assert.doesNotMatch(c.texto(), /chama você|falar com você/);
     const r = await cenario({ estado: { passo: 'resumo', procAtivo: false, pagto: 'particular', pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA } } });
-    assert.match(r.texto(), /Confirmar e enviar no WhatsApp/); assert.doesNotMatch(r.texto(), /chama você|falar com você/);
-    assert.match(r.aviso(), /Para confirmar, você envia uma mensagem à clínica no WhatsApp/);
+    assert.match(r.texto(), /Abrir WhatsApp para enviar/); assert.doesNotMatch(r.texto(), /chama você|falar com você/);
+    assert.match(r.aviso(), /Envie a mensagem pelo WhatsApp em até 24 horas para a equipe poder ajudar/);
   });
 
   await t('dia e horário: sem botão "dia mais próximo"; passos "1. Escolha o dia" e "2. Escolha o horário"; filtros com rótulo', async () => {
