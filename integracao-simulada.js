@@ -407,6 +407,9 @@
         const n = statusMostrado(r); if (!n) continue;
         let alterou = s.status !== n.status || !!s.equipe !== n.equipe;
         if (alterou) { s.status = n.status; s.equipe = n.equipe; }
+        // O que o Klingo mostra (a equipe marcou direto lá, confirmou, atendeu, cancelou): vem do relatório lido pelo servidor.
+        const kl = r.klingo && r.klingo.status ? { status: String(r.klingo.status), confirmacao: String(r.klingo.confirmacao || ''), origem: String(r.klingo.origem || '') } : null;
+        if (JSON.stringify(s.klingo || null) !== JSON.stringify(kl)) { if (kl) s.klingo = kl; else delete s.klingo; alterou = true; }
         // A equipe agendou pelo painel: o horário escolhido por ela passa a ser o horário do pedido na tela do paciente.
         const ag = r.agendado;
         if (ag && n.status === 'marcado' && /^\d{4}-\d{2}-\d{2}$/.test(String(ag.data)) && /^\d{2}:\d{2}/.test(String(ag.hora))) {

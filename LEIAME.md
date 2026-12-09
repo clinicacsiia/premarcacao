@@ -276,7 +276,7 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Atualização forçada (08/12/2026)
 - `index.html` e `painel/index.html` têm a meta `csi-versao` e um pequeno script: ao abrir, a cada 5 min e ao voltar para a aba, a página busca a si mesma no servidor (sem cache). Se a versão mudou, mostra "Nova versão disponível. Atualizando…" e recarrega, **uma vez por versão** (não entra em ciclo). O estado da marcação fica guardado no aparelho.
-- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261209a` (painel `20261209c`) (aparece bem pequena no canto inferior direito da tela inicial).
+- **A cada publicação:** trocar o número da meta `csi-versao` (nos dois arquivos) e os `?v=` dos scripts alterados. Versão atual: `20261209b` (painel `20261209c`) (aparece bem pequena no canto inferior direito da tela inicial).
 - Limite: quem está com uma versão **anterior a esta** não tem o script; essa pessoa só atualiza quando o navegador buscar a página de novo (o GitHub Pages deixa a página em cache por até ~10 minutos) ou ao reabrir o link.
 
 
@@ -288,7 +288,7 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Pequenos: "Agendada pela equipe" (consulta é feminino); ponto final no subtítulo do pagamento; "(valor fictício de teste)" só aparece com o teste ligado.
 - **Ainda para o jurídico (não alterado):** `termos.html` e `privacidade.html` descrevem o chat antigo (assistente, foto do pedido, exames) e não citam a pré-marcação com prazo, a confirmação pelo WhatsApp (a mensagem vai com nome, telefone, consulta e convênio), a foto da carteirinha nem o registro de ciência (data/hora, fuso, aparelho, navegador).
 
-## Envio pelo WhatsApp: por que a mensagem podia não chegar (09/12/2026, site v20261209a, painel v20261209c)
+## Envio pelo WhatsApp: por que a mensagem podia não chegar (09/12/2026, site v20261209b, painel v20261209c)
 - **O sistema não envia WhatsApp sozinho.** Ele abre o WhatsApp do celular do paciente com a mensagem pronta; só chega à clínica se o paciente tocar em Enviar. "Sim, enviei" é só a declaração dele: a conferência real é feita depois pelo Klingo (quando o paciente aparece como marcado).
 - **Aviso ao paciente (24 h, configurável):** resolver sozinho o que falta (a consulta é marcada) **ou** enviar a mensagem pelo WhatsApp para a equipe poder ajudar; passado o prazo, a pré-marcação é cancelada. Textos no aviso do topo, pop-up de ciência, tela "Quer deixar uma pré-marcação?", resumo, política de condições, tela final, bloco do WhatsApp e pop-up ao voltar ao link.
 - **WhatsApp abre na mesma página** (antes: aba nova, que o navegador podia bloquear). Ordem: registra o pedido, marca "abriu o WhatsApp", espera o servidor receber (até 3 s; sem rede segue e reenvia depois) e só então sai. O botão verde de "Acompanhar" faz o mesmo. `integracao-simulada.js`: `sincronizarAgora()` e `keepalive` no envio.
@@ -297,3 +297,27 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - **Precisa do SQL `supabase/pre-marcacao-whatsapp-estado.sql`** (a função `pre_marcacao_listar` passa a devolver `whatsapp`). Sem ele o painel funciona como antes e esconde esses itens (o indicador mostra "Aguardando o banco…").
 - **Textos de "primeira consulta" e "retorno recente"** (função `pre-marcacao-klingo`, `MSG_REGRA`): agora dizem que o paciente envia a mensagem e a equipe responde por lá (antes: "a equipe entra em contato", que contradizia o site). Precisa publicar a função. Pedidos antigos guardam o texto antigo no motivo.
 
+## Status real para o paciente + relatório do Klingo que "voltava sozinho" (09/12/2026, v20261209a)
+**O que o paciente passa a ver**
+- Enviar a mensagem pelo WhatsApp **não é estar marcado**. O cartão diz **"Em análise · a equipe vai verificar a disponibilidade"** (ou "Mensagem enviada · a equipe vai verificar a disponibilidade") e explica: o horário ainda não está marcado, e quando a equipe marcar a tela muda sozinha.
+- Se a equipe marcar **direto no Klingo** (sem usar o painel), o pedido muda para **Marcado** sozinho, com o horário que está no Klingo; depois acompanha **Presença confirmada**, **Atendido**, **Não compareceu**, **Cancelada pela clínica** e **Em remarcação**.
+- Marcação feita pela equipe no Klingo **não mostra Remarcar/Cancelar** (mexeria só na tela, não no Klingo): o texto manda falar com a clínica. Marcação feita pelo próprio site continua com os dois botões até o Klingo dizer que acabou.
+
+**Como funciona (servidor)**
+- A função de borda `sync-jornada-klingo` lê o relatório **14359** (Agendamentos – Visão Consolidada por Marcação Data Agendado) a cada ~30 s e grava em `jornada_exame`.
+- `pre_marcacao_conciliar_klingo()` (pg_cron `pre-marcacao-conciliar`, 1x por minuto; arquivo `supabase/pre-marcacao-conciliar-klingo.sql`) liga cada pedido a uma marcação do Klingo:
+  1. pedido feito pelo site: o **voucher** é o número da marcação (ligação exata);
+  2. pedido que a equipe atendeu direto no Klingo: **telefone (hash) + nome** do paciente + **consulta criada depois do pedido**. Se houver mais de uma candidata, só liga se o horário do pedido desempatar; senão conta como "ambíguo" e **não liga**. Só consulta (procedimento `CONSULTA*`); exame não é ligado sozinho. Pedido cancelado pelo paciente nunca é reaberto; pedido "vencido" pode ser ligado.
+  3. pedidos já ligados: acompanha status, confirmação, mudança de horário e remarcação (procura a **única** marcação sucessora). Nunca conclui "cancelado/sumiu" por falta de dado.
+- Colunas novas em `pre_marcacao`: `klingo_marcacao_id`, `klingo_status`, `klingo_confirm`, `klingo_para`, `klingo_visto_em`, `klingo_origem` (`site` ou `equipe_klingo`). `pre_marcacao_consultar` devolve o objeto `klingo` (status, confirmacao, origem, visto_em) e o site o guarda em `s.klingo` (`integracao-simulada.js`, `atualizarStatus`).
+- Teste a seco: `select public.pre_marcacao_conciliar_klingo(false);` (não grava). Primeira rodada real ligou 3 pedidos que a equipe havia marcado direto no Klingo (7/12) e ficou "aguardando" no site.
+- **Desfazer:** `select cron.unschedule('pre-marcacao-conciliar'); drop function public.pre_marcacao_conciliar_klingo(boolean);` (as colunas `klingo_*` podem ficar).
+
+**O relatório "voltando sozinho" (causa e correção)**
+- O relatório 14359 foi reconfigurado no Klingo: saiu o filtro de data da consulta, ficou **"Data Agendado Em"** (padrão *Hoje*) e **Responsável** com padrão `biclinicacsi`. A leitura antiga mandava um filtro que o Klingo **ignora em silêncio**, então só vinha "hoje, só do site" e a Jornada ficava vazia.
+- A função agora **lê os filtros do próprio relatório a cada chamada** (`inputs`): acha o filtro de data pelo nome (`marcado_em`), limpa qualquer outro filtro com valor padrão (ex.: Responsável) e **confere na resposta** se o que enviou foi o que o Klingo aplicou; se o Klingo mudou os filtros de novo, refaz a chamada corrigida uma vez e, se não der, **grava o erro** (`jornada_klingo_falha`) em vez de achar que "não há marcações". Faltando o filtro de data, o erro diz isso em português.
+- Janelas: **rápido** 3 dias a cada ~30 s; **completo** 60 dias a cada ~10 min; **histórico** 360 dias em fatias de 30 (modo `historico`, corpo `{"modo":"historico"}`; grava só `consulta_feita`, quem já foi atendido). Os dados do Klingo neste relatório começam em **29/08/2026**.
+- Limite conhecido: como o relatório filtra por "Agendado Em", mudanças em marcações **antigas** (check-in, cancelamento de algo agendado há semanas) chegam pela leitura completa, a cada ~10 min, não em 30 s.
+- Rodada do **histórico de 360 dias** feita em 09/12 (30.795 linhas do Klingo em 8 s, 15.790 consultas atendidas). `consulta_feita` passou de ~16 mil para ~32 mil linhas: as antigas (id `a:…`, do relatório 14637) e as novas (id numérico, do 14359) descrevem os mesmos atendimentos. É inofensivo: `primeira_consulta_ok` e `retorno_recente_ok` só perguntam "existe?" / "o mais recente", nunca contam linhas.
+- Lotes de 25 linhas (e divisão automática ao tomar timeout do banco, erro `57014`): a primeira carga de ~450 marcações novas estourava o limite de 8 s.
+- Testes: `testes/sync-jornada-klingo.test.mjs` (leitura/filtros/janelas) e `testes/status-klingo-paciente.test.cjs` (telas do paciente).
