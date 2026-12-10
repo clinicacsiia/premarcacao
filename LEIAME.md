@@ -334,3 +334,4 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 
 ## Carteirinha retirada (10/12/2026)
 A pedido do dono, o site **não pede mais a foto da carteirinha** (etapa, resumo e aviso do WhatsApp). `exigir_carteirinha` fica sempre `false` em `integracao-simulada.js` e o interruptor saiu de ⚙ Configurar teste. Pedidos antigos com foto continuam sendo lidos no painel.
+Pedido encerrado (cancelado ou prazo vencido) cuja **única pendência era a carteirinha** ganha o botão **Reabrir pedido** na ficha do painel. Ele chama `pre_marcacao_reabrir` (`supabase/pre-marcacao-reabrir.sql`, **precisa ser aplicada no banco**): volta para "Em contato", sem pendências, +24 h, com registro no histórico; não mexe no Klingo.
