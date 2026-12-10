@@ -800,13 +800,37 @@
   // A 1ª consulta com as médicas da lista "primeira_consulta_medicas" ocupa DOIS horários seguidos e gera dois vouchers no Klingo (klingo.voucher e klingo.voucher2); o painel tem um pedido só.
   const vouchersDe = (r) => (r.klingo ? (r.klingo.voucher ? 1 : 0) + (r.klingo.voucher2 ? 1 : 0) : 0);
   const sabeVoucher2 = (r) => !!r.klingo && Object.prototype.hasOwnProperty.call(r.klingo, 'voucher2');   // banco antigo não manda o campo
+  // Por que a pré-marcação não virou horário. O banco guarda o motivo como a mensagem escrita para o paciente (cada pedido tem um só);
+  // aqui ele vira uma causa curta e diz quem precisa resolver: o paciente (completar o que falta) ou a equipe (regra da clínica).
+  const CAUSAS = [
+    ['primeira', 'Primeira consulta com médica da lista: a equipe agenda', 'Equipe', /primeira consulta|primeiro agendamento [eé] feito pela equipe/i],
+    ['retorno', 'Retorno recente (já atendido há pouco tempo)', 'Equipe', /atendido nesta especialidade h[aá] pouco tempo/i],
+    ['equipe', 'Consulta que só a equipe agenda', 'Equipe', /agendada apenas pela equipe|s[oó] a equipe agenda/i],
+    ['semhora', 'Sem horário livre (antecedência ou próximos 45 dias)', 'Equipe', /n[aã]o h[aá] hor[aá]rios? livres?/i],
+    ['cpf', 'Problema de CPF ou nascimento no cadastro', 'Paciente', /cpf/i],
+    ['foto', 'Falta a foto da carteirinha', 'Paciente', /foto da carteirinha/i],
+    ['produto', 'Falta o produto do plano', 'Paciente', /produto do plano/i]
+  ], CAUSA_OUTRA = ['outro', 'Outro motivo ou sem motivo informado', '—'];
+  const causaDe = (r) => { const achar = (t) => (t ? CAUSAS.find((c) => c[3].test(t)) : null); return achar(String(r.motivo || '')) || achar((r.pendencias || []).join('; ')) || CAUSA_OUTRA; };
+  function causasDaPre(pre) {
+    const m = new Map();
+    for (const r of pre) {
+      const c = causaDe(r), e = m.get(c[0]) || { rot: c[1], quem: c[2], total: 0, marcou: 0, vencido: 0, cancelado: 0, aberto: 0 };
+      e.total++;
+      if (r.situacao === 'marcado') e.marcou++; else if (r.situacao === 'vencido') e.vencido++; else if (r.situacao === 'cancelado') e.cancelado++; else e.aberto++;
+      m.set(c[0], e);
+    }
+    return [...m.values()].sort((a, b) => b.total - b.marcou - (a.total - a.marcou) || b.total - a.total);
+  }
   function metricas(l) {
     const pre = l.filter((r) => r.tipo === 'pre_marcacao'), equipe = l.filter((r) => r.tipo !== 'marcacao');
     const esperas = equipe.filter((r) => r.atendido_em).map((r) => Date.parse(r.atendido_em) - Date.parse(r.criado_em)).filter((x) => x >= 0);
     return {
       vouchers: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0), voucher2Ok: l.some(sabeVoucher2),
       total: l.length, pre: pre.length, diretas: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length, whats: l.filter((r) => r.tipo === 'contato_whatsapp').length,
-      horarios: (l.some(sabeVoucher2) ? l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0) : l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length) + l.filter(agendadaEquipe).length,
+      // Pessoas e horários do cartão "Pessoas com horário marcado": uma marcação direta que a equipe também registrou no painel (tem agendado_em) é UMA pessoa, não duas.
+      pessoas: l.filter((r) => r.situacao === 'marcado' && (r.tipo === 'marcacao' || agendadaEquipe(r))).length,
+      horarios: (l.some(sabeVoucher2) ? l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0) : l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length) + l.filter((r) => agendadaEquipe(r) && r.tipo !== 'marcacao').length,
       primeiras: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado' && r.klingo && r.klingo.voucher2).length,
       agendadasEquipe: l.filter(agendadaEquipe).length, preMarcadas: pre.filter((r) => r.situacao === 'marcado').length, cancelados: l.filter((r) => r.situacao === 'cancelado').length, vencidos: l.filter((r) => r.situacao === 'vencido').length,
       zap: pre.some((r) => zapDe(r) !== undefined) ? { informou: pre.filter((r) => (zapDe(r) || {}).enviadoEm).length, abriu: pre.filter((r) => { const z = zapDe(r) || {}; return z.abertoEm && !z.enviadoEm; }).length, nada: pre.filter((r) => { const z = zapDe(r); return z && !z.abertoEm && !z.enviadoEm; }).length } : null,
@@ -831,6 +855,7 @@
     return {
       iv: v, busca, m, ant, tam, buckets, nC, horas, semana, prox, truncado: todas.length >= IND_LIMITE,
       agora: { prox7: prox.reduce((a, x) => a + x.n, 0) },
+      causas: causasDaPre(l.filter((r) => r.tipo === 'pre_marcacao')),
       porSituacao: contar(l, situacaoDetalhe), porConsulta: contar(l, (r) => r.consulta || 'Consulta (sem nome)'), porPagador: contar(l, (r) => r.pagador || 'Particular'),
       porMedico: contar(l, (r) => nomeBonito(r.medico)), porAtendente: contar(l, (r) => r.atendido_por_nome), porPendencia: contar(l, (r) => r.pendencias || []),
       porQuem: contar(l, (r) => (r.tipo_ident === 'filho' ? 'Filho(a) / dependente' : r.tipo_ident === 'proprio' ? 'A própria pessoa' : '')),
@@ -930,6 +955,21 @@
       h('div', { class: 'grafico', role: 'img', 'aria-label': `${c.agora.prox7} consulta(s) marcada(s) nos próximos 7 dias` }, colunas(c.prox.map((x) => ({ n: x.n, dica: `${dataLonga(x.d)}\n${x.n} consulta(s)` })), max)),
       h('div', { class: 'eixo rotulos' }, c.prox.map((x) => h('span', {}, dm(x.d)))), tabelaDet(['Dia', 'Consultas'], c.prox.map((x) => [dataLonga(x.d), x.n])));
   }
+  function blocoCausas(c) {
+    const l = c.causas, pre = c.m.pre, marcou = c.m.preMarcadas, nao = pre - marcou, pl = (n, s, p) => n + ' ' + (n === 1 ? s : p);
+    const de = (q) => l.filter((e) => e.quem === q).reduce((n, e) => n + e.total - e.marcou, 0), pac = de('Paciente'), eq = de('Equipe'), outros = nao - pac - eq;
+    return h('section', { class: 'bloco w12' }, h('h3', {}, 'Por que a pré-marcação não virou horário'),
+      !pre ? h('p', { class: 'mudo peq' }, 'Nenhuma pré-marcação neste período.') : [
+        h('p', { class: 'resumo-causas' }, `De ${pl(pre, 'pré-marcação', 'pré-marcações')}, ${marcou} ${marcou === 1 ? 'virou horário' : 'viraram horário'} (${pct(marcou, pre)}) e ${nao} ainda não. `,
+          nao ? `Dos que não viraram: ${pac} dependiam do paciente completar o que falta e ${eq} dependiam da equipe${outros ? `; ${outros} sem motivo claro` : ''}.` : ''),
+        h('div', { class: 'tab-rolagem causas' }, h('table', { class: 'tab-causas' },
+          h('thead', {}, h('tr', {}, ['Motivo', 'Quem resolve', 'Pedidos', 'Viraram horário', 'Não viraram', 'Como terminaram os que não viraram'].map((x) => h('th', {}, x)))),
+          h('tbody', {}, l.map((e) => {
+            const fim = [e.vencido ? pl(e.vencido, 'vencido', 'vencidos') : '', e.cancelado ? pl(e.cancelado, 'cancelado', 'cancelados') : '', e.aberto ? pl(e.aberto, 'aberto', 'abertos') : ''].filter(Boolean).join(' · ');
+            return h('tr', {}, h('td', {}, e.rot), h('td', {}, e.quem), h('td', {}, String(e.total)), h('td', {}, `${e.marcou} (${pct(e.marcou, e.total)})`), h('td', {}, String(e.total - e.marcou)), h('td', {}, fim || '—'));
+          })))),
+        h('p', { class: 'mudo peq' }, 'Cada pedido conta uma vez, pelo motivo principal que o sistema guardou. "Abertos" ainda estão dentro do prazo ou aguardando a equipe.')]);
+  }
   function desenharIndicadores() {
     const caixa = $('#indicadores'), I = S.ind;
     const opc = (lista, atual, onch, rot) => h('div', { class: 'chips', role: 'group', 'aria-label': rot }, lista.map(([v, t]) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(atual === v), onclick: () => onch(v) }, t)));
@@ -950,10 +990,11 @@
     if (!m.total && !(a && a.total)) { partes.push(h('p', { class: 'vazio' }, 'Nenhum pedido neste período.')); }
     else partes.push(h('section', { class: 'w12' }, h('div', { class: 'kpis grande' },
       kpi('Pedidos recebidos', m.total, `${m.pre} pré-marcação(ões) · ${m.diretas} marcação(ões) direta(s) · ${m.whats} de WhatsApp`, { heroi: true, delta: d(m.total, a && a.total, { boa: null }) }),
-      kpi('Pessoas com horário marcado', m.diretas + m.agendadasEquipe, `${m.horarios} horários ocupados na agenda` + (m.voucher2Ok ? ` · ${m.primeiras} de 1ª consulta (ocupa 2 horários)` : ''), { tom: 'ok', delta: d(m.diretas + m.agendadasEquipe, a && a.diretas + a.agendadasEquipe, { boa: 'alta' }) }),
+      kpi('Pessoas com horário marcado', m.pessoas, `${m.horarios} horários ocupados na agenda` + (m.voucher2Ok ? ` · ${m.primeiras} de 1ª consulta (ocupa 2 horários)` : ''), { tom: 'ok', delta: d(m.pessoas, a && a.pessoas, { boa: 'alta' }) }),
       kpi('Marcadas pelo paciente', m.diretas, 'Direto pelo site' + (m.voucher2Ok ? ` · ${m.vouchers} horários` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
       kpi('Agendadas pela equipe', m.agendadasEquipe, 'Registradas no painel · 1 horário cada', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
       kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }))));
+    partes.push(h('div', { class: 'causas-caixa w12' }, blocoCausas(c)));   // logo abaixo dos cartões; separado para os gráficos seguirem como estavam
     partes.push(h('div', { class: 'dash w12' }, graficoDias(c), graficoAgenda(c), graficoHoras(c), graficoSemana(c),
       ranking('Situação dos pedidos', c.porSituacao), ranking('Tipos de consulta mais pedidos', c.porConsulta), ranking('Convênio / forma de pagamento', c.porPagador),
       ranking('Médicas(os) mais procurados', c.porMedico, 'Nenhum pedido com médico(a) escolhido(a).'), ranking('Atendimentos por pessoa da equipe', c.porAtendente, 'Nenhum pedido atendido ainda.'), ranking('Quem será atendido', c.porQuem),

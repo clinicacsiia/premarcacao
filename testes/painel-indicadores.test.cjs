@@ -158,6 +158,59 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     w.document.getElementById('btIndic').click(); await espera(150);
     assert.ok(w.document.querySelector('.kpi'), 'os indicadores carregam depois que a chamada pendurada é derrubada');
   });
+  await t('"Por que a pré-marcação não virou horário": causa de cada pedido, quem resolve, e como terminaram', async () => {
+    const MP = 'Por ser a primeira consulta com esta médica, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp.';
+    const P = (id, o) => L({ id, protocolo: 'C' + id, tipo: 'pre_marcacao', fila: 'novo', ...o });
+    const linhas = [
+      P('c1', { situacao: 'marcado', fila: 'resolvido', agendado_em: iso(0), motivo: MP }), P('c2', { situacao: 'vencido', fila: 'descartado', motivo: MP }), P('c3', { situacao: 'cancelado', motivo: MP }),
+      P('c4', { situacao: 'vencido', fila: 'descartado', motivo: 'Falta enviar a foto da carteirinha.', pendencias: ['Foto da carteirinha'] }), P('c5', { situacao: 'aguardando_equipe', motivo: 'Falta enviar a foto da carteirinha.' }),
+      P('c6', { situacao: 'marcado', fila: 'resolvido', agendado_em: iso(0), motivo: 'Falta enviar a foto da carteirinha.', pendencias: [] }),
+      P('c7', { situacao: 'vencido', fila: 'descartado', motivo: 'Esta consulta só a equipe agenda.', pendencias: ['Médico(a) e horário'] }),
+      P('c8', { situacao: 'aguardando_equipe', motivo: 'Falta o CPF no seu cadastro.' }), P('c9', { situacao: 'aguardando_equipe', motivo: 'Os dados do cadastro (CPF e data de nascimento) não batem com o cadastro da clínica.' }),
+      P('c10', { situacao: 'aguardando_equipe', motivo: 'Falta informar o produto do plano.' }),
+      P('c11', { situacao: 'aguardando_equipe', motivo: 'Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação.' }),
+      P('c12', { situacao: 'cancelado', motivo: 'Não há horários livres dentro da regra de antecedência.' }),
+      P('c13', { situacao: 'marcado', fila: 'resolvido', agendado_em: iso(0), motivo: 'Não há horário livre nos próximos 45 dias para Particular.' }),
+      P('c14', { situacao: 'aguardando_equipe', motivo: '', pendencias: ['Foto da carteirinha'] }),   // sem motivo: lê a pendência
+      P('c15', { situacao: 'aguardando_equipe', motivo: '' }),                                         // nada reconhecível
+      P('c16', { situacao: 'cancelado', origem: 'teste', motivo: MP }),                                // teste: fora
+      L({ id: 'd1', protocolo: 'D1', tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido', motivo: '' })   // marcação direta não é pré-marcação
+    ];
+    const c = await cenario(linhas); await abrirInd(c);
+    const bloco = [...c.doc.querySelectorAll('.bloco')].find((x) => /Por que a pré-marcação não virou horário/.test(x.querySelector('h3').textContent));
+    assert.ok(bloco, 'o bloco aparece nos indicadores');
+    const linha = (rot) => [...bloco.querySelectorAll('tbody tr')].find((tr) => tr.children[0].textContent.startsWith(rot));
+    const cel = (rot) => [...linha(rot).children].map((td) => td.textContent);
+    assert.deepEqual(cel('Primeira consulta'), ['Primeira consulta com médica da lista: a equipe agenda', 'Equipe', '3', '1 (33%)', '2', '1 vencido · 1 cancelado']);
+    assert.deepEqual(cel('Falta a foto'), ['Falta a foto da carteirinha', 'Paciente', '4', '1 (25%)', '3', '1 vencido · 2 abertos']);   // c14 entra pela pendência
+    assert.deepEqual(cel('Consulta que só a equipe'), ['Consulta que só a equipe agenda', 'Equipe', '1', '0 (0%)', '1', '1 vencido']);
+    assert.deepEqual(cel('Problema de CPF'), ['Problema de CPF ou nascimento no cadastro', 'Paciente', '2', '0 (0%)', '2', '2 abertos']);
+    assert.deepEqual(cel('Falta o produto'), ['Falta o produto do plano', 'Paciente', '1', '0 (0%)', '1', '1 aberto']);
+    assert.deepEqual(cel('Retorno recente'), ['Retorno recente (já atendido há pouco tempo)', 'Equipe', '1', '0 (0%)', '1', '1 aberto']);
+    assert.deepEqual(cel('Sem horário livre'), ['Sem horário livre (antecedência ou próximos 45 dias)', 'Equipe', '2', '1 (50%)', '1', '1 cancelado']);
+    assert.deepEqual(cel('Outro motivo'), ['Outro motivo ou sem motivo informado', '—', '1', '0 (0%)', '1', '1 aberto']);
+    assert.equal(bloco.querySelectorAll('tbody tr').length, 8);
+    const soma = [...bloco.querySelectorAll('tbody tr')].reduce((n, tr) => n + Number(tr.children[2].textContent), 0);
+    assert.equal(soma, 15, 'só pré-marcações reais: sem o teste (c16) e sem a marcação direta (d1)');
+    assert.equal(kpi(c, 'Pré-marcações que viraram horário'), '20%', 'bate com o cartão de cima (3 de 15)');
+    assert.match(bloco.querySelector('.resumo-causas').textContent, /De 15 pré-marcações, 3 viraram horário \(20%\) e 12 ainda não\. Dos que não viraram: 6 dependiam do paciente completar o que falta e 5 dependiam da equipe; 1 sem motivo claro\./);
+    assert.ok(linha('Primeira consulta') === bloco.querySelector('tbody tr') || cel('Primeira consulta')[4] === '2', 'ordenado pelos que mais deixaram de marcar');
+  });
+  await t('"Por que a pré-marcação não virou horário": sem pré-marcação no período, avisa em vez de tabela vazia', async () => {
+    const c = await cenario([L({ id: 'z1', protocolo: 'Z1', tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido' })]); await abrirInd(c);
+    const bloco = [...c.doc.querySelectorAll('.bloco')].find((x) => /Por que a pré-marcação não virou horário/.test(x.querySelector('h3').textContent));
+    assert.ok(bloco); assert.equal(bloco.querySelector('table'), null); assert.match(bloco.textContent, /Nenhuma pré-marcação neste período/);
+  });
+  await t('"Pessoas com horário marcado": marcação direta que a equipe também registrou no painel conta uma pessoa só', async () => {
+    const c = await cenario([
+      L({ id: 'p1', protocolo: 'Q1', tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido' }),                                  // direta
+      L({ id: 'p2', protocolo: 'Q2', tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido', agendado_em: iso(0) }),             // direta que a equipe também registrou: era contada duas vezes
+      L({ id: 'p3', protocolo: 'Q3', tipo: 'pre_marcacao', situacao: 'marcado', fila: 'resolvido', agendado_em: iso(0) }),         // pré-marcação fechada pela equipe
+      L({ id: 'p4', protocolo: 'Q4', tipo: 'pre_marcacao', situacao: 'vencido', fila: 'descartado' })                              // sem horário
+    ]); await abrirInd(c);
+    assert.equal(kpi(c, 'Pessoas com horário marcado'), '3', 'três pessoas, não quatro');
+    assert.match([...c.doc.querySelectorAll('.kpi')].find((x) => x.querySelector('span').textContent === 'Pessoas com horário marcado').textContent, /3 horários ocupados/);
+  });
   console.log(`\n${n} testes dos indicadores passaram`);
   process.exit(process.exitCode || 0);
 })();
