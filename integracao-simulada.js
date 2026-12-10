@@ -67,13 +67,14 @@
     prazo_pre_horas: 24,             // regra configurável: quanto tempo o PACIENTE tem para voltar ao link e completar uma pré-marcação (plano, produto, carteirinha, médico e horário)
     antecedencia_horas: 24,          // regra configurável: horário com menos que isso só pela equipe (pré-marcação)
     exames_inativos: [],   // ativação/desativação por procedimento: inativo = só pré-marcação
-    exigir_carteirinha: true,        // convênio exige foto da carteirinha para marcar
+    exigir_carteirinha: false,       // retirado a pedido do dono (10/12/2026): o site não pede mais a foto da carteirinha
     simular_falha: false,            // simula a integração fora do ar
     politica: politicaDe(24)
   };
   const config = () => {
     const c = Object.assign({}, CFG_PADRAO, ler(K_CFG, {}));
     if (real()) { c.antecedencia_horas = MODO.antecedencia_horas; c.prazo_pre_horas = MODO.prazo_pre_horas; c.simular_falha = false; c.exames_inativos = []; }   // em produção valem as regras do servidor, não os ajustes de teste deste aparelho
+    c.exigir_carteirinha = false;   // não pede mais a carteirinha, mesmo que o aparelho tenha guardado o ajuste antigo
     c.politica = politicaDe(c.prazo_pre_horas);   // o texto acompanha o prazo (e não fica preso a uma cópia antiga guardada no aparelho)
     return c;
   };

@@ -331,3 +331,7 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Texto novo de motivo no servidor: acrescentar a regra em `CAUSAS`; sem regra, o pedido aparece em "Outro motivo".
 - Nada mudou no banco nem nas funções. Teste: `testes/painel-indicadores.test.cjs` (2 casos novos).
 - Correção no cartão "Pessoas com horário marcado" (painel v20261210b): uma marcação direta que a equipe também registrou no painel (tem `agendado_em`) era somada duas vezes (como direta e como agendada pela equipe). Agora conta uma pessoa só (`pessoas` em `metricas`), e os "horários ocupados" seguem a mesma regra. Os cartões "Marcadas pelo paciente" e "Agendadas pela equipe" continuam como eram, e por isso podem se sobrepor em 1.
+
+## Carteirinha retirada (10/12/2026)
+A pedido do dono, o site **não pede mais a foto da carteirinha** (etapa, resumo e aviso do WhatsApp). `exigir_carteirinha` fica sempre `false` em `integracao-simulada.js` e o interruptor saiu de ⚙ Configurar teste. Pedidos antigos com foto continuam sendo lidos no painel.
+Pedido encerrado (cancelado ou prazo vencido) cuja **única pendência era a carteirinha** ganha o botão **Reabrir pedido** na ficha do painel. Ele chama `pre_marcacao_reabrir` (`supabase/pre-marcacao-reabrir.sql`, **precisa ser aplicada no banco**): volta para "Em contato", sem pendências, +24 h, com registro no histórico; não mexe no Klingo.

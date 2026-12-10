@@ -68,6 +68,7 @@
     if (/pedido_cancelado_pelo_paciente/.test(t)) return 'O paciente cancelou este pedido: não dá para agendar.';
     if (/data_fora_do_prazo/.test(t)) return 'A data está fora do prazo permitido.';
     if (/dados_invalidos/.test(t)) return 'Data ou hora inválida.';
+    if (/pedido_nao_reabrivel/.test(t)) return 'Este pedido não pode ser reaberto: só vale para pedido encerrado cuja única pendência era a carteirinha.';
     if (/sem_agendamento_da_equipe/.test(t)) return 'Este pedido não tem agendamento feito pela equipe.';
     if (e && e.status === 0) return 'Sem conexão com a internet. Tente de novo.';
     return 'Não foi possível concluir agora. Tente de novo.';
@@ -438,6 +439,7 @@
   function desenharAgendaEm(caixa, r) {
     const ag = S.ag, filhos = [h('h3', {}, 'Agendar sem sair do painel')];
     if (S.ag && S.ag.falha) filhos.push(h('div', { class: 'box-ruim', role: 'alert' }, h('b', {}, S.ag.falha.titulo), h('div', {}, S.ag.falha.texto), h('div', { class: 'acoes', style: 'margin-top:6px' }, h('button', { class: 'bt peq', type: 'button', onclick: () => { S.ag.falha = null; desenharAgenda(r); } }, 'Entendi'))));
+    if (soCarteirinha(r)) { filhos.push(h('div', { class: 'box-aviso' }, r.situacao === 'cancelado' ? 'Este pedido foi cancelado só porque faltava a foto da carteirinha, que o site não pede mais. ' : 'O prazo deste pedido encerrou só porque faltava a foto da carteirinha, que o site não pede mais. ', h('button', { class: 'bt prim peq', type: 'button', onclick: () => modalReabrir(r) }, 'Reabrir pedido'))); caixa.replaceChildren(...filhos); return; }
     if (r.situacao === 'cancelado') { filhos.push(h('div', { class: 'box-ruim' }, r.klingo ? 'Esta marcação foi cancelada no Klingo. Não dá para agendar neste pedido.' : 'O paciente cancelou este pedido. Não dá para agendar.')); caixa.replaceChildren(...filhos); return; }
     if (r.klingo && r.klingo.estado === 'marcado' && r.situacao === 'marcado') {   // o paciente marcou DIRETO no Klingo: trocar o horário aqui desencontraria o painel e a agenda
       const porEq = marcouPelaEquipe(r);
@@ -578,6 +580,16 @@
       } catch (e) { ok.disabled = false; ok.textContent = noKlingo ? 'Marcar no Klingo' : 'Confirmar agendamento'; fecharModal(); toast(msgErro(e), 'ruim'); }
     } }, noKlingo ? 'Marcar no Klingo' : 'Confirmar agendamento');
     abrirModal(noKlingo ? 'Marcar no Klingo' : 'Confirmar agendamento', corpo, [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
+  }
+  const soCarteirinha = (r) => (r.situacao === 'cancelado' || r.situacao === 'vencido') && r.tipo === 'pre_marcacao' && !r.agendado_em && !(r.klingo && r.klingo.estado === 'marcado') && (r.pendencias || []).length === 1 && /carteirinha/i.test(r.pendencias[0]);   // encerrado só por falta da foto da carteirinha (que o site não pede mais)
+  function modalReabrir(r) {
+    const motivo = h('input', { type: 'text', maxlength: '200', placeholder: 'ex.: paciente voltou a falar no WhatsApp', 'aria-label': 'Motivo', style: 'width:100%' });
+    const ok = h('button', { class: 'bt prim', type: 'button', onclick: async () => {
+      ok.disabled = true;
+      try { await rpc('pre_marcacao_reabrir', { p_id: r.id, p_motivo: motivo.value }); fecharModal(); toast('Pedido reaberto. Ele voltou para "Em contato", com mais 24 h de prazo.', 'ok'); S.ag = null; await carregar(); }
+      catch (e) { ok.disabled = false; fecharModal(); toast(msgErro(e), 'ruim'); }
+    } }, 'Reabrir pedido');
+    abrirModal('Reabrir este pedido?', h('div', {}, h('p', {}, h('b', {}, nomePedido(r)), ' — ', consultaDe(r)), h('p', { class: 'mudo peq' }, 'O pedido só foi encerrado porque faltava a foto da carteirinha, que o site não pede mais. Ele volta para "Em contato", sem pendências e com mais 24 h de prazo. Nada é lançado no Klingo.'), h('label', {}, 'Motivo (opcional)', motivo)), [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Voltar'), ok]);
   }
   function modalDesfazer(r) {
     const motivo = h('input', { type: 'text', maxlength: '200', placeholder: 'ex.: paciente pediu outro dia', 'aria-label': 'Motivo', style: 'width:100%' });
