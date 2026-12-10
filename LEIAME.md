@@ -322,3 +322,11 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Rodada do **histórico de 360 dias** feita em 09/12 (30.795 linhas do Klingo em 8 s, 15.790 consultas atendidas). `consulta_feita` passou de ~16 mil para ~32 mil linhas: as antigas (id `a:…`, do relatório 14637) e as novas (id numérico, do 14359) descrevem os mesmos atendimentos. É inofensivo: `primeira_consulta_ok` e `retorno_recente_ok` só perguntam "existe?" / "o mais recente", nunca contam linhas.
 - Lotes de 25 linhas (e divisão automática ao tomar timeout do banco, erro `57014`): a primeira carga de ~450 marcações novas estourava o limite de 8 s.
 - Testes: `testes/sync-jornada-klingo.test.mjs` (leitura/filtros/janelas) e `testes/status-klingo-paciente.test.cjs` (telas do paciente).
+
+## Indicadores: "Por que a pré-marcação não virou horário" (10/12/2026, painel v20261210a)
+- Bloco novo logo abaixo dos cartões da aba Indicadores (`blocoCausas` / `causasDaPre` / `CAUSAS` em `painel/painel.js`). Segue o período escolhido e só conta pré-marcação real (sem teste e sem marcação direta).
+- Cada pré-marcação conta uma vez, pela causa lida do **motivo** gravado no pedido (se o motivo estiver vazio, lê as pendências): foto da carteirinha, CPF/nascimento, produto do plano (**quem resolve: paciente**); primeira consulta com médica da lista, retorno recente, consulta só da equipe, sem horário livre (**quem resolve: equipe**); o resto cai em "Outro motivo".
+- A tabela mostra, por causa: pedidos, quantos viraram horário, quantos não viraram e como terminaram (vencidos, cancelados, abertos). O resumo diz quantos dos que não viraram dependiam do paciente e quantos da equipe.
+- Fotografia de 10/12/2026 (51 pedidos, 22 marcados): 14 diretas (14 marcadas) e 37 pré-marcações (8 marcadas, todas fechadas pela equipe no Klingo). Dos 29 que não marcaram, 15 dependiam do paciente (foto 9, CPF 3, produto do plano 3) e 14 da equipe.
+- Texto novo de motivo no servidor: acrescentar a regra em `CAUSAS`; sem regra, o pedido aparece em "Outro motivo".
+- Nada mudou no banco nem nas funções. Teste: `testes/painel-indicadores.test.cjs` (2 casos novos).

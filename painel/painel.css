@@ -185,5 +185,12 @@ button.kpi { cursor: pointer; } button.kpi:hover { border-color: var(--azul); }
 .rank-barra i { display: block; height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; }
 .tab-det { margin-top: 8px; font-size: 13px; } .tab-det summary { cursor: pointer; color: var(--azul-forte); font-weight: 600; }
 .tab-rolagem { max-height: 220px; overflow: auto; margin-top: 6px; }
+.causas-caixa { margin-top: 12px; } .causas-caixa > .bloco { margin: 0; }
+.resumo-causas { margin: 0 0 10px; font-size: 15px; }
+.tab-rolagem.causas { max-height: none; overflow-x: auto; margin-top: 0; }
+.tab-causas { border-collapse: collapse; width: 100%; font-size: 14px; }
+.tab-causas th, .tab-causas td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--borda); vertical-align: top; }
+.tab-causas th { color: var(--mudo); font-weight: 600; font-size: 13px; white-space: nowrap; }
+.tab-causas td:nth-child(n+3):nth-child(-n+5) { text-align: right; white-space: nowrap; } .tab-causas th:nth-child(n+3):nth-child(-n+5) { text-align: right; }
 .tab-det table { border-collapse: collapse; width: 100%; } .tab-det th, .tab-det td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--borda); }
 .dica-viz { position: fixed; z-index: 300; pointer-events: none; background: var(--marinho); color: var(--fundo); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; white-space: pre-line; box-shadow: var(--sombra); max-width: 280px; }
