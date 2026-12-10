@@ -201,6 +201,16 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     const bloco = [...c.doc.querySelectorAll('.bloco')].find((x) => /Por que a pré-marcação não virou horário/.test(x.querySelector('h3').textContent));
     assert.ok(bloco); assert.equal(bloco.querySelector('table'), null); assert.match(bloco.textContent, /Nenhuma pré-marcação neste período/);
   });
+  await t('"Pessoas com horário marcado": marcação direta que a equipe também registrou no painel conta uma pessoa só', async () => {
+    const c = await cenario([
+      L({ id: 'p1', protocolo: 'Q1', tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido' }),                                  // direta
+      L({ id: 'p2', protocolo: 'Q2', tipo: 'marcacao', situacao: 'marcado', fila: 'resolvido', agendado_em: iso(0) }),             // direta que a equipe também registrou: era contada duas vezes
+      L({ id: 'p3', protocolo: 'Q3', tipo: 'pre_marcacao', situacao: 'marcado', fila: 'resolvido', agendado_em: iso(0) }),         // pré-marcação fechada pela equipe
+      L({ id: 'p4', protocolo: 'Q4', tipo: 'pre_marcacao', situacao: 'vencido', fila: 'descartado' })                              // sem horário
+    ]); await abrirInd(c);
+    assert.equal(kpi(c, 'Pessoas com horário marcado'), '3', 'três pessoas, não quatro');
+    assert.match([...c.doc.querySelectorAll('.kpi')].find((x) => x.querySelector('span').textContent === 'Pessoas com horário marcado').textContent, /3 horários ocupados/);
+  });
   console.log(`\n${n} testes dos indicadores passaram`);
   process.exit(process.exitCode || 0);
 })();

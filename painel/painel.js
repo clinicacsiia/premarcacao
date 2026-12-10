@@ -828,7 +828,9 @@
     return {
       vouchers: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0), voucher2Ok: l.some(sabeVoucher2),
       total: l.length, pre: pre.length, diretas: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length, whats: l.filter((r) => r.tipo === 'contato_whatsapp').length,
-      horarios: (l.some(sabeVoucher2) ? l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0) : l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length) + l.filter(agendadaEquipe).length,
+      // Pessoas e horários do cartão "Pessoas com horário marcado": uma marcação direta que a equipe também registrou no painel (tem agendado_em) é UMA pessoa, não duas.
+      pessoas: l.filter((r) => r.situacao === 'marcado' && (r.tipo === 'marcacao' || agendadaEquipe(r))).length,
+      horarios: (l.some(sabeVoucher2) ? l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0) : l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length) + l.filter((r) => agendadaEquipe(r) && r.tipo !== 'marcacao').length,
       primeiras: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado' && r.klingo && r.klingo.voucher2).length,
       agendadasEquipe: l.filter(agendadaEquipe).length, preMarcadas: pre.filter((r) => r.situacao === 'marcado').length, cancelados: l.filter((r) => r.situacao === 'cancelado').length, vencidos: l.filter((r) => r.situacao === 'vencido').length,
       zap: pre.some((r) => zapDe(r) !== undefined) ? { informou: pre.filter((r) => (zapDe(r) || {}).enviadoEm).length, abriu: pre.filter((r) => { const z = zapDe(r) || {}; return z.abertoEm && !z.enviadoEm; }).length, nada: pre.filter((r) => { const z = zapDe(r); return z && !z.abertoEm && !z.enviadoEm; }).length } : null,
@@ -988,7 +990,7 @@
     if (!m.total && !(a && a.total)) { partes.push(h('p', { class: 'vazio' }, 'Nenhum pedido neste período.')); }
     else partes.push(h('section', { class: 'w12' }, h('div', { class: 'kpis grande' },
       kpi('Pedidos recebidos', m.total, `${m.pre} pré-marcação(ões) · ${m.diretas} marcação(ões) direta(s) · ${m.whats} de WhatsApp`, { heroi: true, delta: d(m.total, a && a.total, { boa: null }) }),
-      kpi('Pessoas com horário marcado', m.diretas + m.agendadasEquipe, `${m.horarios} horários ocupados na agenda` + (m.voucher2Ok ? ` · ${m.primeiras} de 1ª consulta (ocupa 2 horários)` : ''), { tom: 'ok', delta: d(m.diretas + m.agendadasEquipe, a && a.diretas + a.agendadasEquipe, { boa: 'alta' }) }),
+      kpi('Pessoas com horário marcado', m.pessoas, `${m.horarios} horários ocupados na agenda` + (m.voucher2Ok ? ` · ${m.primeiras} de 1ª consulta (ocupa 2 horários)` : ''), { tom: 'ok', delta: d(m.pessoas, a && a.pessoas, { boa: 'alta' }) }),
       kpi('Marcadas pelo paciente', m.diretas, 'Direto pelo site' + (m.voucher2Ok ? ` · ${m.vouchers} horários` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
       kpi('Agendadas pela equipe', m.agendadasEquipe, 'Registradas no painel · 1 horário cada', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
       kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }))));
