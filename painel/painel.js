@@ -49,6 +49,16 @@
   /* ---------- estado (só em memória) ---------- */
   const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, opcoes: null, novosNaoVistos: 0, modo: null, visao: 'pedidos', ind: { per: 'hoje', origem: 'real', de: '', ate: '', linhas: null, em: 0, carregando: false, erro: false } };
   const ROT_FILA = { novo: 'Nova', em_contato: 'Em contato', resolvido: 'Resolvida', descartado: 'Descartada' };
+  // Situação detalhada para o gráfico: "aguardando_equipe" sozinho misturava pedidos abertos com os que a equipe já encerrou (a aba "Abertas" só conta os abertos).
+  const situacaoDetalhe = (r) => {
+    if (r.situacao === 'marcado') return r.agendado_em ? 'Agendado pela equipe' : r.tipo === 'marcacao' ? 'Marcado pelo paciente' : 'Marcado';
+    if (r.situacao === 'cancelado') return 'Cancelado'; if (r.situacao === 'vencido') return 'Prazo encerrado';
+    if (r.situacao === 'aguardando_equipe' || r.situacao === 'aviso_equipe') {
+      const q = r.situacao === 'aviso_equipe' ? 'Quer WhatsApp' : 'Aguardando a equipe';
+      return r.fila === 'novo' ? q + ' · nova' : r.fila === 'em_contato' ? q + ' · em contato' : r.fila === 'resolvido' ? 'Encerrada pela equipe, sem horário' : r.fila === 'descartado' ? 'Descartada pela equipe' : q;
+    }
+    return ROT_SIT[r.situacao] || r.situacao;
+  };
   const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado', vencido: 'Prazo encerrado' };
 
   /* ---------- sessão e chamadas ao banco ---------- */
@@ -821,7 +831,7 @@
     return {
       iv: v, busca, m, ant, tam, buckets, nC, horas, semana, prox, truncado: todas.length >= IND_LIMITE,
       agora: { prox7: prox.reduce((a, x) => a + x.n, 0) },
-      porSituacao: contar(l, (r) => ROT_SIT[r.situacao] || r.situacao), porConsulta: contar(l, (r) => r.consulta || 'Consulta (sem nome)'), porPagador: contar(l, (r) => r.pagador || 'Particular'),
+      porSituacao: contar(l, situacaoDetalhe), porConsulta: contar(l, (r) => r.consulta || 'Consulta (sem nome)'), porPagador: contar(l, (r) => r.pagador || 'Particular'),
       porMedico: contar(l, (r) => nomeBonito(r.medico)), porAtendente: contar(l, (r) => r.atendido_por_nome), porPendencia: contar(l, (r) => r.pendencias || []),
       porQuem: contar(l, (r) => (r.tipo_ident === 'filho' ? 'Filho(a) / dependente' : r.tipo_ident === 'proprio' ? 'A própria pessoa' : '')),
       porPeriodoPref: contar(l, (r) => rotPer[periodoPref(r.periodo)] || ''), porDiaPref: contar(l, (r) => (r.dias || []).map((x) => { const i = DOW_ASCII.indexOf(diaPref(x)); return i >= 0 ? DOW[i] : ''; }))
