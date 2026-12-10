@@ -49,6 +49,16 @@
   /* ---------- estado (só em memória) ---------- */
   const S = { sessao: lerLS(K_SESSAO), linhas: [], vistos: null, filtro: 'abertas', busca: '', sel: null, ag: null, rascunho: {}, carregando: false, ultimoOk: 0, opcoes: null, novosNaoVistos: 0, modo: null, visao: 'pedidos', ind: { per: 'hoje', origem: 'real', de: '', ate: '', linhas: null, em: 0, carregando: false, erro: false } };
   const ROT_FILA = { novo: 'Nova', em_contato: 'Em contato', resolvido: 'Resolvida', descartado: 'Descartada' };
+  // Situação detalhada para o gráfico: "aguardando_equipe" sozinho misturava pedidos abertos com os que a equipe já encerrou (a aba "Abertas" só conta os abertos).
+  const situacaoDetalhe = (r) => {
+    if (r.situacao === 'marcado') return r.agendado_em ? 'Agendado pela equipe' : r.tipo === 'marcacao' ? 'Marcado pelo paciente' : 'Marcado';
+    if (r.situacao === 'cancelado') return 'Cancelado'; if (r.situacao === 'vencido') return 'Prazo encerrado';
+    if (r.situacao === 'aguardando_equipe' || r.situacao === 'aviso_equipe') {
+      const q = r.situacao === 'aviso_equipe' ? 'Quer WhatsApp' : 'Aguardando a equipe';
+      return r.fila === 'novo' ? q + ' · nova' : r.fila === 'em_contato' ? q + ' · em contato' : r.fila === 'resolvido' ? 'Encerrada pela equipe, sem horário' : r.fila === 'descartado' ? 'Descartada pela equipe' : q;
+    }
+    return ROT_SIT[r.situacao] || r.situacao;
+  };
   const ROT_SIT = { aguardando_equipe: 'Aguardando a equipe', aviso_equipe: 'Quer WhatsApp', marcado: 'Marcado', cancelado: 'Cancelado', vencido: 'Prazo encerrado' };
 
   /* ---------- sessão e chamadas ao banco ---------- */
@@ -796,6 +806,8 @@
     return {
       vouchers: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0), voucher2Ok: l.some(sabeVoucher2),
       total: l.length, pre: pre.length, diretas: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length, whats: l.filter((r) => r.tipo === 'contato_whatsapp').length,
+      horarios: (l.some(sabeVoucher2) ? l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').reduce((n, r) => n + vouchersDe(r), 0) : l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado').length) + l.filter(agendadaEquipe).length,
+      primeiras: l.filter((r) => r.tipo === 'marcacao' && r.situacao === 'marcado' && r.klingo && r.klingo.voucher2).length,
       agendadasEquipe: l.filter(agendadaEquipe).length, preMarcadas: pre.filter((r) => r.situacao === 'marcado').length, cancelados: l.filter((r) => r.situacao === 'cancelado').length, vencidos: l.filter((r) => r.situacao === 'vencido').length,
       zap: pre.some((r) => zapDe(r) !== undefined) ? { informou: pre.filter((r) => (zapDe(r) || {}).enviadoEm).length, abriu: pre.filter((r) => { const z = zapDe(r) || {}; return z.abertoEm && !z.enviadoEm; }).length, nada: pre.filter((r) => { const z = zapDe(r); return z && !z.abertoEm && !z.enviadoEm; }).length } : null,
       equipe: equipe.length, atendidos: equipe.filter((r) => r.atendido_em).length, esperaMediana: mediana(esperas), comEspera: esperas.length
@@ -819,7 +831,7 @@
     return {
       iv: v, busca, m, ant, tam, buckets, nC, horas, semana, prox, truncado: todas.length >= IND_LIMITE,
       agora: { prox7: prox.reduce((a, x) => a + x.n, 0) },
-      porSituacao: contar(l, (r) => ROT_SIT[r.situacao] || r.situacao), porConsulta: contar(l, (r) => r.consulta || 'Consulta (sem nome)'), porPagador: contar(l, (r) => r.pagador || 'Particular'),
+      porSituacao: contar(l, situacaoDetalhe), porConsulta: contar(l, (r) => r.consulta || 'Consulta (sem nome)'), porPagador: contar(l, (r) => r.pagador || 'Particular'),
       porMedico: contar(l, (r) => nomeBonito(r.medico)), porAtendente: contar(l, (r) => r.atendido_por_nome), porPendencia: contar(l, (r) => r.pendencias || []),
       porQuem: contar(l, (r) => (r.tipo_ident === 'filho' ? 'Filho(a) / dependente' : r.tipo_ident === 'proprio' ? 'A própria pessoa' : '')),
       porPeriodoPref: contar(l, (r) => rotPer[periodoPref(r.periodo)] || ''), porDiaPref: contar(l, (r) => (r.dias || []).map((x) => { const i = DOW_ASCII.indexOf(diaPref(x)); return i >= 0 ? DOW[i] : ''; }))
@@ -938,8 +950,9 @@
     if (!m.total && !(a && a.total)) { partes.push(h('p', { class: 'vazio' }, 'Nenhum pedido neste período.')); }
     else partes.push(h('section', { class: 'w12' }, h('div', { class: 'kpis grande' },
       kpi('Pedidos recebidos', m.total, `${m.pre} pré-marcação(ões) · ${m.diretas} marcação(ões) direta(s) · ${m.whats} de WhatsApp`, { heroi: true, delta: d(m.total, a && a.total, { boa: null }) }),
-      kpi('Marcadas pelo paciente', m.diretas, 'Marcação direta concluída' + (m.voucher2Ok && m.vouchers !== m.diretas ? ` · ${m.vouchers} vouchers no Klingo (1ª consulta com algumas médicas ocupa 2)` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
-      kpi('Agendadas pela equipe', m.agendadasEquipe, 'Horário registrado no painel', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
+      kpi('Pessoas com horário marcado', m.diretas + m.agendadasEquipe, `${m.horarios} horários ocupados na agenda` + (m.voucher2Ok ? ` · ${m.primeiras} de 1ª consulta (ocupa 2 horários)` : ''), { tom: 'ok', delta: d(m.diretas + m.agendadasEquipe, a && a.diretas + a.agendadasEquipe, { boa: 'alta' }) }),
+      kpi('Marcadas pelo paciente', m.diretas, 'Direto pelo site' + (m.voucher2Ok ? ` · ${m.vouchers} horários` : ''), { tom: 'ok', delta: d(m.diretas, a && a.diretas, { boa: 'alta' }) }),
+      kpi('Agendadas pela equipe', m.agendadasEquipe, 'Registradas no painel · 1 horário cada', { tom: 'ok', delta: d(m.agendadasEquipe, a && a.agendadasEquipe, { boa: 'alta' }) }),
       kpi('Pré-marcações que viraram horário', conv === null ? '—' : Math.round(conv) + '%', `${m.preMarcadas} de ${m.pre}`, { delta: conv === null ? null : d(Math.round(conv), convAnt === null ? null : Math.round(convAnt), { boa: 'alta', pp: true, fmt: (x) => x + '%' }) }))));
     partes.push(h('div', { class: 'dash w12' }, graficoDias(c), graficoAgenda(c), graficoHoras(c), graficoSemana(c),
       ranking('Situação dos pedidos', c.porSituacao), ranking('Tipos de consulta mais pedidos', c.porConsulta), ranking('Convênio / forma de pagamento', c.porPagador),
