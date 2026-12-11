@@ -269,7 +269,12 @@ async function cadastrarNovo(c: Ctx, idt: Idt, cpf: string, nasc: string): Promi
   if (eMarca) {
     if ((eMarca as { code?: string }).code !== "23505") return nega("erro", {}, 500);
     const { data: ex } = await c.sb.from("klingo_identidade").select("chave").eq("cpf_hash", cpfHash).eq("tipo", "pre").limit(1).maybeSingle();
-    return nega((ex as { chave?: string } | null)?.chave === chave ? "cadastro_em_andamento" : "cadastro_recusado");   // outro nascimento para o mesmo CPF: nunca cria um segundo
+    if (ex) return nega((ex as { chave?: string }).chave === chave ? "cadastro_em_andamento" : "cadastro_recusado");   // outro nascimento para o mesmo CPF: nunca cria um segundo
+    // Sem marca de pré-cadastro: a chave já existe por causa da conferência ("nao_encontrado": o Klingo não achou esta pessoa, sem id e sem tipo).
+    // Essa linha é só um registro de consulta; a pessoa continua sem cadastro. Assume a linha como a marca (só se ainda estiver assim: "divergente" fica com a equipe).
+    const { data: tomada, error: eTomar } = await c.sb.from("klingo_identidade").update({ tipo: "pre", situacao: "pre_cadastro", conferido_em: new Date().toISOString() })
+      .eq("chave", chave).eq("situacao", "nao_encontrado").is("tipo", null).is("klingo_id", null).select("chave");
+    if (eTomar || !Array.isArray(tomada) || tomada.length !== 1) return nega("cadastro_recusado");
   }
   let novoId: string;
   try {

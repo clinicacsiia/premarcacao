@@ -4,7 +4,7 @@ const { checarMedico, marcarOuRemarcar, cancelarPaciente, conferirPaciente, canc
 const CPF = '52998224725';
 const dia = (n) => new Date(Date.now() + n * 864e5 - 3 * 3600e3).toISOString().slice(0, 10);   // data na Bahia
 const q = (data) => { const o = { select: () => o, eq: () => o, maybeSingle: async () => ({ data: Array.isArray(data) ? data[0] ?? null : data }), then: (res) => res({ data }) }; return o; };
-const qi = (o, calls) => { const ch = { select: () => ch, eq: () => ch, or: () => ch, gte: () => ch, limit: () => ch, is: () => ch, maybeSingle: async () => ({ data: o.exPre ?? null }), then: (res) => res({ data: null, count: o.cntPre ?? 0 }), insert: async (row) => { calls.push(['insert_identidade', row]); return { error: o.insertErro ?? null }; }, delete: () => { calls.push(['delete_identidade']); return ch; } }; return ch; };
+const qi = (o, calls) => { const ch = { select: () => ch, eq: () => ch, or: () => ch, gte: () => ch, limit: () => ch, is: () => ch, maybeSingle: async () => ({ data: o.exPre ?? null }), then: (res) => res({ data: o.tomada ?? null, count: o.cntPre ?? 0, error: o.tomarErro ?? null }), update: (v) => { calls.push(['update_identidade', v]); return ch; }, insert: async (row) => { calls.push(['insert_identidade', row]); return { error: o.insertErro ?? null }; }, delete: () => { calls.push(['delete_identidade']); return ch; } }; return ch; };
 function fakeSb(o = {}) {
   const calls = [];
   const idt = o.idt ?? { ok: true, titular_id: 't1', filho_id: null, nome: 'Fulano', nascimento: '2018-05-04', cpf: CPF };
@@ -278,6 +278,27 @@ await t('novo: celular ausente, nome de uma palavra e teto diário -> não cria'
 await t('novo: outro nascimento já tem pré-cadastro com o mesmo CPF -> recusa, não cria o segundo', async () => {
   const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
   const r = await marcarOuRemarcar({ sb: fakeSb({ idt: idtNovo(), insertErro: { code: '23505' }, exPre: { chave: 'outra-chave' } }), api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'cadastro_recusado'); assert.equal(chamadasRegistrar(api).length, 0);
+});
+await t('novo: a conferência já gravou "nao_encontrado" para este CPF+nascimento -> assume a linha como marca e cria o cadastro (caso real 10/12)', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const sb = fakeSb({ idt: idtNovo(), insertErro: { code: '23505' }, exPre: null, tomada: [{ chave: 'hash' }] });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.primeira_vez, true); assert.equal(chamadasRegistrar(api).length, 1);
+  const up = sb.calls.find((x) => x[0] === 'update_identidade'); assert.ok(up, 'assumiu a linha da conferência');
+  assert.equal(up[1].tipo, 'pre'); assert.equal(up[1].situacao, 'pre_cadastro'); assert.ok(!('klingo_id' in up[1]) && !('cpf_hash' in up[1]));
+  const ordem = sb.calls.map((x) => x[0]); assert.ok(ordem.indexOf('update_identidade') < ordem.indexOf('klingo_pre_gravar'), 'a marca vem antes do registro');
+});
+await t('novo: a linha da chave não é "nao_encontrado" sem id (ex.: divergente) -> recusa e não registra no Klingo', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const sb = fakeSb({ idt: idtNovo(), insertErro: { code: '23505' }, exPre: null, tomada: [] });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r.corpo.motivo, 'cadastro_recusado'); assert.equal(chamadasRegistrar(api).length, 0); assert.ok(!sb.calls.some((x) => x[0] === 'delete_identidade'));
+});
+await t('novo: erro ao assumir a linha da conferência -> recusa e não registra no Klingo', async () => {
+  const api = fakeApi({ pac: null, horarios: [H(dia(5))] });
+  const sb = fakeSb({ idt: idtNovo(), insertErro: { code: '23505' }, exPre: null, tomada: null, tomarErro: { code: '23505' } });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
   assert.equal(r.corpo.motivo, 'cadastro_recusado'); assert.equal(chamadasRegistrar(api).length, 0);
 });
 await t('novo: resposta perdida ao registrar -> "incerto" e a marca FICA (nunca registra de novo)', async () => {
