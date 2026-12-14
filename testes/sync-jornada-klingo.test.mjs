@@ -74,4 +74,23 @@ await t('trava de layout continua valendo', () => {
   const ruins = Array.from({ length: 30 }, () => ({ [L.atend]: '7199999999', [L.status]: 'Aberta' }));
   assert.match(M.layoutSuspeito(ruins, L), /Layout do relatório mudou/);
 });
+await t('ids de marcação repetidos (tudo "1"): a leitura PARA e diz onde olhar', () => {
+  const L = M.LAYOUT_EXAME;
+  const iguais = Array.from({ length: 50 }, () => ({ [L.m]: '1' }));
+  const msg = M.idsRepetidos(iguais, L, COLUNAS);
+  assert.match(msg, /50 linhas com só 1 ids diferentes/); assert.match(msg, /"1"/); assert.match(msg, /col0/); assert.match(msg, /Id da Marcação/);
+  const dupla = [...COLUNAS, { name: 'col22', title: 'Id da Marcação' }];
+  assert.match(M.idsRepetidos(iguais, L, dupla), /col0, col22/);
+});
+await t('ids normais não disparam a trava (nem com algumas repetidas, nem com poucas linhas)', () => {
+  const L = M.LAYOUT_EXAME;
+  const normais = Array.from({ length: 100 }, (_, i) => ({ [L.m]: String(33000 + (i % 95)) }));   // 5 repetidas
+  assert.equal(M.idsRepetidos(normais, L, COLUNAS), null);
+  assert.equal(M.idsRepetidos(Array.from({ length: 19 }, () => ({ [L.m]: '1' })), L), null);
+  assert.equal(M.idsRepetidos([], L), null);
+});
+await t('linhas sem id não contam como repetidas', () => {
+  const L = M.LAYOUT_EXAME;
+  assert.equal(M.idsRepetidos(Array.from({ length: 40 }, () => ({ [L.m]: '' })), L), null);
+});
 console.log(`\n${n} testes ok`);

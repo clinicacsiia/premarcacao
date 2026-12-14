@@ -241,6 +241,22 @@ export function layoutSuspeito(linhas: Row[], L: Layout): string | null {
   return null;
 }
 
+// Trava contra o "Id da Marcação" repetido (14/12/2026): se a coluna do id passa a trazer o mesmo valor em quase toda linha (ex.: "1"), as marcações se sobrescrevem
+// no banco (a última vence) e nenhuma marcação nova entra, sem erro nenhum. Cada marcação tem um id próprio: com 20 linhas ou mais, menos da metade de ids diferentes
+// é sinal de coluna errada. Devolve o motivo (só contagens, o título e o nome das colunas e o valor repetido, que é um id; nunca nome ou telefone) ou null.
+export function idsRepetidos(linhas: Row[], L: Layout, colunas?: Coluna[]): string | null {
+  if (linhas.length < 20) return null;
+  const vezes = new Map<string, number>();
+  for (const r of linhas) { const id = txt(r[L.m], 40); if (id) vezes.set(id, (vezes.get(id) ?? 0) + 1); }
+  const comId = [...vezes.values()].reduce((a, b) => a + b, 0);
+  if (comId < 20 || vezes.size >= comId * 0.5) return null;
+  const [valor, qtd] = [...vezes.entries()].sort((a, b) => b[1] - a[1])[0];
+  const titulo = TITULOS_EXAME.m;
+  const iguais = (colunas ?? []).filter((c) => normTitulo(c?.title) === normTitulo(titulo)).map((c) => String(c?.name ?? "").slice(0, 12));
+  const onde = iguais.length ? `; o título "${titulo}" está em: ${iguais.join(", ")}` : "";
+  return `Ids de marcação repetidos: ${comId} linhas com só ${vezes.size} ids diferentes na ${L.m} (o mais comum, "${valor.slice(0, 12)}", aparece ${qtd} vezes)${onde}. Confira a coluna "${titulo}" do relatório no Klingo`;
+}
+
 // Se a coluna "Check-In - Data" deixar de ter data (ordem trocada, título errado), não manda 'k' para o banco: o check-in fica como estava e o resto da Jornada segue.
 export function checkinSuspeito(lidos: number, invalidos: number): boolean {
   return invalidos >= 20 && invalidos > (lidos + invalidos) * 0.2;

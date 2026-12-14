@@ -1,7 +1,7 @@
 // FLUXOGRAMA: entrada (POST do pg_cron com x-sync-key e {"modo":"rapido"|"completo"|"historico"}) -> validação (chave = config.ia_segredo; token KLINGO_APP_TOKEN; relatório e filtro vindos da config; filtros do relatório conferidos pela lista `inputs` que o Klingo devolve) -> lógica (lê o relatório do Klingo na janela do modo por data de MARCAÇÃO, mapeia, manda em lotes para jornada_klingo_lote e fecha com jornada_klingo_fechar) -> saída (resumo SEM dado de paciente; em erro, jornada_klingo_falha)
-// Versão 1.7 — 09/12/2026 / Mudança: lotes de 25 para o banco (statement timeout de 8 s) com divisão automática; o #14359 deixou de ter o filtro "Data Agendado Para" (periodo0) e ganhou "Responsável" com padrão fixo; a leitura voltava vazia. Agora o filtro de data é achado pelo nome interno (marcado_em), todo filtro com padrão é limpo, janelas por data de marcação (rápido 3 dias, completo 60, histórico 360 em faixas de 30) e filtro de data ausente = erro claro. v1.6 — 16/11/2026: consultas já atendidas para consulta_feita_lote; modo "historico".
+// Versão 1.8 — 14/12/2026 / Mudança: trava de ids repetidos (idsRepetidos): se o "Id da Marcação" vier igual em quase toda linha, a leitura PARA com erro claro (antes as marcações se sobrescreviam em silêncio e nenhuma nova entrava). v1.7 — 09/12/2026 / Mudança: lotes de 25 para o banco (statement timeout de 8 s) com divisão automática; o #14359 deixou de ter o filtro "Data Agendado Para" (periodo0) e ganhou "Responsável" com padrão fixo; a leitura voltava vazia. Agora o filtro de data é achado pelo nome interno (marcado_em), todo filtro com padrão é limpo, janelas por data de marcação (rápido 3 dias, completo 60, histórico 360 em faixas de 30) e filtro de data ausente = erro claro. v1.6 — 16/11/2026: consultas já atendidas para consulta_feita_lote; modo "historico".
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { checkinSuspeito, conferirFiltros, consultasFeitas, emLotes, faixas, filtroValido, filtrosDoRelatorio, FILTROS_INICIAIS, hojeBrasilia, janelaLeitura, layoutDe, layoutPorTitulos, layoutSuspeito, modoValido, parametrosRelatorio, prepararLinhas, relatorioValido, CARTOES_ATRAS, CARTOES_FRENTE, type Coluna, type Row } from "./mapa.ts";
+import { checkinSuspeito, conferirFiltros, consultasFeitas, emLotes, faixas, filtroValido, filtrosDoRelatorio, FILTROS_INICIAIS, hojeBrasilia, idsRepetidos, janelaLeitura, layoutDe, layoutPorTitulos, layoutSuspeito, modoValido, parametrosRelatorio, prepararLinhas, relatorioValido, CARTOES_ATRAS, CARTOES_FRENTE, type Coluna, type Row } from "./mapa.ts";
 
 // Lê as marcações do Klingo e alimenta o quadro "Jornada" do painel e a ligação dos pedidos do paciente. Quem chama é o pg_cron (todo minuto, mas o banco só dispara quando é a hora: jornada_klingo_agendar).
 // As linhas do relatório têm nome e telefone de pacientes: ficam só na memória desta função; o telefone vira uma marca (hash) e o valor em R$ nunca é lido.
@@ -120,7 +120,7 @@ Deno.serve(async (req: Request) => {
       for (const [a, b] of faixas(de, ate, 30)) {
         const brutas = await marcacoes(token, relatorio, a, b, meta, estado);
         const { layout, colunasPor: cp } = layoutDoRelatorio(); colunasPor = cp;
-        const suspeito = layoutSuspeito(brutas, layout);
+        const suspeito = layoutSuspeito(brutas, layout) ?? idsRepetidos(brutas, layout, meta.colunas);
         if (suspeito) throw new Error(suspeito);
         const r = await gravarFeitas(brutas, layout);
         linhasKlingo += brutas.length; feitas += r.feitas; gravadas += r.gravadas;
@@ -132,7 +132,7 @@ Deno.serve(async (req: Request) => {
     // Uma leitura completa que volta vazia é quase sempre o Klingo fora do ar ou o relatório mudado: não finge que deu certo.
     if (modo === "completo" && brutas.length === 0) throw new Error("O relatório veio vazio na leitura completa");
     const { layout, colunasPor, diferentes } = layoutDoRelatorio();
-    const suspeito = layoutSuspeito(brutas, layout);
+    const suspeito = layoutSuspeito(brutas, layout) ?? idsRepetidos(brutas, layout, meta.colunas);
     if (suspeito) throw new Error(suspeito);
     const feitas = await gravarFeitas(brutas, layout);
     const { linhas, descartadas, descartes, fora, semProntuario, checkinLidos, checkinInvalidos } = await prepararLinhas(brutas, config.ia_segredo, hoje, layout);
@@ -153,7 +153,7 @@ Deno.serve(async (req: Request) => {
     if (e2) throw new Error(`O banco recusou o fechamento (${e2.code ?? "sem código"}): ${e2.message.slice(0, 120)}`);
     return json({ ok: true, ...(fechado as Record<string, unknown>) });
   } catch (e) {
-    const mensagem = e instanceof Error ? e.message.slice(0, 250) : "erro desconhecido";
+    const mensagem = e instanceof Error ? e.message.slice(0, 300) : "erro desconhecido";
     await supabase.rpc("jornada_klingo_falha", { p_erro: mensagem });
     return json({ error: mensagem }, 502);
   }
