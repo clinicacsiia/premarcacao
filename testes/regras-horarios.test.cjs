@@ -32,12 +32,23 @@ const LISTA = [mk(5, '10:00', true), mk(5, '10:20', false), mk(6, '09:00', false
     const r = await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' });
     assert.ok(!r.dias.some((d) => d.data < dia(6))); assert.ok(r.dias.some((d) => d.data === dia(6)));
   });
-  await t('limite de primeiras consultas por mês: os dias do mês lotado somem para quem é primeira vez, e só para ela', async () => {
-    const { w } = mundo(LISTA); w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2, lotados: [dia(5).slice(0, 7)] });
+  await t('limite de primeiras consultas por DIA: só o dia lotado some para quem é primeira vez (os outros dias do mesmo mês ficam), e só para ela', async () => {
+    const { w } = mundo(LISTA); w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2, lotados: [dia(5)] });
     const r = await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' });
     assert.equal(JSON.stringify(horas(r)), JSON.stringify([dia(40).slice(8) + ' 08:00']));
-    w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 1, aPartirDe: dia(6), lotados: [dia(40).slice(0, 7)] });   // quem não é primeira vez (1 bloco) não é limitado
+    w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2, lotados: [dia(40)] });   // outro dia lotado: o dia 5 volta
+    assert.equal(JSON.stringify(horas(await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' }))), JSON.stringify([dia(5).slice(8) + ' 10:00']));
+    w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 1, aPartirDe: dia(6), lotados: [dia(40)] });   // quem não é primeira vez (1 bloco) não é limitado
     assert.ok((await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' })).dias.some((d) => d.data === dia(40)));
+  });
+  await t('limite de primeiras consultas por TURNO: manhã lotada some só a manhã, a tarde do mesmo dia continua (e vice-versa)', async () => {
+    const L2 = [mk(5, '10:00', true), mk(5, '11:40', true), mk(5, '14:00', true), mk(5, '15:00', true)];
+    const { w } = mundo(L2); w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2, lotados: [dia(5) + '/M'] });
+    assert.equal(JSON.stringify(horas(await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' }))), JSON.stringify([dia(5).slice(8) + ' 14:00', dia(5).slice(8) + ' 15:00']));
+    w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2, lotados: [dia(5) + '/T'] });
+    assert.equal(JSON.stringify(horas(await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' }))), JSON.stringify([dia(5).slice(8) + ' 10:00', dia(5).slice(8) + ' 11:40']));
+    w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2, lotados: [dia(5) + '/M', dia(5) + '/T'] });
+    assert.equal(horas(await w.CSI_SIM.disponibilidade({ procId: 'c-1472', medico: '100', pagador: 'Particular' })).length, 0);
   });
   await t('a regra de um(a) médico(a) não vale para outro(a) nem para "qualquer"', async () => {
     const { w } = mundo(LISTA); w.CSI_SIM.definirRegraMedico({ medico: '100', blocos: 2 });

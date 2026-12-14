@@ -555,7 +555,7 @@
           const proc0 = st.procId;
           ctx.regraProm = S.checarMedico(proc0, nome, quemMarca).then((r) => {
             ctx.avisoMed = r && r.verificado && !r.liberado ? { id, msg: r.mensagem } : null;
-            ctx.regraMed = r && r.verificado && r.liberado && (r.blocos === 2 || r.aPartirDe) ? { medico: id, blocos: r.blocos, aPartirDe: r.aPartirDe, ultimo: r.ultimo, lotados: r.lotados || [] } : null;   // 2 blocos seguidos (1ª consulta) / a partir de Y (retorno recente) / meses lotados de primeira consulta
+            ctx.regraMed = r && r.verificado && r.liberado && (r.blocos === 2 || r.aPartirDe) ? { medico: id, blocos: r.blocos, aPartirDe: r.aPartirDe, ultimo: r.ultimo, lotados: r.lotados || [] } : null;   // 2 blocos seguidos (1ª consulta) / a partir de Y (retorno recente) / dias/turnos lotados de primeira consulta
             if (S.definirRegraMedico) S.definirRegraMedico(ctx.regraMed);
             if (st.passo === 'medico' && st.medico === id && st.procId === proc0) desenhar();
           }).catch(() => { ctx.regraMed = null; if (S.definirRegraMedico) S.definirRegraMedico(null); });
