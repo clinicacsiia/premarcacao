@@ -1770,7 +1770,13 @@
         if (!filho) acesso = { pessoa: 'eu' };
         else { const k = (acessoPerfil.filhos || []).find((x) => nm(x.nome) === nm(nomeFilho)); if (k) acesso = { pessoa: k.id }; }
       }
-      window.CSI_MARCACAO.abrir({ tipo: escolha.tipo, nome, telefone: telTxt, email, nomeCrianca: filho ? nomeFilho : '', irmaos: filho ? irmaosForm.map((x) => x.trim()).filter((x) => x.length >= 2) : [], acesso });
+      // Data de nascimento do paciente (AAAA-MM-DD), do cadastro do acesso rápido: vai na mensagem pronta do WhatsApp. Sem cadastro, fica vazia e a linha não aparece.
+      let nascimento = '';
+      if (acessoPerfil) {
+        const pessoaNasc = filho ? (acessoPerfil.filhos || []).find((x) => nm(x.nome) === nm(nomeFilho)) : acessoPerfil;
+        nascimento = String((pessoaNasc && pessoaNasc.nascimento) || '').slice(0, 10);
+      }
+      window.CSI_MARCACAO.abrir({ tipo: escolha.tipo, nome, telefone: telTxt, email, nascimento, nomeCrianca: filho ? nomeFilho : '', irmaos: filho ? irmaosForm.map((x) => x.trim()).filter((x) => x.length >= 2) : [], acesso });
       return;
     }
     // Já existe uma conversa ABERTA deste aparelho para o mesmo paciente? Pergunta antes de abrir outra (evita conversa duplicada na equipe).

@@ -57,6 +57,12 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
     const m = msgDoLink(c); assert.match(m, /PRÉ-MARCAÇÃO/); assert.match(m, /Protocolo: TESTE-1/); assert.match(m, /Paciente: Alisson Cruz/); assert.match(m, /Telefone: \(71\) 99264-1845/);
     assert.match(m, /Consulta: Consulta com pediatra/); assert.match(m, /Convênio Amil/); assert.match(m, /Ainda falta informar: Produto do plano; Médico\(a\) e horário/); assert.match(m, /Motivo da pré-marcação: Falta informar o produto do plano\./);
   });
+  await t('a mensagem traz a data de nascimento (DD/MM/AAAA) do paciente; sem a data no cadastro, a linha não aparece', async () => {
+    const com = await cenario({ solicitacoes: [sol(5, {}, { paciente: { ...IDENT, nascimento: '2019-03-07' } })] }); com.w.CSI_MARCACAO.acompanhar(); await espera(120);
+    assert.match(msgDoLink(com), /Paciente: Alisson Cruz\nData de nascimento: 07\/03\/2019\nTelefone: /);
+    const sem = await cenario({ solicitacoes: [sol(5)] }); sem.w.CSI_MARCACAO.acompanhar(); await espera(120);
+    assert.doesNotMatch(msgDoLink(sem), /nascimento/);
+  });
   await t('tocar no botão mostra "Você enviou a mensagem?"; "Não enviei ainda" mantém a pendência', async () => {
     const c = await cenario({ solicitacoes: [sol(5)] }); c.w.CSI_MARCACAO.acompanhar(); await espera(120);
     c.doc.getElementById('marcZapBt').click(); await espera(30); assert.equal(c.doc.getElementById('marcZapPergunta').hidden, false); assert.ok(salva(c).dados.whatsapp.abertoEm);
