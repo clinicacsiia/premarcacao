@@ -7,6 +7,7 @@ cd testes && npm i --no-save jsdom@24     # só para os testes de tela
 node marcacao-real-integracao.test.cjs     # camada de integração do paciente
 node marcacao-real-telas.test.cjs          # telas do paciente (DOM simulado)
 node marcacao-medico.test.cjs              # tela de médicos (lista ao vivo, cadastro, atualizar)
+node marcacao-medico-regra.test.cjs        # tela de médicos: esconde quem não tem horário que sirva (2 blocos / mês lotado) e explica o motivo na tela de horários
 node regras-horarios.test.cjs            # filtro dos horários: 2 blocos seguidos (1ª consulta), meses lotados do limite de 1ª consulta e "a partir de" (retorno recente)
 node painel-primeira-limite.test.cjs     # painel: limite de primeiras consultas por mês, por médica
 node pre-marcacao-prazo.test.cjs           # aviso de 24 h, plano → produto, pop-up ao voltar ao link, dia e horário

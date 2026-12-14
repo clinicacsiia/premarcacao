@@ -194,12 +194,24 @@
   // retorno recente = só a partir da data liberada; limite mensal de primeiras consultas = os dias dos meses lotados (`lotados`, AAAA-MM) somem para quem é primeira vez. Vale só para o(a) médico(a) a que se refere.
   let regraMed = null;
   const definirRegraMedico = (r) => { regraMed = r && (r.blocos === 2 || r.aPartirDe) ? r : null; };
-  function montarDias(r, medico) {
-    const rg = regraMed && medico && medico === regraMed.medico ? regraMed : null;
-    const todos = r.slots.filter((x) => (!medico || medico === 'qualquer' || x.profId === medico) && (!rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe) && !(rg.blocos === 2 && rg.lotados && rg.lotados.includes(x.data.slice(0, 7)))))), por = new Map(); let bloqueadosPelaRegra = 0;
+  const passaRegra = (x, rg) => !rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe) && !(rg.blocos === 2 && rg.lotados && rg.lotados.includes(x.data.slice(0, 7))));
+  // `regraFixa` (opcional): aplica essa regra em vez da guardada (usado para contar os horários de cada médica na tela de escolha).
+  function montarDias(r, medico, regraFixa) {
+    const rg = regraFixa !== undefined ? regraFixa : (regraMed && medico && medico === regraMed.medico ? regraMed : null);
+    const doMedico = r.slots.filter((x) => !medico || medico === 'qualquer' || x.profId === medico), todos = doMedico.filter((x) => passaRegra(x, rg)), por = new Map(); let bloqueadosPelaRegra = 0;
     for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
     const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
-    return { dias, bloqueadosPelaRegra, existentes: todos.length };
+    // descartadosPelaRegra: horários que passariam na antecedência, mas a regra do(a) médico(a) (2 blocos, mês lotado, a partir de) tirou
+    const descartadosPelaRegra = doMedico.filter((x) => !x.segurada).length - todos.filter((x) => !x.segurada).length;
+    return { dias, bloqueadosPelaRegra, existentes: todos.length, descartadosPelaRegra };
+  }
+  // Quantos horários (que passam na antecedência E na regra informada) tem um(a) médico(a): a tela de escolha usa isto para não oferecer
+  // quem não tem horário que sirva para esta pessoa (ex.: primeira consulta sem 2 blocos seguidos).
+  async function horariosComRegra({ procId, pagador = '', medico = '', regra = null } = {}) {
+    const r = await buscarAoVivo(procId, pagadorChave(pagador));
+    if (r.estado === 'indisponivel' || r.estado === 'limite') { const e = new Error('Klingo indisponível'); e.codigo = r.estado; throw e; }
+    const m = montarDias(r, medico, regra && (regra.blocos === 2 || regra.aPartirDe) ? regra : null);
+    return { horarios: m.dias.reduce((a, d) => a + d.horarios.length, 0), descartados: m.descartadosPelaRegra };
   }
   async function disponibilidade({ procId, medico = '', pagador = '' } = {}) {
     const c = config(), r = await buscarAoVivo(procId, pagadorChave(pagador));
@@ -433,5 +445,5 @@
   function solicitacaoRemover(proto) { const l = solicitacoes(), n = l.filter((x) => x.protocolo !== proto); if (n.length !== l.length) solicitacoesSalvar(n); return n.length !== l.length; }
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, whatsapp, whatsappLink, whatsappBonito, avisoPrazoHoras, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, sincronizarAgora, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { definirRegraMedico, horariosComRegra, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, whatsapp, whatsappLink, whatsappBonito, avisoPrazoHoras, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, sincronizarAgora, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();

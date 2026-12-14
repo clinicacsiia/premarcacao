@@ -332,6 +332,12 @@ Nada abaixo está aplicado no banco nem publicado nas funções: depende de apro
 - Nada mudou no banco nem nas funções. Teste: `testes/painel-indicadores.test.cjs` (2 casos novos).
 - Correção no cartão "Pessoas com horário marcado" (painel v20261210b): uma marcação direta que a equipe também registrou no painel (tem `agendado_em`) era somada duas vezes (como direta e como agendada pela equipe). Agora conta uma pessoa só (`pessoas` em `metricas`), e os "horários ocupados" seguem a mesma regra. Os cartões "Marcadas pelo paciente" e "Agendadas pela equipe" continuam como eram, e por isso podem se sobrepor em 1.
 
+## Tela de médicas: só oferece quem tem horário que serve (14/12/2026, site v20261214b)
+Antes, a lista "Qual médico(a)?" contava horários soltos (só a regra de 24 h) e a regra da médica (1ª consulta = 2 horários seguidos, mês lotado, "a partir de") só era aplicada depois do toque. Resultado: a Dra. Geanne aparecia com horários e a tela seguinte vinha vazia, com o texto errado ("antecedência mínima").
+- **Lista:** em acesso real, `marcacao.js` (`aplicarRegraNaLista`) pergunta a regra de cada médica (`checar_medico`, guardada 2 min; só respostas verificadas) e conta de novo só os horários que passam (`S.horariosComRegra`). Quem fica sem horário aparece desativada, com "Sem horário para 1ª consulta agora" (ou "a partir de dd/mm"). Se ninguém serve, abre "Sem horário pelo site" com o motivo real. Se a consulta da regra falhar, mantém a contagem simples (a tela de horários ainda aplica a regra).
+- **Tela de horários vazia:** quando a causa é a regra da médica, o texto diz isso (em vez de culpar as 24 h) e há o botão **"Escolher outra médica"** (volta à lista) além de "Quero fazer uma pré-marcação".
+- Teste: `testes/marcacao-medico-regra.test.cjs` (novo).
+
 ## Limite de primeiras consultas por MÊS, por médica (14/12/2026, site v20261214a, painel v20261214a) — SQL E FUNÇÃO NO AR; limite da Geanne ainda a configurar
 Pedido da clínica: cada médica da lista de **Primeira consulta** (ex.: Dra. Geanne) recebe no máximo **N pacientes de primeira vez por mês** (Geanne = 2), e a clínica muda o número quando quiser. A primeira versão era por dia; foi trocada para por mês a pedido do dono.
 - **Painel > Primeira consulta:** cada médica da lista ganha **"Máx. 1ª vez/mês"** (vazio = sem limite). O administrador altera e a atendente só vê. Só existe para médica da lista e só afeta quem é primeira vez com ela. Sem o SQL abaixo o campo não aparece e o painel funciona como antes.
