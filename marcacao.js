@@ -543,7 +543,7 @@
           const proc0 = st.procId;
           ctx.regraProm = S.checarMedico(proc0, nome, quemMarca).then((r) => {
             ctx.avisoMed = r && r.verificado && !r.liberado ? { id, msg: r.mensagem } : null;
-            ctx.regraMed = r && r.verificado && r.liberado && (r.blocos === 2 || r.aPartirDe) ? { medico: id, blocos: r.blocos, aPartirDe: r.aPartirDe, ultimo: r.ultimo } : null;   // 2 blocos seguidos (1ª consulta) / a partir de Y (retorno recente)
+            ctx.regraMed = r && r.verificado && r.liberado && (r.blocos === 2 || r.aPartirDe) ? { medico: id, blocos: r.blocos, aPartirDe: r.aPartirDe, ultimo: r.ultimo, lotados: r.lotados || [] } : null;   // 2 blocos seguidos (1ª consulta) / a partir de Y (retorno recente) / meses lotados de primeira consulta
             if (S.definirRegraMedico) S.definirRegraMedico(ctx.regraMed);
             if (st.passo === 'medico' && st.medico === id && st.procId === proc0) desenhar();
           }).catch(() => { ctx.regraMed = null; if (S.definirRegraMedico) S.definirRegraMedico(null); });
@@ -739,7 +739,7 @@
   /* ---------- confirmação e resultado ---------- */
   /* ---------- marcação REAL: o que fazer quando o servidor não marcou ---------- */
   const semEspaco = () => S.modoReal() ? 'Não coube neste aparelho. Libere espaço e tente de novo.' : 'Não coube neste aparelho. Libere espaço (⚙ Configurar teste > Apagar dados do teste) e tente de novo.';
-  const REAL_HORARIO = new Set(['horario_ocupado', 'antecedencia']);
+  const REAL_HORARIO = new Set(['horario_ocupado', 'antecedencia', 'primeira_lotada']);
   const REAL_PIN = new Set(['bloqueado', 'sessao']);
   const REAL_REPETIR = new Set(['rede', 'limite', 'limite_servidor', 'indisponivel', 'erro']);
   const textoReal = (f) => f.mensagem || 'Não foi possível concluir agora. Tente de novo.';

@@ -713,12 +713,18 @@
     catch (e) { toast(msgErro(e), 'ruim'); return; }
     const admin = String(papel || '') === 'admin';
     let medicas = (cfg.medicas || []).slice();
+    // Limite de primeiras consultas por MÊS, por médica (vazio = sem limite). Só aparece se o banco já tem o SQL do limite (o ler devolve `limites`).
+    const temLimite = cfg.limites && typeof cfg.limites === 'object';
+    const limites = {}; if (temLimite) for (const [k, v] of Object.entries(cfg.limites)) if (Number(v) >= 1) limites[k.toLowerCase()] = Number(v);
     const chkLigado = h('input', { type: 'checkbox' }); chkLigado.checked = cfg.ligado === true; chkLigado.disabled = !admin;
     const inDias = h('input', { type: 'number', min: '1', max: '3650', value: String(cfg.dias || 90), style: 'width:80px', disabled: !admin });
     const inNome = h('input', { type: 'text', placeholder: 'Nome da médica, como no Klingo', maxlength: '120', style: 'flex:1;min-width:0', disabled: !admin });
     const ul = h('ul', { style: 'list-style:none;margin:8px 0;padding:0' });
     const desenhar = () => {
       ul.replaceChildren(...(medicas.length ? medicas.map((n, i) => h('li', { style: 'display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid #e5e7eb' }, h('span', { style: 'flex:1' }, n),
+        temLimite ? h('label', { class: 'mudo peq', style: 'display:flex;gap:4px;align-items:center;white-space:nowrap' }, 'Máx. 1ª vez/mês',
+          h('input', { type: 'number', min: '1', max: '999', step: '1', placeholder: 'sem limite', 'aria-label': 'Máximo de primeiras consultas por mês com ' + n, 'data-limite': n, style: 'width:78px', disabled: !admin, value: limites[n.toLowerCase()] ? String(limites[n.toLowerCase()]) : '',
+            oninput: (e) => { const v = parseInt(e.target.value, 10); if (v >= 1) limites[n.toLowerCase()] = Math.min(v, 999); else delete limites[n.toLowerCase()]; } })) : null,
         admin ? h('button', { class: 'bt sec', type: 'button', onclick: () => { medicas.splice(i, 1); desenhar(); } }, 'Tirar') : null)) : [h('li', { class: 'mudo peq' }, 'Nenhuma médica na lista.')]));
     };
     const adicionar = () => { const n = inNome.value.replace(/[;\s]+/g, ' ').trim(); if (!n) return; if (!medicas.some((x) => x.toLowerCase() === n.toLowerCase())) medicas.push(n); inNome.value = ''; desenhar(); };
@@ -728,7 +734,11 @@
       adicionar(); const dias = parseInt(inDias.value, 10);
       if (!(dias >= 1 && dias <= 3650)) { toast('Informe os dias entre 1 e 3650.', 'ruim'); return; }
       salvar.disabled = true; salvar.textContent = 'Salvando…';
-      try { await rpc('primeira_consulta_config_gravar', { p_ligado: chkLigado.checked, p_medicas: medicas, p_dias: dias }); fecharModal(); toast('Regra de primeira consulta salva. Vale na próxima marcação.', 'ok'); }
+      try {
+        await rpc('primeira_consulta_config_gravar', { p_ligado: chkLigado.checked, p_medicas: medicas, p_dias: dias });
+        if (temLimite) { const out = {}; for (const n of medicas) if (limites[n.toLowerCase()] >= 1) out[n] = limites[n.toLowerCase()]; await rpc('primeira_consulta_limites_gravar', { p_limites: out }); }   // só as médicas que continuam na lista
+        fecharModal(); toast('Regra de primeira consulta salva. Vale na próxima marcação.', 'ok');
+      }
       catch (e) { salvar.disabled = false; salvar.textContent = 'Salvar'; toast(e && e.code === '42501' ? 'Só administradores podem mudar isso.' : msgErro(e), 'ruim'); }
     } }, 'Salvar');
     abrirModal('Primeira consulta com médica específica', h('div', {},
@@ -737,6 +747,7 @@
       h('label', { style: 'display:flex;gap:8px;align-items:center;margin:8px 0' }, 'Olhar os últimos ', inDias, ' dias'),
       h('p', { style: 'margin:10px 0 0' }, h('b', {}, 'Médicas com esta regra')), ul,
       admin ? h('div', { style: 'display:flex;gap:8px' }, inNome, h('button', { class: 'bt sec', type: 'button', onclick: adicionar }, 'Adicionar')) : h('p', { class: 'mudo peq' }, 'Só administradores podem alterar. Você pode ver a lista.'),
+      temLimite ? h('p', { class: 'mudo peq' }, h('b', {}, 'Máx. 1ª vez/mês: '), 'quantas pessoas que nunca foram atendidas pela médica podem marcar pelo site no mesmo mês (ex.: 2). Ao chegar no limite, os dias daquele mês somem do calendário para quem é primeira vez com ela; cancelando, a vaga volta. Quem já foi atendido por ela não é limitado. Conta só o que foi marcado pelo site: o que a recepção marca direto no Klingo não entra na conta.') : null,
       h('p', { class: 'mudo peq' }, 'O histórico vem do relatório do Klingo, atualizado a cada 10 minutos. Quem a atendente liberou manualmente antes continua passando. Só vale para consulta.')),
       [h('button', { class: 'bt', type: 'button', onclick: fecharModal }, 'Fechar'), admin ? salvar : null].filter(Boolean));
   }

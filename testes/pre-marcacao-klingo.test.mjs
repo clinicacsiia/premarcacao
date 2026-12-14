@@ -518,6 +518,15 @@ await t('primeira consulta: toque repetido com os 2 blocos já marcados devolve 
   const r = await marcarOuRemarcar({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, corpo(), 'ip', false);
   assert.equal(r.corpo.ok, true); assert.equal(r.corpo.repetido, true); assert.equal(r.corpo.hora2, '10:20'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
 });
+await t('limite mensal: toque repetido do MESMO pedido (a vaga dele já conta) não é barrado como "lotado" e não marca de novo', async () => {
+  const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }, { id: 9002, data: dia(5), hora: '10:20:00', id_externo: 'premarc-PM-123456-b' }];
+  const api = apiPar({ horarios: par('10:00', '10:20'), vouchers });
+  const lotado = { bloqueia: true, motivo: 'primeira_lotada', limite_mes: 2, lotados: [dia(5).slice(0, 7)] };
+  const r = await marcarOuRemarcar({ sb: fakeSb({ regra: lotado }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.repetido, true); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+  const r2 = await marcarOuRemarcar({ sb: fakeSb({ regra: lotado }), api: apiPar({ horarios: par('10:00', '10:20') }), modo: modo() }, corpo(), 'ip', false);   // outro pedido, mesmo mês cheio: barrado
+  assert.equal(r2.corpo.motivo, 'primeira_lotada');
+});
 await t('primeira consulta: só o 1º bloco ficou marcado (queda no meio) -> desfaz e refaz o par inteiro', async () => {
   const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }];
   const api = apiPar({ horarios: par('10:00', '10:20'), vouchers });
@@ -554,6 +563,26 @@ await t('checar_medico: devolve "a partir de" (retorno recente) e "blocos" (prim
   assert.equal(r.corpo.liberado, true); assert.equal(r.corpo.retorno_recente, true); assert.equal(r.corpo.a_partir_de, '2027-01-01'); assert.equal(r.corpo.ultimo, '2026-12-01');
   const r2 = await checarMedico({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, b);
   assert.equal(r2.corpo.liberado, true); assert.equal(r2.corpo.blocos, 2);
+});
+await t('limite de primeiras consultas por mês: mês lotado recusa com "primeira_lotada", sem marcar nada no Klingo', async () => {
+  const api = apiPar({ horarios: par('10:00', '10:20') });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'primeira_lotada', limite_mes: 2, dia: dia(5), lotados: [dia(5).slice(0, 7)] } }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, false); assert.equal(r.corpo.motivo, 'primeira_lotada'); assert.match(r.corpo.mensagem, /limite de primeiras consultas/); assert.match(r.corpo.mensagem, /Neste mês/); assert.equal(r.corpo.dia, dia(5));
+  assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'), 'não reserva nada');
+});
+await t('limite de primeiras consultas por mês: com vaga, marca os 2 blocos normalmente', async () => {
+  const api = apiPar({ horarios: par('10:00', '10:20') });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ regra: { ...PRIM, limite_mes: 2, lotados: ['2020-01'] } }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.hora2, '10:20');
+});
+await t('checar_medico: devolve os meses lotados de primeira consulta (e só meses válidos)', async () => {
+  const api = fakeApi(), b = { ...corpo(), medico: 'Geanne Christina Pinheiro', consulta: 1132 };
+  const r = await checarMedico({ sb: fakeSb({ regra: { ...PRIM, limite_mes: 2, lotados: ['2027-01', 'amanhã', 'lixo', '2027-02-15'] } }), api, modo: modo() }, b);
+  assert.equal(r.corpo.liberado, true); assert.equal(r.corpo.blocos, 2); assert.deepEqual(r.corpo.lotados, ['2027-01', '2027-02']);
+  const r2 = await checarMedico({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, b);
+  assert.deepEqual(r2.corpo.lotados, []);
+  const r3 = await checarMedico({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'primeira_lotada', lotados: ['2027-01'] } }), api, modo: modo() }, { ...b, data: '2027-01-10' });
+  assert.equal(r3.corpo.liberado, true); assert.deepEqual(r3.corpo.lotados, ['2027-01']);
 });
 await t('consultas extras só da pré-marcação (config) liberam a marcação sem mexer nas especialidades do WhatsApp', async () => {
   const sb = fakeSb({ esps: [] }), orig = sb.from;
