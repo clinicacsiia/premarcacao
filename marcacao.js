@@ -57,6 +57,16 @@
   // Há algo que o PACIENTE precisa completar (voltando ao link dentro do prazo)? Consulta que só a equipe agenda, ou pedido que só a equipe pode concluir, não se completa pelo site.
   const precisaCompletar = (s) => s.procAtivo && pendIds(s).length > 0;
   const motivoPre = (s) => motivoAntesDoHorario(s) || s.semHorario;
+  // Por que a tela de horários não tem nenhum dia livre (vai para o pedido como "motivo" e é o que a equipe lê). `r` = resposta de S.disponibilidade.
+  // Só fala em antecedência quando há horário livre escondido por ela; antes, qualquer lista vazia virava "regra de antecedência".
+  const motivoSemDia = (r, quem) => {
+    if (r.estado === 'sem_plano') return r.motivo === 'convenio_inativo' ? `${quem || 'Este convênio'} não está liberado para marcação pelo site.`
+      : r.motivo === 'plano_do_cadastro_necessario' ? 'Não foi possível mostrar os horários com o plano e o produto informados.' : 'Convênio sem plano cadastrado no Klingo: não dá para ver horários pelo site.';
+    if (r.estado === 'fora_do_escopo') return 'Esta consulta é agendada apenas pela equipe.';
+    if (r.bloqueadosPelaRegra) return `Os horários livres estão a menos de ${r.antecedenciaHoras} horas, e pelo site só marcamos com mais antecedência.`;
+    if (r.filtradosPelaRegraMed) return 'Os horários deste(a) médico(a) não podem ser marcados pelo site pela regra dele(a); a equipe confere.';
+    return 'Não há horário livre nos próximos 45 dias para este(a) médico(a) e este pagamento.';
+  };
   /* ---------- confirmação pelo WhatsApp (fase 2): a pré-marcação só se conclui quando o paciente envia a mensagem pronta à clínica ----------
      O site não sabe se a pessoa tocou em "enviar" no WhatsApp: ela confirma ("Sim, enviei"), e a equipe vê a mensagem chegar. O número vem das Configurações do painel (S.whatsapp). */
   const ABRIR_WHATS = 'Abrir WhatsApp para enviar';
@@ -639,7 +649,7 @@
         return;
       }
       if (st.passo !== 'horario') return;
-      const semRegra = !r.dias.length;
+      const semRegra = !r.dias.length, motivoSemRegra = semRegra ? motivoSemDia(r, st.pagto === 'particular' ? 'Particular' : st.convNome) : '';
       let avisoDesejado = null;
       if (st.avisoHorario) { avisoDesejado = h('div', { class: 'marc-aviso' }, st.avisoHorario + ' Escolha outro horário.'); delete st.avisoHorario; salvar(); }
       if (st.slotDesejado) {
@@ -658,12 +668,12 @@
         rgMed.aPartirDe ? `Seu último atendimento${rgMed.ultimo ? ' foi em ' + dataBR(rgMed.ultimo) : ' nesta especialidade foi há pouco tempo'}; você pode marcar a partir de ${dataBR(rgMed.aPartirDe)}.` : null,
         rgMed.blocos === 2 ? (rgMed.aPartirDe ? ' ' : '') + 'Por ser a sua primeira consulta com esta médica, ela ocupa 2 horários seguidos; mostramos só os dias e horários em que os dois estão livres.' : null) : null;
       const cortada = r.truncado ? h('div', { class: 'marc-aviso' }, 'Há muitos horários: mostramos só os mais próximos. Para outra data, fale com a equipe.') : null;
-      const regra = r.antecedenciaHoras ? h('div', { class: 'marc-aviso' }, `Pelo site, só marcamos com pelo menos ${r.antecedenciaHoras} horas de antecedência.`, r.bloqueadosPelaRegra ? ' Os horários mais próximos só a equipe pode confirmar.' : '') : null;
+      const regra = r.antecedenciaHoras && (!semRegra || r.bloqueadosPelaRegra) ? h('div', { class: 'marc-aviso' }, `Pelo site, só marcamos com pelo menos ${r.antecedenciaHoras} horas de antecedência.`, r.bloqueadosPelaRegra ? ' Os horários mais próximos só a equipe pode confirmar.' : '') : null;
       mostrar(semRegra ? 'Sem horários pelo site' : 'Escolha o dia e o horário', st.procNome + (st.slot ? '' : ''), h('div', {}, avisoDesejado, regra0, avisoRg, regra, cortada,
-        semRegra ? h('div', { class: 'marc-aviso' }, 'Não há horário livre com a antecedência mínima. Você pode deixar uma pré-marcação.') : cal,
+        semRegra ? h('div', { class: 'marc-aviso' }, motivoSemRegra + ' Você pode deixar uma pré-marcação.') : cal,
         st.remarcando
           ? h('button', { class: 'marc-link', type: 'button', onclick: () => { limpar(); st = null; acompanhar(); } }, 'Manter o meu horário atual')
-          : h('button', { class: 'marc-link', type: 'button', onclick: () => { st.slot = null; st.semHorario = semRegra ? 'Não há horários livres dentro da regra de antecedência.' : 'Nenhum dos horários oferecidos serviu.'; salvar(); continuar(); } }, semRegra ? 'Quero fazer uma pré-marcação' : 'Nenhum desses horários serve')),
+          : h('button', { class: 'marc-link', type: 'button', onclick: () => { st.slot = null; st.semHorario = semRegra ? motivoSemRegra : 'Nenhum dos horários oferecidos serviu.'; salvar(); continuar(); } }, semRegra ? 'Quero fazer uma pré-marcação' : 'Nenhum desses horários serve')),
         { botoes: botoesPadrao({ off: semRegra }), foco: false });
     },
     pre() {

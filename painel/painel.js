@@ -822,7 +822,8 @@
     ['primeira', 'Primeira consulta com médica da lista: a equipe agenda', 'Equipe', /primeira consulta|primeiro agendamento [eé] feito pela equipe/i],
     ['retorno', 'Retorno recente (já atendido há pouco tempo)', 'Equipe', /atendido nesta especialidade h[aá] pouco tempo/i],
     ['equipe', 'Consulta que só a equipe agenda', 'Equipe', /agendada apenas pela equipe|s[oó] a equipe agenda/i],
-    ['semhora', 'Sem horário livre (antecedência ou próximos 45 dias)', 'Equipe', /n[aã]o h[aá] hor[aá]rios? livres?/i],
+    ['convenio', 'Convênio sem plano no Klingo ou não liberado pelo site', 'Equipe', /sem plano cadastrado|n[aã]o est[aá] liberado para marca[cç][aã]o|plano e o produto informados/i],
+    ['semhora', 'Sem horário livre (antecedência ou próximos 45 dias)', 'Equipe', /n[aã]o h[aá] hor[aá]rios? livres?|a menos de \d+ horas|n[aã]o podem ser marcados pelo site/i],
     ['cpf', 'Problema de CPF ou nascimento no cadastro', 'Paciente', /cpf/i],
     ['foto', 'Falta a foto da carteirinha', 'Paciente', /foto da carteirinha/i],
     ['produto', 'Falta o produto do plano', 'Paciente', /produto do plano/i]
