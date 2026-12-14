@@ -54,10 +54,11 @@ begin
   if v_reg is null then return v_base; end if;
   v_lim := (v_reg->>'max')::int; v_turno := v_reg->>'por' = 'turno';
   select coalesce(jsonb_agg(d order by d), '[]'::jsonb) into v_lot from (
-    select to_char(r.data, 'YYYY-MM-DD') || case when v_turno then case when r.hora < '12:00' then '/M' else '/T' end else '' end as d
-      from public.pre_marcacao_real r
-     where r.estado = 'marcado' and r.voucher2 is not null and r.data >= v_hoje and public.norm_nome(r.profissional) = v_med
-     group by r.data, case when v_turno then r.hora < '12:00' else null end
+    select to_char(x.data, 'YYYY-MM-DD') || case when v_turno then case when x.manha then '/M' else '/T' end else '' end as d
+      from (select r.data, case when v_turno then r.hora < '12:00' end as manha
+              from public.pre_marcacao_real r
+             where r.estado = 'marcado' and r.voucher2 is not null and r.data >= v_hoje and public.norm_nome(r.profissional) = v_med) x
+     group by x.data, x.manha
     having count(*) >= v_lim) q;
   return v_base || jsonb_build_object('limite_dia', v_lim, 'lotados', v_lot);
 end $$;
