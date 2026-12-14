@@ -1,4 +1,4 @@
--- pre-marcacao-limite-primeira-dia.sql  (14/12/2026)  —  NÃO APLICADO ainda no banco. Aplicar JUNTO com a publicação da função de borda v1.5 e da tela (ver LEIAME).
+-- pre-marcacao-limite-primeira-dia.sql  (14/12/2026)  —  APLICADO no banco em 14/12/2026 (migração pre_marcacao_limite_primeira_dia_turno), com a aprovação da clínica; função de borda v1.5 publicada (versão 14 no Supabase). Sem os `drop function` do passo 6 (as funções por mês ficam sem uso).
 --
 -- O que muda: o limite de primeiras consultas de cada médica deixa de ser POR MÊS e passa a ser POR DIA ou POR TURNO, a escolha é de cada médica.
 -- Substitui o comportamento de pre-marcacao-limite-primeira.sql.

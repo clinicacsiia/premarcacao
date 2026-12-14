@@ -79,7 +79,6 @@ const MSG: Record<string, string> = {
   dados_invalidos: "Dados inválidos.",
   erro: "Não foi possível concluir agora.",
 };
-// Aviso específico de cada regra da clínica (substitui a frase genérica de regra_clinica).
 // Lista `lotados` do banco: "AAAA-MM-DD" = dia cheio; "AAAA-MM-DD/M" = manhã cheia; "AAAA-MM-DD/T" = tarde cheia (só valores válidos).
 function listaLotados(v: unknown): string[] {
   return Array.isArray(v) ? (v as unknown[]).map((d) => String(d)).filter((d) => /^\d{4}-\d{2}-\d{2}(\/[MT])?$/.test(d)).slice(0, 800) : [];
@@ -88,6 +87,7 @@ function horarioLotado(lot: string[], data: string, hora: string): boolean {
   const turno = String(hora ?? "").slice(0, 5) < "12:00" ? "M" : "T";   // manhã = antes das 12:00
   return lot.includes(data) || lot.includes(`${data}/${turno}`);
 }
+// Aviso específico de cada regra da clínica (substitui a frase genérica de regra_clinica).
 const MSG_REGRA: Record<string, string> = {
   primeira_consulta: "Não encontramos atendimento recente seu com esta médica. Por isso, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho, confirme e envie a mensagem pelo WhatsApp: a equipe responde por lá para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.",
   retorno_recente: "Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe responde por lá para confirmar.",
