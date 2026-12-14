@@ -65,6 +65,8 @@
   function mensagemWhats(x) {
     const d = x.dados || {}, p = d.paciente || {}, pref = d.preferencia || {}, l = ['Olá! Fiz uma PRÉ-MARCAÇÃO pelo site e quero confirmar o meu agendamento.', '', 'Protocolo: ' + x.protocolo];
     l.push(p.tipo === 'filho' ? 'Paciente: ' + (p.nomeCrianca || '') + ' (responsável: ' + (p.nome || '') + ')' : 'Paciente: ' + (p.nome || ''));
+    const nasc = /^\d{4}-\d{2}-\d{2}/.test(p.nascimento || '') ? p.nascimento.slice(0, 10).split('-').reverse().join('/') : '';
+    if (nasc) l.push('Data de nascimento: ' + nasc);
     if (p.telefone) l.push('Telefone: ' + p.telefone);
     if (d.procNome) l.push('Consulta: ' + d.procNome);
     l.push('Médico(a): ' + (d.slot && d.slot.profissional ? d.slot.profissional : d.medico && d.medico !== 'qualquer' && d.medicoNome ? d.medicoNome : 'tanto faz'));
