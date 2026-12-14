@@ -196,10 +196,11 @@
   const definirRegraMedico = (r) => { regraMed = r && (r.blocos === 2 || r.aPartirDe) ? r : null; };
   function montarDias(r, medico) {
     const rg = regraMed && medico && medico === regraMed.medico ? regraMed : null;
-    const todos = r.slots.filter((x) => (!medico || medico === 'qualquer' || x.profId === medico) && (!rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe) && !(rg.blocos === 2 && rg.lotados && rg.lotados.includes(x.data.slice(0, 7)))))), por = new Map(); let bloqueadosPelaRegra = 0;
+    const doMedico = r.slots.filter((x) => !medico || medico === 'qualquer' || x.profId === medico);
+    const todos = doMedico.filter((x) => !rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe) && !(rg.blocos === 2 && rg.lotados && rg.lotados.includes(x.data.slice(0, 7))))), por = new Map(); let bloqueadosPelaRegra = 0;
     for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
     const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
-    return { dias, bloqueadosPelaRegra, existentes: todos.length };
+    return { dias, bloqueadosPelaRegra, existentes: todos.length, filtradosPelaRegraMed: doMedico.length - todos.length };   // filtradosPelaRegraMed: horários do(a) médico(a) escondidos pela regra dele(a) (2 blocos, retorno recente, mês lotado)
   }
   async function disponibilidade({ procId, medico = '', pagador = '' } = {}) {
     const c = config(), r = await buscarAoVivo(procId, pagadorChave(pagador));
@@ -207,7 +208,7 @@
     const m = montarDias(r, medico);
     // até onde os horários já vieram (o calendário busca ao vivo os meses depois disso) e até onde dá para buscar
     const h0 = hojeBahia(), soma = (n) => { const d = new Date(h0 + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-    return Object.assign(m, { truncado: !!r.truncado, antecedenciaHoras: c.antecedencia_horas, consultadoEm: r.consultadoEm, carregadoAte: soma(44), buscaAte: soma((JANELA_MAX + 1) * 15 - 1) });
+    return Object.assign(m, { estado: r.estado, motivo: r.motivo || '', truncado: !!r.truncado, antecedenciaHoras: c.antecedencia_horas, consultadoEm: r.consultadoEm, carregadoAte: soma(44), buscaAte: soma((JANELA_MAX + 1) * 15 - 1) });
   }
   // Horários de UM mês (ano, mes 1..12), ao vivo: busca só as janelas de 15 dias que caem nesse mês.
   async function disponibilidadeMes({ procId, medico = '', pagador = '', ano, mes } = {}) {
