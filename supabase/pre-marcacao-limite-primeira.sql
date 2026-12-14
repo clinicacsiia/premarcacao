@@ -1,4 +1,4 @@
--- pre-marcacao-limite-primeira.sql  (14/12/2026)  —  NADA aqui foi aplicado no banco. Aplicar só com a aprovação da clínica.
+-- pre-marcacao-limite-primeira.sql  (14/12/2026)  —  APLICADO no banco em 14/12/2026 (migração pre_marcacao_limite_primeira_mes), com a aprovação da clínica.
 --
 -- O que muda: LIMITE DE PRIMEIRAS CONSULTAS POR MÊS, por médica (ex.: Dra. Geanne atende no máximo 2 pacientes de primeira vez por mês).
 --  * Config nova: primeira_consulta_limites = JSON {"nome da médica, como na lista": N}. Médica fora do JSON = sem limite.

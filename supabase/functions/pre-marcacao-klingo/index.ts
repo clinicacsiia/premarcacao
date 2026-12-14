@@ -380,13 +380,16 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
     const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "", p_data: slot.data, p_agendadas: agendadas });   // "retorno recente" conta da última consulta (feita OU já marcada) até a DATA ESCOLHIDA
     if (eRg) return nega("erro", {}, 500);
     const r0 = (rg ?? {}) as { bloqueia?: boolean; motivo?: string; primeira?: boolean; blocos?: number; ultimo?: string; liberada_a_partir?: string; liberada_ate?: string | null; origem?: string; limite?: number };
-    if (r0.bloqueia && r0.motivo === "primeira_lotada") return nega("primeira_lotada", { dia: slot.data });   // limite mensal de primeiras consultas da médica: volta a escolher outro mês
-    if (r0.bloqueia) {
+    // toque repetido (resposta perdida): este mesmo pedido já está marcado nesse horário e conta no limite; não pode ser barrado pela própria vaga
+    const ehRepeticao = meus.some((v) => !!v.idExterno?.startsWith(`premarc-${protocolo}`) && !v.idExterno?.endsWith("-b") && v.data === slot.data && String(v.hora ?? "").slice(0, 5) === slot.hora);
+    if (r0.bloqueia && r0.motivo === "primeira_lotada" && !ehRepeticao) return nega("primeira_lotada", { dia: slot.data });   // limite mensal de primeiras consultas da médica: volta a escolher outro mês
+    if (r0.bloqueia && r0.motivo === "primeira_lotada") blocos = 2;   // repetição: segue para "já marcado por este pedido", sem marcar de novo
+    else if (r0.bloqueia) {
       const regra = r0.motivo ?? "";
       const extra = regra === "retorno_recente" ? { ultimo: r0.ultimo ?? null, a_partir_de: r0.liberada_a_partir ?? null, ate: r0.liberada_ate ?? null, origem: r0.origem ?? null, limite: r0.limite ?? null } : {};
       return nega("regra_clinica", { regra, ...extra, ...(MSG_REGRA[regra] ? { mensagem: MSG_REGRA[regra] } : {}) });   // o aviso diz POR QUE vai para a equipe
     }
-    if (r0.primeira && Number(r0.blocos) >= 2) blocos = 2;   // primeira consulta com esta médica: precisa de 2 blocos seguidos
+    if ((r0.primeira && Number(r0.blocos) >= 2) || (r0.bloqueia && r0.motivo === "primeira_lotada")) blocos = 2;   // primeira consulta com esta médica: precisa de 2 blocos seguidos
   }
   let h2: Horario | undefined;
   if (blocos === 2) {

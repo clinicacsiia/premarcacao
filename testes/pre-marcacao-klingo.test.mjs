@@ -518,6 +518,15 @@ await t('primeira consulta: toque repetido com os 2 blocos já marcados devolve 
   const r = await marcarOuRemarcar({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, corpo(), 'ip', false);
   assert.equal(r.corpo.ok, true); assert.equal(r.corpo.repetido, true); assert.equal(r.corpo.hora2, '10:20'); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
 });
+await t('limite mensal: toque repetido do MESMO pedido (a vaga dele já conta) não é barrado como "lotado" e não marca de novo', async () => {
+  const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }, { id: 9002, data: dia(5), hora: '10:20:00', id_externo: 'premarc-PM-123456-b' }];
+  const api = apiPar({ horarios: par('10:00', '10:20'), vouchers });
+  const lotado = { bloqueia: true, motivo: 'primeira_lotada', limite_mes: 2, lotados: [dia(5).slice(0, 7)] };
+  const r = await marcarOuRemarcar({ sb: fakeSb({ regra: lotado }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.repetido, true); assert.ok(!api.log.some((l) => l[1] === '/agenda/horario'));
+  const r2 = await marcarOuRemarcar({ sb: fakeSb({ regra: lotado }), api: apiPar({ horarios: par('10:00', '10:20') }), modo: modo() }, corpo(), 'ip', false);   // outro pedido, mesmo mês cheio: barrado
+  assert.equal(r2.corpo.motivo, 'primeira_lotada');
+});
 await t('primeira consulta: só o 1º bloco ficou marcado (queda no meio) -> desfaz e refaz o par inteiro', async () => {
   const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }];
   const api = apiPar({ horarios: par('10:00', '10:20'), vouchers });
