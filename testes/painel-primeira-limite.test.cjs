@@ -1,4 +1,4 @@
-// Painel > Primeira consulta: limite de primeiras consultas por dia, por médica (vazio = sem limite).
+// Painel > Primeira consulta: limite de primeiras consultas por mês, por médica (vazio = sem limite).
 // Rodar: npm i --no-save jsdom@24 && node testes/painel-primeira-limite.test.cjs
 const { JSDOM } = require('jsdom'), fs = require('fs'), assert = require('node:assert/strict');
 const R = __dirname + '/../painel/';

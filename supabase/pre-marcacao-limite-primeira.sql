@@ -1,14 +1,14 @@
 -- pre-marcacao-limite-primeira.sql  (14/12/2026)  —  NADA aqui foi aplicado no banco. Aplicar só com a aprovação da clínica.
 --
--- O que muda: LIMITE DE PRIMEIRAS CONSULTAS POR DIA, por médica (ex.: Dra. Geanne atende no máximo 2 pacientes de primeira vez por dia).
+-- O que muda: LIMITE DE PRIMEIRAS CONSULTAS POR MÊS, por médica (ex.: Dra. Geanne atende no máximo 2 pacientes de primeira vez por mês).
 --  * Config nova: primeira_consulta_limites = JSON {"nome da médica, como na lista": N}. Médica fora do JSON = sem limite.
---  * Quem conta: marcações feitas PELO SITE que são "primeira consulta" (as de 2 blocos, com voucher2) e seguem marcadas (estado = 'marcado') naquele dia, com aquela médica.
+--  * Quem conta: marcações feitas PELO SITE que são "primeira consulta" (as de 2 blocos, com voucher2) e seguem marcadas (estado = 'marcado') naquele MÊS (pela data da consulta), com aquela médica.
 --    Cancelou -> libera a vaga. Marcação feita direto no Klingo pela recepção NÃO entra na conta (o site não enxerga quem é primeira vez nelas).
---  * Só vale no modo 'blocos' (o modo 'sim' já manda toda primeira consulta para a equipe).
---  * Dia lotado: a tela não mostra o dia para quem é primeira vez com aquela médica (a função devolve a lista `lotados`);
---    se alguém ainda tentar marcar nele (tela velha, duas pessoas ao mesmo tempo), o servidor recusa com o motivo `primeira_lotada` e a pessoa escolhe outro dia.
+--  * Só vale para as médicas da lista primeira_consulta_medicas, e só para quem é primeira vez com elas. Só no modo 'blocos' (o modo 'sim' já manda toda primeira consulta para a equipe).
+--  * Mês lotado: a tela não mostra os dias daquele mês para quem é primeira vez com aquela médica (a função devolve a lista `lotados`, com meses 'AAAA-MM');
+--    se alguém ainda tentar marcar nele (tela velha, duas pessoas ao mesmo tempo), o servidor recusa com o motivo `primeira_lotada` e a pessoa escolhe outro mês.
 --  * Quem já foi atendido pela médica (não é primeira vez) NÃO é limitado.
---  * Painel: a aba "Primeira consulta" ganha "Máx. de primeiras consultas por dia" em cada médica da lista (vazio = sem limite).
+--  * Painel: a aba "Primeira consulta" ganha "Máx. 1ª vez/mês" em cada médica da lista (vazio = sem limite).
 -- Limite conhecido: duas pessoas tocando em "marcar" no mesmo instante, na última vaga, podem passar juntas (a conferência e a marcação são passos separados).
 --
 -- DESFAZER: update public.config set valor = '{}' where chave = 'primeira_consulta_limites';   (zera os limites, sem apagar funções)
@@ -20,8 +20,8 @@ select p.proname, pg_get_function_identity_arguments(p.oid), pg_get_functiondef(
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
  where n.nspname = 'public' and p.proname in ('pre_marcacao_regras', 'primeira_consulta_config_ler');
 
--- 1) Limite diário de uma médica (nome já normalizado com norm_nome). NULL = sem limite. JSON quebrado = sem limite (nunca derruba a marcação).
-create or replace function public.primeira_consulta_limite_dia(p_med text)
+-- 1) Limite mensal de uma médica (nome já normalizado com norm_nome). NULL = sem limite. JSON quebrado = sem limite (nunca derruba a marcação).
+create or replace function public.primeira_consulta_limite_mes(p_med text)
 returns integer language plpgsql stable security definer set search_path = '' as $$
 declare v jsonb; k text; n text;
 begin
@@ -36,17 +36,17 @@ begin
   end loop;
   return null;
 end $$;
-revoke all on function public.primeira_consulta_limite_dia(text) from public, anon, authenticated;
-grant execute on function public.primeira_consulta_limite_dia(text) to service_role;
+revoke all on function public.primeira_consulta_limite_mes(text) from public, anon, authenticated;
+grant execute on function public.primeira_consulta_limite_mes(text) to service_role;
 
--- 2) Quantas primeiras consultas do site estão marcadas naquele dia com a médica (nome normalizado)
-create or replace function public.primeira_consulta_marcadas_no_dia(p_med text, p_data date)
+-- 2) Quantas primeiras consultas do site estão marcadas no mês da data informada com a médica (nome normalizado)
+create or replace function public.primeira_consulta_marcadas_no_mes(p_med text, p_data date)
 returns integer language sql stable security definer set search_path = '' as $$
   select count(*)::int from public.pre_marcacao_real r
-   where r.estado = 'marcado' and r.voucher2 is not null and r.data = p_data and public.norm_nome(r.profissional) = p_med
+   where r.estado = 'marcado' and r.voucher2 is not null and r.data >= date_trunc('month', p_data)::date and r.data < (date_trunc('month', p_data) + interval '1 month')::date and public.norm_nome(r.profissional) = p_med
 $$;
-revoke all on function public.primeira_consulta_marcadas_no_dia(text, date) from public, anon, authenticated;
-grant execute on function public.primeira_consulta_marcadas_no_dia(text, date) to service_role;
+revoke all on function public.primeira_consulta_marcadas_no_mes(text, date) from public, anon, authenticated;
+grant execute on function public.primeira_consulta_marcadas_no_mes(text, date) to service_role;
 
 -- 3) primeira_consulta_checar com a data escolhida (5 parâmetros). A de 4 parâmetros continua como estava.
 create or replace function public.primeira_consulta_checar(p_cpf text, p_nasc date, p_proc integer, p_medico text, p_data date)
@@ -56,21 +56,21 @@ begin
   v_base := public.primeira_consulta_checar(p_cpf, p_nasc, p_proc, p_medico);
   if not coalesce((v_base->>'primeira')::boolean, false) then return v_base; end if;   -- bloqueada, ou não é primeira vez: nada a limitar
   v_med := public.norm_nome(p_medico);
-  v_lim := public.primeira_consulta_limite_dia(v_med);
+  v_lim := public.primeira_consulta_limite_mes(v_med);
   if v_lim is null then return v_base; end if;
   select coalesce(jsonb_agg(d order by d), '[]'::jsonb) into v_lot from (
-    select r.data as d from public.pre_marcacao_real r
-     where r.estado = 'marcado' and r.voucher2 is not null and r.data >= v_hoje and public.norm_nome(r.profissional) = v_med
-     group by r.data having count(*) >= v_lim) q;
-  if p_data is not null and public.primeira_consulta_marcadas_no_dia(v_med, p_data) >= v_lim then
-    return jsonb_build_object('bloqueia', true, 'motivo', 'primeira_lotada', 'limite_dia', v_lim, 'dia', p_data, 'lotados', v_lot);
+    select to_char(r.data, 'YYYY-MM') as d from public.pre_marcacao_real r
+     where r.estado = 'marcado' and r.voucher2 is not null and r.data >= date_trunc('month', v_hoje)::date and public.norm_nome(r.profissional) = v_med
+     group by to_char(r.data, 'YYYY-MM') having count(*) >= v_lim) q;
+  if p_data is not null and public.primeira_consulta_marcadas_no_mes(v_med, p_data) >= v_lim then
+    return jsonb_build_object('bloqueia', true, 'motivo', 'primeira_lotada', 'limite_mes', v_lim, 'dia', p_data, 'lotados', v_lot);
   end if;
-  return v_base || jsonb_build_object('limite_dia', v_lim, 'lotados', v_lot);
+  return v_base || jsonb_build_object('limite_mes', v_lim, 'lotados', v_lot);
 end $$;
 revoke all on function public.primeira_consulta_checar(text, date, integer, text, date) from public, anon, authenticated;
 grant execute on function public.primeira_consulta_checar(text, date, integer, text, date) to service_role;
 
--- 4) pre_marcacao_regras (6 parâmetros) passa a usar a versão com data e a repassar `limite_dia` e `lotados`
+-- 4) pre_marcacao_regras (6 parâmetros) passa a usar a versão com data e a repassar `limite_mes` e `lotados`
 create or replace function public.pre_marcacao_regras(p_cpf text, p_nasc date, p_proc integer, p_medico text, p_data date, p_agendadas jsonb)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare v_med text; v_chave text; v_dias int; v_hoje date := (now() at time zone 'America/Sao_Paulo')::date; v_ref date; v_esp text[]; v_perto date; v_origem text; p jsonb; v_prim jsonb := '{}'::jsonb;
@@ -82,7 +82,7 @@ begin
   if (p->>'bloqueia')::boolean then return p; end if;
   if coalesce((p->>'primeira')::boolean, false) then
     v_prim := jsonb_build_object('primeira', true, 'blocos', coalesce((p->>'blocos')::int, 2))
-              || case when p ? 'limite_dia' then jsonb_build_object('limite_dia', p->'limite_dia', 'lotados', coalesce(p->'lotados', '[]'::jsonb)) else '{}'::jsonb end;
+              || case when p ? 'limite_mes' then jsonb_build_object('limite_mes', p->'limite_mes', 'lotados', coalesce(p->'lotados', '[]'::jsonb)) else '{}'::jsonb end;
   end if;
   if coalesce((select valor from public.config where chave = 'retorno_dias_modo'), 'nao') = 'sim' then
     v_dias := coalesce((select case when valor ~ '^\d{1,3}$' then valor::int end from public.config where chave = 'retorno_dias_limite'), 30);
@@ -164,6 +164,6 @@ revoke all on function public.primeira_consulta_limites_gravar(jsonb) from publi
 grant execute on function public.primeira_consulta_limites_gravar(jsonb) to authenticated;
 
 -- ===== ATIVAÇÃO (rodar por último, depois de publicar a função de borda e a tela) =====
--- Dra. Geanne: no máximo 2 primeiras consultas por dia. A chave é o nome da médica EXATAMENTE como está na lista primeira_consulta_medicas
+-- Dra. Geanne: no máximo 2 primeiras consultas por mês. A chave é o nome da médica EXATAMENTE como está na lista primeira_consulta_medicas
 -- (o painel, aba Primeira consulta, faz isso sozinho; o comando abaixo é só o equivalente manual):
 -- insert into public.config (chave, valor) values ('primeira_consulta_limites', '{"<nome da Dra. Geanne como na lista>": 2}') on conflict (chave) do update set valor = excluded.valor;
