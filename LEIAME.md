@@ -344,7 +344,7 @@ Pedido da clínica: o limite de primeira vez **não é por mês** (como estava n
 - **No ar (14/12/2026):** SQL aplicado (migração `pre_marcacao_limite_primeira_dia_turno`, sem os `drop function` do passo 6: `primeira_consulta_limite_mes` e `primeira_consulta_marcadas_no_mes` ficam sem uso e podem ser apagadas depois), função `pre-marcacao-klingo` v1.5 publicada (versão 14 no Supabase) e limites gravados: `GEANNE CHRISTINA PINHEIRO` = 2 por dia, `LIVIA NASCIMENTO SENA` = 2 por turno. Falta só publicar o site e o painel (GitHub Pages).
 - Testes: `testes/painel-primeira-limite.test.cjs` (novo), `regras-horarios.test.cjs` e `pre-marcacao-klingo.test.mjs` (casos novos).
 
-## Aviso para anexar os dados da carteirinha antes do WhatsApp (15/12/2026, site v20261215a)
-- Na pré-marcação por **convênio**, antes de o paciente abrir o WhatsApp aparece o aviso **"📎 Antes de enviar: se você tem a carteirinha do convênio, anexe os dados dela na mensagem"** (clipe 📎, foto da frente e verso), para facilitar o agendamento. Fica no resumo (acima do botão), no pop-up de ciência e no bloco "Envio ainda não confirmado" de "Suas solicitações".
+## Aviso para anexar os dados da carteirinha antes do WhatsApp (15/12/2026, site v20261215b)
+- Na pré-marcação por **convênio**, antes de o paciente abrir o WhatsApp aparece o aviso **"📎 Antes de enviar: se você tem a carteirinha do convênio, anexe os dados dela na mensagem"** (clipe 📎, foto da frente e verso), para facilitar o agendamento. Fica no resumo (acima do botão que abre o WhatsApp) e no bloco "Envio ainda não confirmado" de "Suas solicitações".
 - Antes só aparecia quando já havia foto no pedido. Agora vale para todo pedido por convênio, com ou sem foto; particular não vê o aviso. O texto da mensagem pronta não mudou (só promete a foto quando ela existe).
 - Teste: `testes/pre-marcacao-whatsapp-envio.test.cjs`.

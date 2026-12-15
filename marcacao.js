@@ -427,7 +427,6 @@
         h('div', { class: 'marc-aviso', id: 'marcCienteZap' }, h('ol', { class: 'marc-regras', style: 'margin:0;padding-left:20px' },
           precisaCompletar(st) ? h('li', {}, 'Em até ', h('b', {}, `${horas} horas`), ', resolva o que falta: se resolver sozinho, a consulta é marcada.') : null,
           h('li', {}, precisaCompletar(st) ? 'Se não conseguir, no resumo toque em ' : 'No resumo, toque em ', h('b', {}, '“' + ABRIR_WHATS + '”'), ' e toque em Enviar no WhatsApp' + (precisaCompletar(st) ? ', para a equipe poder ajudar.' : `, em até ${horas} horas.`)),
-          st.pagto === 'convenio' ? h('li', {}, 'Se tem a carteirinha do convênio, ', h('b', {}, 'anexe os dados dela na mensagem'), ' (clipe 📎) para facilitar o agendamento.') : null,
           h('li', {}, precisaCompletar(st) ? 'Sem resolver nem enviar a mensagem no prazo, a pré-marcação é cancelada.' : 'A equipe responde por lá e agenda o horário. Sem a mensagem no prazo, a pré-marcação é cancelada.'))),
         causas.length && precisaCompletar(st) ? h('div', { class: 'marc-info', style: 'font-size:15px' }, h('b', {}, 'Falta: '), causas.join(', ')) : null,
         h('label', { class: 'marc-chk' }, chk, h('span', {}, 'Li as regras e estou ciente.')),
