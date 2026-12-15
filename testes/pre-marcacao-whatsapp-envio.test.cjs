@@ -122,7 +122,9 @@ const msgDoLink = (c) => decodeURIComponent(c.doc.getElementById('marcZapBt').hr
     const com = await cenario({ solicitacoes: [sol(5, {}, { carteirinha: true })] }); com.w.CSI_MARCACAO.acompanhar(); await espera(120);
     assert.match(msgDoLink(com), /Foto da carteirinha: vou enviar aqui/); assert.match(com.doc.getElementById('marcZapFoto').textContent, /clipe/);
     const sem = await cenario({ solicitacoes: [sol(5)] }); sem.w.CSI_MARCACAO.acompanhar(); await espera(120);
-    assert.doesNotMatch(msgDoLink(sem), /carteirinha: vou/); assert.equal(sem.doc.getElementById('marcZapFoto'), null);
+    const part = await cenario({ solicitacoes: [sol(5, {}, { pagto: 'particular' })] }); part.w.CSI_MARCACAO.acompanhar(); await espera(120);
+    assert.doesNotMatch(msgDoLink(sem), /carteirinha: vou/); assert.match(sem.doc.getElementById('marcZapFoto').textContent, /anexe os dados/);   // convênio sem foto: o aviso aparece, a mensagem não promete foto
+    assert.equal(part.doc.getElementById('marcZapFoto'), null, 'particular: sem aviso');
   });
   console.log(`\n${n} testes ok`);
   process.exit(process.exitCode || 0);
