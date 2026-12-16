@@ -335,7 +335,7 @@
       h('div', { class: 'bloco' }, h('h3', {}, 'O que pediu'), h('dl', { class: 'dl' },
         dlLinha('Consulta', r.consulta || 'Não informada (a paciente não escolheu)'), dlLinha('Pagamento', r.pagamento === 'nao_sei' ? 'Não sabe informar' : r.pagamento ? pagtoDe(r) : 'Não informado'), dlLinha('Carteirinha', r.pagamento === 'convenio' ? (r.carteirinha ? 'Enviou a foto' : 'Ainda não enviou') : null),
         dlLinha('Médico(a) de interesse', r.medico), dlLinha('Preferência', p.txt ? 'Dias: ' + (p.dias.join(', ') || 'qualquer') + ' · Período: ' + (p.periodo || 'qualquer') : null),
-        dlLinha('Horário que escolheu', r.horario_data && !agendadaEquipe(r) ? `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.horario_local ? ' · ' + r.horario_local : ''}` : null),
+        dlLinha('Horário que escolheu', r.horario_data && !agendadaEquipe(r) ? `${dataLonga(r.horario_data)} às ${r.horario_hora}${r.klingo && r.klingo.hora2 ? ' e ' + r.klingo.hora2 + ' (1ª consulta: 2 horários seguidos)' : ''}${r.horario_local ? ' · ' + r.horario_local : ''}` : null),
         dlLinha('O que falta o paciente informar', (r.pendencias || []).length ? r.pendencias.join('; ') : null), dlLinha('Motivo', motivoEquipe(r.motivo, r)),
         dlLinha('Prazo', aberta(r) && r.vence_em ? (restante(r) <= 0 ? `Venceu há ${dur(restante(r))}` : `Vence em ${dur(restante(r))} (${dataHoraDe(r.vence_em)})`) : null), dlLinha('WhatsApp do paciente', textoZap(r)))),
       blocoAtendimento(r), blocoAgenda(r), blocoWhats(r), blocoHistorico(r));
