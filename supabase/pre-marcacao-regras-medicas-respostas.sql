@@ -1,3 +1,4 @@
+-- APLICADO no banco em 16/12/2026 (migração pre_marcacao_regras_medicas_respostas).
 -- pre-marcacao-regras-medicas-respostas.sql  (16/12/2026)  —  respostas da clínica às pendências das regras das médicas.
 -- Depende de pre-marcacao-regras-medicas.sql (já aplicado). Só muda a função medico_restricoes_checar (nova opção "pacientes": "todos" no limite_convenio_dia) e a config medico_restricoes.
 --
