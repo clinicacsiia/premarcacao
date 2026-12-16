@@ -3,6 +3,7 @@
 //   -> processamento (CPF e nascimento vêm do cadastro do acesso rápido, NUNCA do navegador; confere o paciente no Klingo antes e depois do login; regras da clínica; reserva e marca / cancela / remarca no Klingo)
 //   -> persistência (pre_marcacao_real + situação do pedido, pela função pre_marcacao_real_gravar)
 //   -> saída (JSON enxuto: nunca corpo de erro do Klingo, CPF nem token; nada de paciente vai para log)
+// Versão 1.7 — 16/12/2026 / Mudança: regras da reunião de 16/12/2026 (SQL pre-marcacao-regras-medicas.sql + pre-marcacao-blocos-por-medica.sql revisado): (1) a consulta que a regra da médica manda ocupar 2 horários SEMPRE (neuropediatra da Dra. Ludmila) pede 2 blocos também de quem não é primeira vez (antes só na primeira); (2) restrições por médica (config medico_restricoes: idade, convênio, só particular, antecedência de 10 dias dos planos Unimed, limite diário por convênio): quem não cumpre vai para a pré-marcação com aviso (regra_clinica), e o limite diário lotado devolve "convenio_lotado" (o paciente escolhe outro dia); (3) aviso do valor do retorno da Dra. Ludmila (até 15 dias sem custo; 16 a 30 dias R$ 100 na recepção; ela é a única que atende antes de 30 dias): "checar_medico" devolve `aviso` e "marcar" devolve `aviso_retorno` e grava no histórico do pedido; "checar_medico" aceita `pagador` para avaliar as regras de convênio. Sem o SQL/config, nada muda (erro na consulta das regras não derruba a marcação).
 // Versão 1.6 — 16/12/2026 / Mudança: quantos horários a PRIMEIRA consulta ocupa depende da médica (SQL pre-marcacao-blocos-por-medica.sql: Geanne 1, Lívia 2, Ludmila 2 só no neuropediatra ou no RN, senão 1). "checar_medico" devolve `primeira` e `blocos` (1 ou 2) e o limite por dia/turno (`lotados`) vale também com 1 bloco; "marcar" grava `primeira` no registro para o limite contar a marcação do site mesmo com 1 bloco.
 // Versão 1.5 — 14/12/2026 / Mudança: o limite de PRIMEIRAS consultas por médica passa de MENSAL para POR DIA ou POR TURNO (manhã/tarde), conforme a médica (config primeira_consulta_limites, SQL pre-marcacao-limite-primeira-dia.sql): "checar_medico" devolve `lotados` (dias AAAA-MM-DD cheios, ou AAAA-MM-DD/M e /T para manhã e tarde cheias) e "marcar" recusa o horário lotado com o motivo "primeira_lotada" (a conferência agora é feita aqui, em cima da lista `lotados`). Sem o SQL, nada muda.
 // Versão 1.4 — 14/12/2026 / Mudança: limite MENSAL de PRIMEIRAS consultas por médica (substituído pela 1.5).
@@ -55,6 +56,7 @@ const MSG: Record<string, string> = {
   convenio_inativo: "Este convênio não está disponível para marcação agora.",
   remarcar_dupla: "Esta primeira consulta ocupa 2 horários seguidos. Para mudar, cancele e marque de novo.",
   primeira_lotada: "Para este dia/período, esta médica já atingiu o limite de primeiras consultas. Escolha outro dia ou período.",
+  convenio_lotado: "Para este dia, esta médica já atingiu o limite de pacientes deste convênio. Escolha outro dia.",
   sem_segundo_bloco: "Este horário precisa de 2 blocos seguidos livres e o seguinte acabou de ser ocupado. Escolha outro.",
   fora_do_escopo: "Esta consulta é agendada apenas pela equipe.",
   regra_clinica: "Pela regra da clínica, este agendamento precisa ser feito pela equipe.",
@@ -93,6 +95,45 @@ const MSG_REGRA: Record<string, string> = {
   primeira_consulta: "Não encontramos atendimento recente seu com esta médica. Por isso, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho, confirme e envie a mensagem pelo WhatsApp: a equipe responde por lá para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.",
   retorno_recente: "Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe responde por lá para confirmar.",
 };
+// Restrições por médica (SQL medico_restricoes_checar): texto para o paciente. `curta` = sem a frase final da pré-marcação (a tela já avisa).
+type Restricao = { bloqueia?: boolean; motivo?: string; idade?: number; min?: number | null; max?: number | null; primeira?: boolean; a_partir_de?: number; operadora?: string; dias?: number; liberada_a_partir?: string;
+  aviso?: { tipo?: string; dias?: number; ultimo?: string; gratis_dias?: number; de?: number; ate?: number; valor?: number } };
+const capital = (v: unknown) => String(v ?? "").toLowerCase().replace(/(^|[\s/(-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase()).trim();
+const dataBR = (iso: unknown) => String(iso ?? "").slice(0, 10).split("-").reverse().join("/");
+const anos = (n: number) => `${n} ${n === 1 ? "ano" : "anos"}`;
+const SEGUE_PRE = " O seu pedido segue como pré-marcação: preencha tudo certinho, confirme e envie a mensagem pelo WhatsApp; a equipe responde por lá para confirmar o horário.";
+function textoRestricao(r: Restricao, curta = false): string {
+  const op = capital(r.operadora) || "escolhido";
+  let t: string;
+  switch (r.motivo) {
+    case "idade": {
+      const min = r.min ?? null, max = r.max ?? null;
+      const faixa = min !== null && max !== null ? `de ${min} a ${max} anos` : max !== null ? `até ${anos(max)}` : `a partir de ${anos(min ?? 0)}`;
+      t = r.primeira && max !== null ? `Pela regra da clínica, a primeira consulta com esta médica é para pacientes ${faixa}.` : `Pela regra da clínica, esta médica atende pacientes ${faixa}.`; break;
+    }
+    case "adulto_particular": t = `Pela regra da clínica, esta médica atende adultos (a partir de ${anos(Number(r.a_partir_de ?? 18))}) somente no particular.`; break;
+    case "so_particular": t = "Pela regra da clínica, esta médica atende somente particular."; break;
+    case "convenio_nao_atendido": t = `Pela regra da clínica, esta médica não atende o convênio ${op}.`; break;
+    case "convenio_fora_da_lista": t = `Pela regra da clínica, esta médica atende só alguns convênios, e o ${op} não está entre eles.`; break;
+    case "antecedencia": t = `Para o convênio ${op}, a autorização prévia precisa de pelo menos ${Number(r.dias ?? 10)} dias de antecedência${r.liberada_a_partir ? ` (a partir de ${dataBR(r.liberada_a_partir)})` : ""}.`; break;
+    default: t = MSG.regra_clinica;
+  }
+  return curta ? t : t + SEGUE_PRE;
+}
+/** Aviso (não barra) do retorno da médica que atende antes de 30 dias. */
+function textoAviso(a: NonNullable<Restricao["aviso"]>): string {
+  if (a.tipo === "retorno_gratis") return `Retorno em até ${Number(a.gratis_dias ?? 15)} dias da última consulta com esta médica: sem custo.`;
+  if (a.tipo === "retorno_pago") return `Retorno de ${Number(a.de ?? 16)} a ${Number(a.ate ?? 30)} dias da última consulta com esta médica: cobrança de R$ ${Number(a.valor ?? 100).toFixed(2).replace(".", ",")}, feita na recepção.`;
+  return "";
+}
+/** Consulta as restrições da médica (só leitura). Falha ou função ausente NÃO derruba a marcação (segue sem as restrições). */
+async function restricoes(c: Ctx, cpf: string, nasc: string, medico: string, pagador: string | null, data: string | null, primeira: boolean): Promise<Restricao> {
+  try {
+    const { data: d, error } = await c.sb.rpc("medico_restricoes_checar", { p_cpf: cpf, p_nasc: nasc, p_medico: medico, p_pagador: pagador ?? "", p_data: data, p_primeira: primeira });
+    if (error || !d || typeof d !== "object") { if (error) console.error("restricoes_erro"); return { bloqueia: false }; }
+    return d as Restricao;
+  } catch { return { bloqueia: false }; }
+}
 const nega = (motivo: string, extra: Record<string, unknown> = {}, status = 200): R => ({ status, corpo: { ok: false, motivo, mensagem: MSG[motivo] ?? MSG.erro, ...extra } });
 const invalido = (campo: string): R => nega("dados_invalidos", { campo }, 400);
 const ehR = (x: unknown): x is R => !!x && typeof x === "object" && "corpo" in (x as object) && "status" in (x as object);
@@ -384,7 +425,7 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
   if (s) { try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); } }
   const meus = ativos.map(resumoVoucher).map(dia10);
 
-  let blocos = 1, primeiraVez = false;
+  let blocos = 1, primeiraVez = false, avisoRetorno: string | null = null;
   if (!remarcar) {   // regras da clínica (primeira consulta; retorno recente): na dúvida, a equipe decide. Vêm ANTES de criar qualquer cadastro novo.
     const agendadas = meus.filter((v) => v.id).map((v) => ({ data: v.data, hora: v.hora, procedimento: v.procedimento, profissional: v.profissional }));
     const { data: rg, error: eRg } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? "", p_data: slot.data, p_agendadas: agendadas });   // "retorno recente" conta da última consulta (feita OU já marcada) até a DATA ESCOLHIDA
@@ -400,8 +441,15 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
       const extra = regra === "retorno_recente" ? { ultimo: r0.ultimo ?? null, a_partir_de: r0.liberada_a_partir ?? null, ate: r0.liberada_ate ?? null, origem: r0.origem ?? null, limite: r0.limite ?? null } : {};
       return nega("regra_clinica", { regra, ...extra, ...(MSG_REGRA[regra] ? { mensagem: MSG_REGRA[regra] } : {}) });   // o aviso diz POR QUE vai para a equipe
     }
+    // restrições da médica (idade, convênio, antecedência, limite por convênio): não cumpriu -> pré-marcação com aviso (equipe); limite do dia lotado -> escolhe outro dia
+    const rs = await restricoes(c, cpf, nasc, h.profissional?.nome ?? "", pagador, slot.data, !!r0.primeira);
+    if (rs.bloqueia) {
+      if (rs.motivo === "convenio_lotado") { if (!ehRepeticao) return nega("convenio_lotado", { dia: slot.data }); }
+      else return nega("regra_clinica", { regra: rs.motivo ?? "", mensagem: textoRestricao(rs) });
+    }
+    if (rs.aviso) avisoRetorno = textoAviso(rs.aviso) || null;
     primeiraVez = !!r0.primeira;   // vai no registro: conta no limite por dia/turno mesmo ocupando 1 bloco só
-    if (r0.primeira && Number(r0.blocos) >= 2) blocos = 2;   // primeira consulta que a regra da médica manda ocupar 2 horários: precisa de 2 blocos seguidos (a regra pode mandar 1)
+    if (Number(r0.blocos) >= 2) blocos = 2;   // a regra da médica manda esta consulta ocupar 2 horários (primeira consulta, ou a consulta que ocupa 2 sempre): precisa de 2 blocos seguidos (a regra pode mandar 1)
   }
   let h2: Horario | undefined;
   if (blocos === 2) {
@@ -455,8 +503,8 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
     }
     seg = r2.voucher;
   }
-  const gravou = await gravar(c, { protocolo, chave, estado: "marcado", ...(primeiraVez ? { primeira: true } : {}), titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, ...(seg ? { voucher2: seg.id, id_externo2: `${idExterno}-b`, hora2: h2!.hora } : {}), consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: remarcar ? "Remarcado no Klingo pelo paciente." : seg ? "Primeira consulta marcada no Klingo pelo paciente (2 blocos seguidos)." : novo ? "Marcado no Klingo pelo paciente (primeira vez: pré-cadastro criado)." : "Marcado no Klingo pelo paciente." });
-  return ok({ voucher: r.voucher.id, data: slot.data, hora: slot.hora, ...(seg ? { hora2: h2!.hora, voucher2: seg.id } : {}), profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", remarcacoes: n, ...(novo ? { primeira_vez: true } : {}), ...(gravou ? {} : { aviso: "registro_pendente" }) });
+  const gravou = await gravar(c, { protocolo, chave, estado: "marcado", ...(primeiraVez ? { primeira: true } : {}), titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, ...(seg ? { voucher2: seg.id, id_externo2: `${idExterno}-b`, hora2: h2!.hora } : {}), consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: (remarcar ? "Remarcado no Klingo pelo paciente." : seg ? (primeiraVez ? "Primeira consulta marcada no Klingo pelo paciente (2 blocos seguidos)." : "Consulta marcada no Klingo pelo paciente (2 blocos seguidos).") : novo ? "Marcado no Klingo pelo paciente (primeira vez: pré-cadastro criado)." : "Marcado no Klingo pelo paciente.") + (avisoRetorno ? ` AVISO AO PACIENTE: ${avisoRetorno}` : "") });
+  return ok({ voucher: r.voucher.id, data: slot.data, hora: slot.hora, ...(seg ? { hora2: h2!.hora, voucher2: seg.id, primeira_consulta: primeiraVez } : {}), profissional: h.profissional?.nome ?? "", unidade: h.unidade?.nome ?? "", remarcacoes: n, ...(novo ? { primeira_vez: true } : {}), ...(avisoRetorno ? { aviso_retorno: avisoRetorno } : {}), ...(gravou ? {} : { aviso: "registro_pendente" }) });
 }
 
 async function cancelarPaciente(c: Ctx, b: Record<string, unknown>, ip: string): Promise<R> {
@@ -515,14 +563,23 @@ async function checarMedico(c: Ctx, b: Record<string, unknown>): Promise<R> {
   if (ehR(i)) return ok({ verificado: false });   // sem CPF/cadastro: a conferência final decide
   const { cpf, nasc } = i;
   const dataEsc = dataIso(b.data);   // dia que o paciente está olhando (opcional): o retorno recente conta até ele
+  const pagadorEsc = curto(b.pagador, 80);   // convênio escolhido (opcional): as restrições de convênio da médica só valem com ele
   const { data, error } = await c.sb.rpc("pre_marcacao_regras", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: medico, p_data: dataEsc ?? null, p_agendadas: null });
   if (error) return ok({ verificado: false });
   const rg = data as { bloqueia?: boolean; motivo?: string; dias?: number; primeira?: boolean; blocos?: number; ultimo?: string; liberada_a_partir?: string; lotados?: unknown } | null;
   const lotados = listaLotados(rg?.lotados);   // dias (AAAA-MM-DD) ou dia/turno (AAAA-MM-DD/M, /T) em que a médica já atingiu o limite de primeiras consultas
-  if (rg?.bloqueia && rg.motivo === "retorno_recente") return ok({ verificado: true, liberado: true, retorno_recente: true, ultimo: rg.ultimo ?? null, a_partir_de: rg.liberada_a_partir ?? null, ...(rg.primeira ? { primeira: true, blocos: Number(rg.blocos) >= 2 ? 2 : 1, lotados } : {}) });   // não trava: a tela só mostra os dias a partir dessa data
-  if (!rg?.bloqueia && rg?.primeira) return ok({ verificado: true, liberado: true, primeira: true, blocos: Number(rg.blocos) >= 2 ? 2 : 1, dias: Number(rg.dias ?? 365), lotados });   // blocos 1 (ex.: Geanne) também devolve `lotados`: o limite por dia/turno vale com 1 bloco
+  // restrições da médica (idade, convênio, só particular...): não cumpriu -> o pedido vai para a pré-marcação já aqui; o retorno da Dra. Ludmila só traz o aviso do valor
+  let extra: Record<string, unknown> = {};
+  if (!(rg?.bloqueia && rg.motivo === "primeira_consulta")) {
+    const rs = await restricoes(c, cpf, nasc, medico, pagadorEsc, dataEsc ?? null, !!rg?.primeira);
+    if (rs.bloqueia && rs.motivo !== "convenio_lotado") return ok({ verificado: true, liberado: false, regra: rs.motivo ?? "", mensagem: textoRestricao(rs, true) });
+    if (rs.aviso) { const t = textoAviso(rs.aviso); if (t) extra = { aviso: t }; }
+  }
+  if (rg?.bloqueia && rg.motivo === "retorno_recente") return ok({ verificado: true, liberado: true, retorno_recente: true, ultimo: rg.ultimo ?? null, a_partir_de: rg.liberada_a_partir ?? null, ...extra, ...(rg.primeira ? { primeira: true, blocos: Number(rg.blocos) >= 2 ? 2 : 1, lotados } : {}) });   // não trava: a tela só mostra os dias a partir dessa data
+  if (!rg?.bloqueia && rg?.primeira) return ok({ verificado: true, liberado: true, primeira: true, blocos: Number(rg.blocos) >= 2 ? 2 : 1, dias: Number(rg.dias ?? 365), lotados, ...extra });   // blocos 1 (ex.: Geanne) também devolve `lotados`: o limite por dia/turno vale com 1 bloco
   if (rg?.bloqueia && rg.motivo === "primeira_consulta") return ok({ verificado: true, liberado: false, regra: "primeira_consulta", dias: Number(rg.dias ?? 90), mensagem: MSG_REGRA.primeira_consulta.replace("atendimento recente", `atendimento nos últimos ${Number(rg.dias ?? 90)} dias`) });
-  return ok({ verificado: true, liberado: !rg?.bloqueia });
+  if (!rg?.bloqueia && Number(rg?.blocos) >= 2) return ok({ verificado: true, liberado: true, primeira: false, blocos: 2, lotados: [], ...extra });   // não é a primeira vez, mas esta consulta ocupa 2 horários (neuropediatra da Dra. Ludmila)
+  return ok({ verificado: true, liberado: !rg?.bloqueia, ...extra });
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- equipe

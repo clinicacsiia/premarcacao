@@ -553,9 +553,9 @@
         if (st.medico !== id || st.semHorario) invalidarHorario(); st.medico = id; st.medicoNome = nome; salvar(); desenhar();
         if (id !== 'qualquer' && S.checarMedico) {   // 1ª trava da regra "primeira consulta": avisa já aqui, antes de gastar o tempo do paciente
           const proc0 = st.procId;
-          ctx.regraProm = S.checarMedico(proc0, nome, quemMarca).then((r) => {
+          ctx.regraProm = S.checarMedico(proc0, nome, quemMarca, pagador(st)).then((r) => {
             ctx.avisoMed = r && r.verificado && !r.liberado ? { id, msg: r.mensagem } : null;
-            ctx.regraMed = r && r.verificado && r.liberado && (r.blocos === 2 || r.aPartirDe || r.primeira) ? { medico: id, blocos: r.blocos, primeira: r.primeira, aPartirDe: r.aPartirDe, ultimo: r.ultimo, lotados: r.lotados || [] } : null;   // 2 blocos seguidos (1ª consulta) / a partir de Y (retorno recente) / dias/turnos lotados de primeira consulta
+            ctx.regraMed = r && r.verificado && r.liberado && (r.blocos === 2 || r.aPartirDe || r.primeira || r.aviso) ? { medico: id, blocos: r.blocos, primeira: r.primeira, aPartirDe: r.aPartirDe, ultimo: r.ultimo, lotados: r.lotados || [], aviso: r.aviso || '' } : null;   // 2 blocos seguidos (1ª consulta) / a partir de Y (retorno recente) / dias/turnos lotados de primeira consulta
             if (S.definirRegraMedico) S.definirRegraMedico(ctx.regraMed);
             if (st.passo === 'medico' && st.medico === id && st.procId === proc0) desenhar();
           }).catch(() => { ctx.regraMed = null; if (S.definirRegraMedico) S.definirRegraMedico(null); });
@@ -666,7 +666,8 @@
       const rgMed = ctx.regraMed && ctx.regraMed.medico === st.medico && st.medico !== 'qualquer' ? ctx.regraMed : null, dataBR = (iso) => String(iso).split('-').reverse().join('/');
       const avisoRg = rgMed ? h('div', { class: 'marc-info', id: 'marcAvisoRegra' },
         rgMed.aPartirDe ? `Seu último atendimento${rgMed.ultimo ? ' foi em ' + dataBR(rgMed.ultimo) : ' nesta especialidade foi há pouco tempo'}; você pode marcar a partir de ${dataBR(rgMed.aPartirDe)}.` : null,
-        rgMed.blocos === 2 ? (rgMed.aPartirDe ? ' ' : '') + 'Por ser a sua primeira consulta com esta médica, ela ocupa 2 horários seguidos; mostramos só os dias e horários em que os dois estão livres.' : null) : null;
+        rgMed.blocos === 2 ? (rgMed.aPartirDe ? ' ' : '') + (rgMed.primeira ? 'Por ser a sua primeira consulta com esta médica, ela ocupa 2 horários seguidos' : 'Esta consulta ocupa 2 horários seguidos') + '; mostramos só os dias e horários em que os dois estão livres.' : null,
+        rgMed.aviso ? h('div', { id: 'marcAvisoRetorno', style: 'margin-top:6px' }, h('b', {}, 'Atenção: '), rgMed.aviso) : null) : null;
       const cortada = r.truncado ? h('div', { class: 'marc-aviso' }, 'Há muitos horários: mostramos só os mais próximos. Para outra data, fale com a equipe.') : null;
       const regra = r.antecedenciaHoras && (!semRegra || r.bloqueadosPelaRegra) ? h('div', { class: 'marc-aviso' }, `Pelo site, só marcamos com pelo menos ${r.antecedenciaHoras} horas de antecedência.`, r.bloqueadosPelaRegra ? ' Os horários mais próximos só a equipe pode confirmar.' : '') : null;
       mostrar(semRegra ? 'Sem horários pelo site' : 'Escolha o dia e o horário', st.procNome + (st.slot ? '' : ''), h('div', {}, avisoDesejado, regra0, avisoRg, regra, cortada,
@@ -752,7 +753,7 @@
   /* ---------- confirmação e resultado ---------- */
   /* ---------- marcação REAL: o que fazer quando o servidor não marcou ---------- */
   const semEspaco = () => S.modoReal() ? 'Não coube neste aparelho. Libere espaço e tente de novo.' : 'Não coube neste aparelho. Libere espaço (⚙ Configurar teste > Apagar dados do teste) e tente de novo.';
-  const REAL_HORARIO = new Set(['horario_ocupado', 'antecedencia', 'primeira_lotada']);
+  const REAL_HORARIO = new Set(['horario_ocupado', 'antecedencia', 'primeira_lotada', 'convenio_lotado']);
   const REAL_PIN = new Set(['bloqueado', 'sessao']);
   const REAL_REPETIR = new Set(['rede', 'limite', 'limite_servidor', 'indisponivel', 'erro']);
   const textoReal = (f) => f.mensagem || 'Não foi possível concluir agora. Tente de novo.';
@@ -906,7 +907,8 @@
       s ? h('div', { class: 'marc-card' }, h('table', { class: 'marc-res' }, h('tbody', {}, h('tr', {}, h('td', {}, 'Protocolo'), h('td', {}, h('b', {}, s.protocolo))), h('tr', {}, h('td', {}, 'Consulta'), h('td', {}, h('b', {}, d.procNome))), d.slot && d.slot.profissional ? h('tr', {}, h('td', {}, 'Médico(a)'), h('td', {}, h('b', {}, d.slot.profissional))) : null,
         tipo === 'pre' && d.slot ? h('tr', {}, h('td', {}, 'Horário desejado'), h('td', {}, h('b', {}, `${quandoTxt(d.slot)} (provisório)`))) : null,
         h('tr', {}, h('td', {}, tipo === 'ok' ? 'Data e horário' : 'Situação'), h('td', {}, h('b', {}, tipo === 'ok' && d.slot ? quandoTxt(d.slot) : solPrecisa(s) ? 'Pendente: falta você completar' : tipo === 'pre' && !zapEnviado(s) ? 'Envio pelo WhatsApp ainda não confirmado' : 'Aguardando confirmação da equipe'))))) ) : null,
-      tipo === 'ok' && s && s.real && s.real.hora2 ? h('div', { class: 'marc-info', id: 'marcDoisBlocos' }, 'Esta primeira consulta ocupa 2 horários seguidos: ' + (d && d.slot ? d.slot.hora : '') + ' e ' + s.real.hora2 + '. Para mudar, cancele e marque de novo.') : null,
+      tipo === 'ok' && s && s.real && s.real.hora2 ? h('div', { class: 'marc-info', id: 'marcDoisBlocos' }, (s.real.primeira === false ? 'Esta consulta ocupa 2 horários seguidos: ' : 'Esta primeira consulta ocupa 2 horários seguidos: ') + (d && d.slot ? d.slot.hora : '') + ' e ' + s.real.hora2 + '. Para mudar, cancele e marque de novo.') : null,
+      tipo === 'ok' && s && s.real && s.real.avisoRetorno ? h('div', { class: 'marc-aviso', id: 'marcAvisoRetornoFim' }, h('b', {}, 'Atenção: '), s.real.avisoRetorno) : null,
       tipo === 'ok' && s && s.real && s.real.primeiraVez ? h('div', { class: 'marc-aviso', id: 'marcPrimeiraVez' }, h('b', {}, 'Primeira vez na clínica: '), 'criamos o seu pré-cadastro. A recepção completa os seus dados quando você chegar. Chegue 15 minutos antes e leve um documento com foto' + (d && d.pagto === 'convenio' ? ' e a carteirinha do convênio' : '') + '.') : null,
       tipo === 'pre' && s ? blocoWhats(s, () => fimTela('pre', S.solicitacoes().find((x) => x.protocolo === s.protocolo) || s)) : null,
       tipo === 'pre' && solPrecisa(s) && s.venceEm ? h('div', { class: 'marc-aviso', id: 'marcPrazoFinal' }, h('b', {}, 'Você tem até ' + prazoTxt(s.venceEm) + ' para confirmar o que falta.'), ' Volte a este link, toque em Acompanhar e depois em Completar agora. Se o prazo passar, o pedido é cancelado e você precisa fazer uma nova pré-marcação.') : null,

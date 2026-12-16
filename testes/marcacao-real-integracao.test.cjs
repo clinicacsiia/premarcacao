@@ -116,5 +116,21 @@ const OK = { ok: true, voucher: '9001', data: '2030-02-01', hora: '10:00', profi
     const { S, mem } = montar(MODO_REAL, { ...OK, primeira_vez: true }); login(mem);
     const s = await S.marcar(dados(), { acesso: { pessoa: 'filho-uuid-1' } }); assert.equal(s.real.primeiraVez, true); assert.equal(s.status, 'marcado');
   });
+  await t('checar médico: manda o convênio escolhido; devolve o aviso do retorno e "2 blocos sem ser primeira vez"', async () => {
+    const { S, mem, chamadas } = montar(MODO_REAL, (c) => (c.acao === 'checar_medico' ? { ok: true, verificado: true, liberado: true, primeira: false, blocos: 2, aviso: 'Retorno de 16 a 30 dias: cobrança de R$ 100,00, feita na recepção.', lotados: [] } : OK)); login(mem);
+    await S.modo();   // carrega o modo real (o servidor diz que o teste está desligado)
+    const r = await S.checarMedico('c-1472', 'Ludmila', { pessoa: 'eu' }, 'BRADESCO SAUDE#457');
+    const c = chamadas.find((x) => x[0] === 'pre-marcacao-klingo')[1];
+    assert.equal(c.acao, 'checar_medico'); assert.equal(c.pagador, 'BRADESCO SAUDE#457');
+    assert.equal(r.liberado, true); assert.equal(r.blocos, 2); assert.equal(r.primeira, false); assert.match(r.aviso, /R\$ 100,00/);
+    const { S: S2, mem: mem2 } = montar(MODO_REAL, { ok: true, verificado: true, liberado: false, mensagem: 'Pela regra da clínica, esta médica atende somente particular.' }); login(mem2); await S2.modo();
+    const r2 = await S2.checarMedico('c-1132', 'Bianca', { pessoa: 'eu' }, 'CASSI#1');
+    assert.equal(r2.liberado, false); assert.match(r2.mensagem, /somente particular/);
+  });
+  await t('real: marcação de 2 blocos sem ser primeira vez e com aviso do retorno guarda os dois para a tela de confirmação', async () => {
+    const { S, mem } = montar(MODO_REAL, { ...OK, hora2: '10:30', voucher2: '9002', primeira_consulta: false, aviso_retorno: 'Retorno de 16 a 30 dias: cobrança de R$ 100,00, feita na recepção.' }); login(mem);
+    const s = await S.marcar(dados(), { acesso: { pessoa: 'eu' } });
+    assert.equal(s.real.hora2, '10:30'); assert.equal(s.real.primeira, false); assert.match(s.real.avisoRetorno, /R\$ 100,00/);
+  });
   console.log(`\n${n} testes passaram`);
 })();
