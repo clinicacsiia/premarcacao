@@ -61,6 +61,27 @@ const OK = { ok: true, voucher: '9001', data: dia, hora: '10:00', profissional: 
     c.w.document.getElementById('marcConfirmar').click(); await espera(250);
     assert.match(c.texto(), /Escolha o dia e o horário|Consultando horários|Não conseguimos consultar/); assert.match(c.texto() + JSON.stringify(JSON.parse(c.w.localStorage.getItem('teste_marc_estado_v1'))), /acabou de ser ocupado/);
   });
+  await t('produção: restrição da médica (convênio) -> pré-marcação com o aviso da regra, sem gravar marcação', async () => {
+    const c = await cenario(REAL, { ok: false, motivo: 'regra_clinica', regra: 'convenio_nao_atendido', mensagem: 'Pela regra da clínica, esta médica não atende o convênio Cassi. O seu pedido segue como pré-marcação: preencha tudo certinho.' });
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    assert.match(c.texto(), /Quer deixar uma pré-marcação\?/); assert.match(c.texto(), /não atende o convênio Cassi/);
+    assert.equal(JSON.parse(c.w.localStorage.getItem('teste_marc_solicitacoes_v1') || '[]').length, 0, 'nada gravado como marcação');
+  });
+  await t('produção: limite de pacientes do convênio no dia -> volta à escolha do horário com o aviso (não vira pré-marcação)', async () => {
+    const c = await cenario(REAL, { ok: false, motivo: 'convenio_lotado', mensagem: 'Para este dia, esta médica já atingiu o limite de pacientes deste convênio. Escolha outro dia.' });
+    c.w.document.getElementById('marcConfirmar').click(); await espera(250);
+    assert.doesNotMatch(c.texto(), /Quer deixar uma pré-marcação\?/);
+    assert.match(c.texto() + JSON.stringify(JSON.parse(c.w.localStorage.getItem('teste_marc_estado_v1'))), /limite de pacientes deste convênio/);
+  });
+  await t('produção: consulta de 2 horários que não é primeira vez e aviso do retorno aparecem na confirmação', async () => {
+    const c = await cenario(REAL, { ...OK, hora2: '10:30', voucher2: '9002', primeira_consulta: false, aviso_retorno: 'Retorno de 16 a 30 dias da última consulta com esta médica: cobrança de R$ 100,00, feita na recepção.' });
+    c.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    assert.match(c.texto(), /MARCAÇÃO confirmada/); assert.match(c.texto(), /Esta consulta ocupa 2 horários seguidos: 10:00 e 10:30/); assert.doesNotMatch(c.texto(), /Esta primeira consulta ocupa/);
+    assert.match(c.texto(), /Atenção: Retorno de 16 a 30 dias.*R\$ 100,00/);
+    const c2 = await cenario(REAL, { ...OK, hora2: '10:20', voucher2: '9002', primeira_consulta: true });
+    c2.w.document.getElementById('marcConfirmar').click(); await espera(150);
+    assert.match(c2.texto(), /Esta primeira consulta ocupa 2 horários seguidos/); assert.doesNotMatch(c2.texto(), /Atenção: Retorno/);
+  });
   await t('produção: PIN vencido -> mensagem com "Digitar o PIN" e botão volta a funcionar', async () => {
     const c = await cenario(REAL, { ok: false, motivo: 'bloqueado', mensagem: 'Digite o seu PIN de novo para continuar.' });
     c.w.document.getElementById('marcConfirmar').click(); await espera(150);

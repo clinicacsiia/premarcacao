@@ -265,11 +265,11 @@
   const pagadorDe = (d) => (d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' && d.convId && d.convId !== 'nao_sei' ? (d.planoId ? d.convId + '#' + d.planoId : d.convId) : '');
   const slotConfirmado = (slot, d) => Object.assign({}, slot, { profissional: d.profissional ? bonito(d.profissional) : slot.profissional, unidade: d.unidade ? bonito(d.unidade) : slot.unidade });
   // Primeira trava da regra "primeira consulta": logo depois de escolher o(a) médico(a), pergunta ao servidor (só lê o histórico; não marca nada).
-  async function checarMedico(procId, medicoNome, acesso) {
+  async function checarMedico(procId, medicoNome, acesso, pagador) {
     const dev = aparelho();
     if (!real() || !dev || !acesso || !medicoNome) return { verificado: false };
-    const d = await chamarKlingo({ acao: 'checar_medico', token: dev, pessoa: acesso.pessoa || 'eu', consulta: pid(procId), medico: medicoNome }, false);
-    return d && d.ok === true && d.verificado === true ? { verificado: true, liberado: d.liberado !== false, mensagem: d.mensagem || '', blocos: d.blocos === 2 ? 2 : 1, primeira: d.primeira === true || d.blocos === 2, aPartirDe: d.retorno_recente && /^\d{4}-\d{2}-\d{2}$/.test(d.a_partir_de || '') ? d.a_partir_de : '', ultimo: /^\d{4}-\d{2}-\d{2}$/.test(d.ultimo || '') ? d.ultimo : '', lotados: Array.isArray(d.lotados) ? d.lotados.filter((x) => /^\d{4}-\d{2}-\d{2}(\/[MT])?$/.test(x)) : [] } : { verificado: false };
+    const d = await chamarKlingo({ acao: 'checar_medico', token: dev, pessoa: acesso.pessoa || 'eu', consulta: pid(procId), medico: medicoNome, ...(pagador ? { pagador } : {}) }, false);
+    return d && d.ok === true && d.verificado === true ? { verificado: true, liberado: d.liberado !== false, mensagem: d.mensagem || '', aviso: typeof d.aviso === 'string' ? d.aviso : '', blocos: d.blocos === 2 ? 2 : 1, primeira: d.primeira === true, aPartirDe: d.retorno_recente && /^\d{4}-\d{2}-\d{2}$/.test(d.a_partir_de || '') ? d.a_partir_de : '', ultimo: /^\d{4}-\d{2}-\d{2}$/.test(d.ultimo || '') ? d.ultimo : '', lotados: Array.isArray(d.lotados) ? d.lotados.filter((x) => /^\d{4}-\d{2}-\d{2}(\/[MT])?$/.test(x)) : [] } : { verificado: false };
   }
   async function marcarReal(dados, acesso, completando) {
     const dev = aparelho();
@@ -279,9 +279,9 @@
     const d = await chamarKlingo({ acao: 'marcar', token: dev, pessoa, protocolo: proto, chave, consulta: pid(dados.procId), pagador: pagadorDe(dados), slot: slotServidor(dados.slot) }, true);
     if (!d.ok) throw erroReal(d.motivo, d.mensagem, { protocolo: proto, chave, regra: d.regra, com: d.com });
     if (antigo) {
-      return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez, hora2: d.hora2 || '' }; });
+      return solicitacaoAtualizar(proto, (x) => { x.chave = chave; x.dados = Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }); x.status = 'marcado'; x.tipo = 'marcacao'; x.motivo = ''; x.venceEm = null; x.completadaEm = new Date().toISOString(); x.real = { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez, hora2: d.hora2 || '', primeira: d.primeira_consulta !== false, avisoRetorno: typeof d.aviso_retorno === 'string' ? d.aviso_retorno : '' }; });
     }
-    const sol = { protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: 0, venceEm: null, real: { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez, hora2: d.hora2 || '' },
+    const sol = { protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: 0, venceEm: null, real: { pessoa, voucher: d.voucher, primeiraVez: !!d.primeira_vez, hora2: d.hora2 || '', primeira: d.primeira_consulta !== false, avisoRetorno: typeof d.aviso_retorno === 'string' ? d.aviso_retorno : '' },
       dados: Object.assign({}, dados, { slot: slotConfirmado(dados.slot, d) }) };
     const l = solicitacoes(); l.unshift(sol);
     try { solicitacoesSalvar(l); }

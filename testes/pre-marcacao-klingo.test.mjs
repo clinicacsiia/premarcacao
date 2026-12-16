@@ -16,6 +16,7 @@ function fakeSb(o = {}) {
       case 'convenio_ativo': return { data: o.ativo ?? true };
       case 'klingo_plano_resolver': return { data: { plano_id: o.plano === undefined ? 77 : o.plano } };
       case 'pre_marcacao_regras': return { data: o.regra ?? { bloqueia: false }, error: null };
+      case 'medico_restricoes_checar': return { data: o.restr ?? { bloqueia: false }, error: o.restrErro ?? null };
       case 'pre_marcacao_dados_salvar': return { data: o.salvar ?? { ok: true }, error: null };
       case 'klingo_pre_gravar': return { data: null, error: o.erroGravarPre ?? null };
       case 'pre_marcacao_identidade_pedido': return { data: o.idPedido ?? { ...idt, chave: 'chavechavechavechave' }, error: null };
@@ -613,6 +614,88 @@ await t('checar_medico com 1 bloco: devolve primeira, blocos 1 e os dias lotados
   assert.equal(r.corpo.liberado, true); assert.equal(r.corpo.primeira, true); assert.equal(r.corpo.blocos, 1); assert.deepEqual(r.corpo.lotados, ['2027-01-05']);
   const rr = await checarMedico({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'retorno_recente', ultimo: '2026-12-01', liberada_a_partir: '2027-01-01', primeira: true, blocos: 1, lotados: ['2027-01-05'] } }), api, modo: modo() }, b);
   assert.equal(rr.corpo.blocos, 1); assert.deepEqual(rr.corpo.lotados, ['2027-01-05']);
+});
+// ===== Regras da reunião de 16/12/2026 (v1.7): restrições por médica, limite por convênio, aviso do retorno e neuropediatria em 2 horários =====
+const marcou = (api) => api.log.some((l) => l[1] === '/agenda/horario');
+await t('restrições da médica (idade, convênio, só particular, antecedência): vão para a pré-marcação com aviso e NÃO marcam', async () => {
+  const casos = [
+    [{ bloqueia: true, motivo: 'idade', idade: 15, min: null, max: 13, primeira: true }, /primeira consulta com esta médica é para pacientes até 13 anos/],
+    [{ bloqueia: true, motivo: 'idade', idade: 18, min: null, max: 17 }, /atende pacientes até 17 anos/],
+    [{ bloqueia: true, motivo: 'idade', idade: 0, min: 1, max: null }, /a partir de 1 ano/],
+    [{ bloqueia: true, motivo: 'idade', idade: 1, min: 2, max: null }, /a partir de 2 anos/],
+    [{ bloqueia: true, motivo: 'adulto_particular', a_partir_de: 18 }, /adultos \(a partir de 18 anos\) somente no particular/],
+    [{ bloqueia: true, motivo: 'so_particular' }, /somente particular/],
+    [{ bloqueia: true, motivo: 'convenio_nao_atendido', operadora: 'CASSI' }, /não atende o convênio Cassi/],
+    [{ bloqueia: true, motivo: 'convenio_fora_da_lista', operadora: 'BRADESCO SAUDE' }, /Bradesco Saude não está entre eles/],
+    [{ bloqueia: true, motivo: 'antecedencia', dias: 10, liberada_a_partir: '2027-01-02', operadora: 'CENTRAL NACIONAL UNIMED' }, /Central Nacional Unimed.*pelo menos 10 dias de antecedência \(a partir de 02\/01\/2027\)/],
+  ];
+  for (const [restr, re] of casos) {
+    const api = fakeApi({ horarios: [H(dia(5))] }), sb = fakeSb({ restr });
+    const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+    assert.equal(r.corpo.motivo, 'regra_clinica', JSON.stringify(r.corpo)); assert.equal(r.corpo.regra, restr.motivo); assert.match(r.corpo.mensagem, re); assert.match(r.corpo.mensagem, /pré-marcação/);
+    assert.ok(!marcou(api), 'não marca'); assert.equal(gravou(sb).length, 0);
+  }
+});
+await t('restrições: a função recebe médica, convênio, dia escolhido e se é a primeira vez (o CPF só vai ao banco, nunca ao Klingo)', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))] }), sb = fakeSb({ regra: { bloqueia: false, primeira: true, blocos: 1 } });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo({ pagador: 'CASSI#12' }), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo));
+  const a = sb.calls.find((x) => x[0] === 'medico_restricoes_checar')[1];
+  assert.equal(a.p_medico, 'MARIA SOUZA'); assert.equal(a.p_pagador, 'CASSI#12'); assert.equal(a.p_data, dia(5)); assert.equal(a.p_primeira, true); assert.equal(a.p_nasc, '2018-05-04');
+  const ordem = sb.calls.map((x) => x[0]); assert.ok(ordem.indexOf('pre_marcacao_regras') < ordem.indexOf('medico_restricoes_checar'));
+});
+await t('restrições: erro ou função ausente no banco NÃO derruba a marcação (segue sem as restrições)', async () => {
+  const api = fakeApi({ horarios: [H(dia(5))] });
+  const r = await marcarOuRemarcar({ sb: fakeSb({ restrErro: { message: 'x' } }), api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.ok(marcou(api));
+});
+await t('limite de pacientes por convênio no dia: lotado devolve "convenio_lotado" (escolhe outro dia); toque repetido do mesmo pedido não é barrado', async () => {
+  const lotado = { bloqueia: true, motivo: 'convenio_lotado', max: 1, dia: dia(5), operadora: 'CAMED SAUDE' };
+  const api = fakeApi({ horarios: [H(dia(5))] }), sb = fakeSb({ restr: lotado });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.motivo, 'convenio_lotado'); assert.equal(r.corpo.dia, dia(5)); assert.match(r.corpo.mensagem, /limite de pacientes deste convênio/); assert.ok(!marcou(api)); assert.equal(gravou(sb).length, 0);
+  const vouchers = [{ id: 9001, data: dia(5), hora: '10:00:00', id_externo: 'premarc-PM-123456' }];
+  const api2 = fakeApi({ horarios: [H(dia(5))], vouchers });
+  const r2 = await marcarOuRemarcar({ sb: fakeSb({ restr: lotado }), api: api2, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r2.corpo.ok, true, JSON.stringify(r2.corpo)); assert.equal(r2.corpo.repetido, true); assert.ok(!marcou(api2));
+});
+await t('retorno da médica que atende antes de 30 dias: marca, devolve o aviso do valor e grava no histórico do pedido', async () => {
+  const pago = { bloqueia: false, aviso: { tipo: 'retorno_pago', dias: 20, ultimo: '2026-11-25', de: 16, ate: 30, valor: 100 } };
+  const api = fakeApi({ horarios: [H(dia(5))] }), sb = fakeSb({ restr: pago });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.match(r.corpo.aviso_retorno, /de 16 a 30 dias.*R\$ 100,00.*recepção/); assert.equal(r.corpo.aviso, undefined);
+  assert.match(gravou(sb)[0].texto, /AVISO AO PACIENTE: Retorno de 16 a 30 dias/);
+  const gratis = { bloqueia: false, aviso: { tipo: 'retorno_gratis', dias: 9, ultimo: '2026-12-01', gratis_dias: 15 } };
+  const r2 = await marcarOuRemarcar({ sb: fakeSb({ restr: gratis }), api: fakeApi({ horarios: [H(dia(5))] }), modo: modo() }, corpo(), 'ip', false);
+  assert.match(r2.corpo.aviso_retorno, /até 15 dias.*sem custo/);
+  const r3 = await marcarOuRemarcar({ sb: fakeSb(), api: fakeApi({ horarios: [H(dia(5))] }), modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r3.corpo.aviso_retorno, undefined);
+});
+await t('consulta que ocupa 2 horários SEMPRE (neuropediatra da Dra. Ludmila): quem NÃO é primeira vez marca os 2 blocos, sem gravar `primeira`', async () => {
+  const sb = fakeSb({ regra: { bloqueia: false, blocos: 2 } }), api = apiPar({ horarios: par('10:00', '10:30') });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.equal(r.corpo.hora2, '10:30'); assert.equal(r.corpo.primeira_consulta, false);
+  assert.equal(api.log.filter((l) => l[1] === '/agenda/horario').length, 2);
+  const g = gravou(sb)[0]; assert.ok(g.voucher2); assert.ok(!g.primeira); assert.match(g.texto, /^Consulta marcada no Klingo pelo paciente \(2 blocos seguidos\)/);
+  const sem = await marcarOuRemarcar({ sb: fakeSb({ regra: { bloqueia: false, blocos: 2 } }), api: apiPar({ horarios: [H(dia(5), '10:00')] }), modo: modo() }, corpo(), 'ip', false);
+  assert.equal(sem.corpo.motivo, 'sem_segundo_bloco');   // sem o bloco seguinte livre, nada é marcado
+  const prim = await marcarOuRemarcar({ sb: fakeSb({ regra: PRIM }), api: apiPar({ horarios: par('10:00', '10:20') }), modo: modo() }, corpo(), 'ip', false);
+  assert.equal(prim.corpo.primeira_consulta, true);   // primeira consulta continua marcada como primeira
+});
+await t('checar_medico: restrição vira "liberado: false" com aviso curto; o retorno da Dra. Ludmila só traz o aviso do valor; 2 blocos sem ser primeira vez', async () => {
+  const api = fakeApi(), b = { ...corpo(), medico: 'Fabio Silveira Matos', consulta: 1132, pagador: 'CASSI#12' };
+  const r = await checarMedico({ sb: fakeSb({ restr: { bloqueia: true, motivo: 'convenio_nao_atendido', operadora: 'CASSI' } }), api, modo: modo() }, b);
+  assert.equal(r.corpo.liberado, false); assert.equal(r.corpo.regra, 'convenio_nao_atendido'); assert.match(r.corpo.mensagem, /não atende o convênio Cassi/); assert.doesNotMatch(r.corpo.mensagem, /segue como pré-marcação/);
+  const sb2 = fakeSb({ restr: { bloqueia: false } }); await checarMedico({ sb: sb2, api, modo: modo() }, b);
+  assert.equal(sb2.calls.find((x) => x[0] === 'medico_restricoes_checar')[1].p_pagador, 'CASSI#12');
+  const av = await checarMedico({ sb: fakeSb({ restr: { bloqueia: false, aviso: { tipo: 'retorno_pago', dias: 20, de: 16, ate: 30, valor: 100 } } }), api, modo: modo() }, b);
+  assert.equal(av.corpo.liberado, true); assert.match(av.corpo.aviso, /R\$ 100,00/);
+  const dois = await checarMedico({ sb: fakeSb({ regra: { bloqueia: false, blocos: 2 } }), api, modo: modo() }, b);
+  assert.equal(dois.corpo.liberado, true); assert.equal(dois.corpo.blocos, 2); assert.equal(dois.corpo.primeira, false); assert.deepEqual(dois.corpo.lotados, []);
+  const lot = await checarMedico({ sb: fakeSb({ restr: { bloqueia: true, motivo: 'convenio_lotado' } }), api, modo: modo() }, b);
+  assert.equal(lot.corpo.liberado, true);   // limite do dia só vale com o dia escolhido: não trava na escolha da médica
+  const prim = await checarMedico({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'primeira_consulta', dias: 365 }, restr: { bloqueia: true, motivo: 'so_particular' } }), api, modo: modo() }, b);
+  assert.equal(prim.corpo.regra, 'primeira_consulta');   // a regra da primeira consulta vem antes
 });
 await t('consultas extras só da pré-marcação (config) liberam a marcação sem mexer nas especialidades do WhatsApp', async () => {
   const sb = fakeSb({ esps: [] }), orig = sb.from;

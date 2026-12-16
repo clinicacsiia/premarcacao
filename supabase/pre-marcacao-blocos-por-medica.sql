@@ -1,16 +1,17 @@
--- pre-marcacao-blocos-por-medica.sql  (16/12/2026)  —  NADA aqui foi aplicado no banco. Aplicar só com a aprovação da clínica (partes 0 a 4, depois a ativação).
+-- pre-marcacao-blocos-por-medica.sql  (16/12/2026, revisado em 16/12/2026 pela reunião de regras)  —  APLICADO no banco em 16/12/2026 (migração pre_marcacao_blocos_por_medica; a ativação foi gravada junto com a de pre-marcacao-regras-medicas.sql), com a aprovação da clínica. Vem ANTES de pre-marcacao-regras-medicas.sql.
 --
 -- Pedido da clínica: quantos horários (blocos) a PRIMEIRA consulta ocupa passa a depender da médica (e, para a Dra. Ludmila, da consulta e da idade):
---   * Dra. Ludmila: consulta de NEUROPEDIATRA (1ª vez) = 2 horários; 1ª consulta do RN (recém-nascido) = 2 horários; da 2ª consulta em diante = 1 horário;
---                   qualquer outra idade/consulta, primeira vez ou não = 1 horário.
+--   * Dra. Ludmila: consulta de NEUROPEDIATRA = 2 horários em TODAS as consultas (primeira ou não); RN (recém-nascido, até 28 dias) = 2 horários SÓ na primeira consulta;
+--                   qualquer outra idade/consulta = 1 horário. (Decisão da reunião de 16/12/2026; a versão anterior dava 1 horário do retorno em diante, inclusive na neuropediatria.)
 --   * Dra. Lívia:   toda consulta de primeira vez = 2 horários (como já era).
 --   * Dra. Geanne:  primeira vez = 1 horário só, mas continua valendo o limite de 2 primeiras consultas por dia (primeira_consulta_limites, já no ar).
 -- Antes: toda médica da lista primeira_consulta_medicas ocupava 2 blocos na primeira vez.
 --
 -- Config nova primeira_consulta_blocos = JSON {"nome da médica, como na lista": regra}:
 --   regra = N                                  -> a 1ª consulta ocupa N blocos (1 ou 2), sempre;
---   regra = {"blocos": 2, "consultas": [1472], "rn": true} -> ocupa "blocos" SÓ quando a consulta está em "consultas" OU o paciente é RN; fora disso, 1 bloco.
---                                                (sem "consultas" nem "rn" na regra = sempre "blocos".)
+--   regra = {"blocos": 2, "consultas": [1472], "rn": true} -> "consultas": ocupa "blocos" em TODAS as consultas desses procedimentos (primeira vez ou não);
+--                                                "rn": ocupa "blocos" na PRIMEIRA consulta de um RN; fora disso, 1 bloco.
+--                                                (sem "consultas" nem "rn" na regra = "blocos" só na primeira consulta, sempre.)
 --   médica da lista SEM entrada na config = 2 blocos (o comportamento de antes: nada muda sem a config).
 -- Config primeira_consulta_rn_dias = até quantos dias de vida o paciente é RN (padrão 28), contados até HOJE (a consulta que o paciente está pedindo).
 --
@@ -100,7 +101,8 @@ end $$;
 revoke all on function public.primeira_consulta_blocos_regra(text) from public, anon, authenticated;
 grant execute on function public.primeira_consulta_blocos_regra(text) to service_role;
 
--- 4) primeira_consulta_checar (4 parâmetros): igual à versão no ar, mas `blocos` vem da regra da médica (1 ou 2) em vez de sempre 2
+-- 4) primeira_consulta_checar (4 parâmetros): igual à versão no ar, mas `blocos` vem da regra da médica (1 ou 2) em vez de sempre 2;
+--    quem NÃO é primeira vez recebe `blocos` só nas consultas que a regra manda ocupar sempre (`consultas`), sem `primeira`
 create or replace function public.primeira_consulta_checar(p_cpf text, p_nasc date, p_proc integer, p_medico text)
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare v_lista text[]; v_med text; v_chave text; v_dias int; v_modo text; v_hoje date := (now() at time zone 'America/Sao_Paulo')::date;
@@ -114,15 +116,19 @@ begin
   select coalesce(array_agg(public.norm_nome(x)) filter (where public.norm_nome(x) is not null), '{}') into v_lista
     from unnest(string_to_array(coalesce((select valor from public.config where chave = 'primeira_consulta_medicas'), ''), ';')) x;
   if v_med is null or not (v_med = any (v_lista)) then return jsonb_build_object('bloqueia', false); end if;   -- qualquer outra médica marca direto
+  if v_modo = 'blocos' then v_reg := public.primeira_consulta_blocos_regra(v_med); end if;
   if exists (select 1 from public.primeira_consulta_liberada l where l.chave = v_chave)
      or exists (select 1 from public.consulta_feita c where c.chave = v_chave and public.norm_nome(c.profissional) = v_med
                  and c.atendido_em > v_hoje - v_dias and c.atendido_em <= v_hoje) then
-    return jsonb_build_object('bloqueia', false);   -- já foi atendido(a) por ela dentro da janela: não é a primeira, marca 1 horário
+    -- já foi atendido(a) por ela dentro da janela: não é a primeira, marca 1 horário — EXCETO nas consultas que a regra manda ocupar sempre (ex.: neuropediatra da Dra. Ludmila: 2 horários)
+    if v_modo = 'blocos' and exists (select 1 from jsonb_array_elements_text(coalesce(v_reg->'consultas', '[]'::jsonb)) c where c = p_proc::text) then
+      return jsonb_build_object('bloqueia', false, 'blocos', coalesce((v_reg->>'blocos')::int, 2));
+    end if;
+    return jsonb_build_object('bloqueia', false);
   end if;
   if v_modo = 'blocos' then
-    v_reg := public.primeira_consulta_blocos_regra(v_med);
     v_blocos := coalesce((v_reg->>'blocos')::int, 2);
-    -- regra com condições (consultas / rn): só ocupa os blocos da regra se a consulta está na lista OU o paciente é RN; senão 1 bloco
+    -- regra com condições (consultas / rn): na primeira consulta só ocupa os blocos da regra se a consulta está na lista OU o paciente é RN; senão 1 bloco
     if jsonb_array_length(coalesce(v_reg->'consultas', '[]'::jsonb)) > 0 or coalesce((v_reg->>'rn')::boolean, false) then
       v_rn_dias := least(greatest(coalesce((select case when valor ~ '^\d{1,3}$' then valor::int end from public.config where chave = 'primeira_consulta_rn_dias'), 28), 1), 90);
       v_cond := exists (select 1 from jsonb_array_elements_text(coalesce(v_reg->'consultas', '[]'::jsonb)) c where c = p_proc::text)
@@ -174,7 +180,7 @@ end $$;
 revoke all on function public.primeira_consulta_checar(text, date, integer, text, date) from public, anon, authenticated;
 grant execute on function public.primeira_consulta_checar(text, date, integer, text, date) to service_role;
 
--- ===== ATIVAÇÃO (só depois de aplicar tudo acima, publicar a função de borda v1.6 e a tela) =====
+-- ===== ATIVAÇÃO (JÁ APLICADA em 16/12/2026, depois de publicar a função de borda v1.7; os valores estão em pre-marcacao-regras-medicas.sql, parte 4) =====
 -- Sem estas linhas nada muda (médica sem entrada = 2 blocos). Nomes EXATAMENTE como em primeira_consulta_medicas (a comparação ignora maiúsculas e acentos).
 -- 1472 = "Consulta com neuropediatra". RN = até 28 dias de vida.
 -- insert into public.config (chave, valor) values
