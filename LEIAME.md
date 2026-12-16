@@ -390,17 +390,15 @@ Fonte: "Regras de agendamento — reunião de 16/12/2026 (Carla)". Quem não cum
 - **Desfazer:** apagar `medico_restricoes` em `config` desliga todas as restrições; recriar as funções com as cópias de `painel_funcao_backup`; voltar a função de borda para a v1.5.
 - **Testes:** `testes/pre-marcacao-klingo.test.mjs` (7 casos novos), `testes/marcacao-real-integracao.test.cjs` (2), `testes/marcacao-real-telas.test.cjs` (3) e `testes/regras-horarios.test.cjs` (1). O SQL foi conferido no banco dentro de transações desfeitas (idade, convênio, antecedência, limite por convênio, retorno, blocos).
 
-## Regras das médicas: o que está certo e o que ESPERA resposta da clínica (16/12/2026)
-Conferência do registro da reunião (rev. 1.2) contra a config `medico_restricoes` no ar (função v1.7, testes passando). **Nada foi mudado no banco nem nas funções nesta conferência.**
+## Regras das médicas: respostas da clínica às pendências (16/12/2026) — PREPARADO NO CÓDIGO, MIGRAÇÃO AINDA NÃO APLICADA NO BANCO
+Conferência do registro da reunião (rev. 1.2) contra a config `medico_restricoes` no ar (função v1.7). A clínica respondeu as pendências; o que mudou está em `supabase/pre-marcacao-regras-medicas-respostas.sql` (**ainda não aplicado**: a aplicação no banco foi barrada e fica para o "pode aplicar" do responsável). Enquanto não aplicar, o banco continua com a config anterior.
 
-**Certo (decidido no registro e já configurado):** idades e valores da Dra. Ludmila (1ª vez 0–13, acompanhados 0–16; neuropediatria sempre 2 horários; RN 2 horários só na 1ª consulta; retorno 15 dias grátis / 16–30 dias R$ 100 / exceção só dela); Dr. Alexandre 0–17 anos; Dra. Lívia (2 de 1ª vez por turno, 2 horários); Dra. Geanne (2 de 1ª vez por dia, 1 horário, adultos só Particular); Dr. Fábio (Cassi, SulAmérica, Amil); Dr. Tharik (lista de convênios + Particular, todas as idades); Dr. Gabriel (a partir de 2 anos, sem Cassi nem CNU); Dra. Bianca (só Particular, R$ 300); Dra. Mariana (só Particular, R$ 200); Dra. Maiana sem regra; quem não cumpre vai para a **pré-marcação com aviso**.
-
-**PENDENTE — aguardando resposta da clínica (configurado pela proposta, fácil de trocar na config):**
-1. **Dra. Geanne, limite de 1ª vez:** o registro diz **por dia**; um texto do setor disse "por turno". Hoje: por dia (`primeira_consulta_limites`). Confirmar.
-2. **Dra. Geanne, Seguros Unimed e Camed (1 por agenda):** limite **conjunto ou individual**? Hoje: individual (`"conjunto": false`). E vale **só para quem já é paciente** (leitura do registro) ou para qualquer paciente (texto do setor: "independente de já ser paciente ou não")? Hoje: só acompanhados.
-3. **Dra. Geanne, idade de adulto:** hoje 18 anos (proposta, não preenchida no registro).
-4. **Dr. Alexandre, 10 dias:** hoje contados da **solicitação até a consulta** (proposta, marco não marcado no registro). Confirmar também que vale para todos os planos Unimed, menos Seguros Unimed.
-5. **Grupo de pediatras que não atende Central Nacional Unimed e Promédica:** leitura de uma seta manuscrita, aplicada a Linley, Camila, Cejana, Vanessa e Junieva **e à Dra. Lívia**. O setor tinha dito "sem regras" para algumas delas. Confirmar o grupo no cadastro.
-6. **"Maira"** = MAIRA SUELI SOUZA (a partir de 1 ano), conferida no Klingo e diferente da Maiana: a clínica confirma que é essa a médica.
-7. **Dra. Ludmila só Particular:** decidido depois da reunião e **não consta no registro**; confirmar, pois os 3 pacientes do Bradesco já marcados com ela ficaram como estão.
-8. **Fora do sistema:** idade máxima do Dr. Alexandre no cadastro do **Klingo** está 16 (a regra é 17): ajustar lá. A tabela `medico_convenio_bloqueio` segue sem uso e contradiz as decisões; decidir se apaga.
+**Respostas e o que a migração faz:**
+1. **Dra. Geanne:** 2 de 1ª vez **por dia** (já era assim). Seguros Unimed e Camed: **1 paciente por convênio por dia, cada convênio separado, para QUALQUER paciente** (primeira vez ou não). A função `medico_restricoes_checar` ganha a opção `"pacientes": "todos"` no `limite_convenio_dia` (sem ela, continua só acompanhados); a config da Geanne passa a usá-la.
+2. **Idade:** "quem controla é o Klingo". A regra "adultos só Particular a partir de 18" da Geanne **sai** da config. As outras faixas (Ludmila 13/16, Gabriel 2, Maira 1, Alexandre 17) **não foram mexidas**. O cadastro do Dr. Alexandre no Klingo (idade máxima 16) fica como está, sem ajuste; a trava do Klingo vale por cima da nossa.
+3. **Dr. Alexandre, 10 dias:** confirmado (da solicitação até a consulta; todos os planos Unimed, menos Seguros Unimed). Nada muda.
+4. **CNU e Promédica:** só **Linley e Maira** não atendem (Maira ganha a regra). **Camila, Cejana, Vanessa e Junieva: sem regras** (saem da config). A **Dra. Lívia** continua com a restrição que já existia desde antes (a resposta não falou dela).
+5. **"Maira"** = MAIRA SUELI SOUZA: confirmado. **Dra. Ludmila só Particular:** confirmado.
+6. **Tabela `medico_convenio_bloqueio`:** segue sem uso, sem mexer ("respeitar o que o Klingo diz").
+- **Desfazer:** o passo 0 do SQL guarda a função atual em `painel_funcao_backup`; a config anterior é o JSON do passo 4 de `pre-marcacao-regras-medicas.sql` na versão anterior a este commit (`git log -p supabase/pre-marcacao-regras-medicas.sql`).
+- **Ainda em aberto:** só a Lívia (CNU/Promédica, ver acima).

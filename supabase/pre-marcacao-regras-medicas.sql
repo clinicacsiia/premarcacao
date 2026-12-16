@@ -1,6 +1,9 @@
 -- pre-marcacao-regras-medicas.sql  (16/12/2026)  —  regras de agendamento decididas na reunião de 16/12/2026 (revisão 1.2 do registro de decisões).
 -- APLICADO no banco em 16/12/2026 (migrações pre_marcacao_regras_medicas e pre_marcacao_regras_medicas_ativacao), depois de pre-marcacao-blocos-por-medica.sql; função de borda v1.7 publicada (versão 15 no Supabase); a tela sai com o PR.
 --
+-- ATENÇÃO (16/12/2026, depois das respostas da clínica): a função e o bloco de ativação (passo 4) abaixo já mostram o estado NOVO (Geanne com "pacientes": "todos" e sem a regra de adulto;
+-- só Linley e Maira sem CNU/Promédica). No banco, essa mudança só entra com pre-marcacao-regras-medicas-respostas.sql (AINDA NÃO APLICADO).
+--
 -- O que muda:
 --  A) Config nova `medico_restricoes` = JSON {"nome da médica": {regras}}. Regras aceitas (todas opcionais; idades em anos completos NA DATA DA CONSULTA):
 --       idade_min / idade_max        faixa de idade que a médica atende;
@@ -11,8 +14,9 @@
 --       convenios_so                 lista exclusiva de operadoras atendidas (Particular sempre permitido);
 --       antecedencia                 {"dias": 10, "contem": "UNIMED", "exceto": ["UNIMED SEGUROS"]}: operadora cujo nome contém `contem` (e não contém nenhum de `exceto`)
 --                                    exige que a consulta seja pelo menos `dias` dias depois de hoje (hoje = dia da solicitação);
---       limite_convenio_dia          {"max": 1, "operadoras": [...], "conjunto": false}: máximo de pacientes JÁ ACOMPANHADOS (não primeira vez) dessas operadoras por dia com a médica;
---                                    conjunto=false conta cada operadora separada, true conta todas juntas;
+--       limite_convenio_dia          {"max": 1, "operadoras": [...], "conjunto": false, "pacientes": "todos"}: máximo de pacientes dessas operadoras por dia com a médica;
+--                                    conjunto=false conta cada operadora separada, true conta todas juntas; sem "pacientes" conta só os JÁ ACOMPANHADOS (não primeira vez),
+--                                    com "pacientes": "todos" conta QUALQUER paciente (Dra. Geanne, decidido em 16/12/2026);
 --       retorno_excecao              {"gratis_dias": 15, "pago_ate_dias": 30, "valor": 100}: a médica atende retorno antes do prazo da trava de retorno recente (a trava é pulada)
 --                                    e o paciente recebe o aviso do valor (até 15 dias sem custo; de 16 a 30 dias R$ 100, cobrados na recepção).
 --     Quem não cumpre uma regra NÃO é barrado de vez: o pedido vai para a pré-marcação com aviso (a equipe conclui), como decidido na reunião.
@@ -68,7 +72,7 @@ declare
   v_hoje date := (now() at time zone 'America/Sao_Paulo')::date;
   v_ref date := coalesce(p_data, (now() at time zone 'America/Sao_Paulo')::date);
   v_idade int; v_op text; v_conhecido boolean; v_part boolean; v_lista text[]; v_ops text[]; v_n int; v_max int; v_dias int;
-  v_min_i int; v_max_i int; v_chave text; v_ult date; x jsonb; v_aviso jsonb := '{}'::jsonb; v_conj boolean;
+  v_min_i int; v_max_i int; v_chave text; v_ult date; x jsonb; v_aviso jsonb := '{}'::jsonb; v_conj boolean; v_todos boolean;
 begin
   if r is null then return jsonb_build_object('bloqueia', false); end if;
   v_idade := case when p_nasc is null then null else extract(year from age(v_ref, p_nasc))::int end;
@@ -111,30 +115,32 @@ begin
     end if;
   end if;
 
-  -- limite de pacientes já acompanhados por operadora e por dia (só com o dia escolhido; a primeira consulta tem o limite próprio)
+  -- limite de pacientes por operadora e por dia (só com o dia escolhido). Padrão: só pacientes já acompanhados (a primeira consulta tem o limite próprio).
+  -- "pacientes": "todos" (decidido em 16/12/2026 para a Dra. Geanne): vale para QUALQUER paciente, primeira vez ou não.
   x := r->'limite_convenio_dia';
-  if jsonb_typeof(x) = 'object' and not coalesce(p_primeira, false) and p_data is not null and v_conhecido then
+  v_todos := jsonb_typeof(x) = 'object' and coalesce(x->>'pacientes', '') = 'todos';
+  if jsonb_typeof(x) = 'object' and (v_todos or not coalesce(p_primeira, false)) and p_data is not null and v_conhecido then
     select coalesce(array_agg(public.norm_nome(e)), '{}') into v_ops from jsonb_array_elements_text(coalesce(x->'operadoras', '[]'::jsonb)) e;
     if v_op = any (v_ops) then
       v_max := coalesce((x->>'max')::int, 1);
       v_conj := coalesce((x->>'conjunto')::boolean, false);
       v_dias := least(greatest(coalesce((select case when valor ~ '^\d{1,4}$' then valor::int end from public.config where chave = 'primeira_consulta_dias'), 365), 1), 3650);
       select count(*) into v_n from (
-        -- Klingo: uma linha por paciente já acompanhado pela médica (atendido por ela dentro da janela da primeira consulta)
+        -- Klingo: uma linha por paciente com marcação ativa com a médica no dia (com "pacientes": "todos", qualquer um; senão só quem já foi atendido por ela dentro da janela da primeira consulta)
         select c.paciente_chave as k
           from public.jornada_exame e join public.jornada_card c on c.id = e.card_id
          where e.profissional is not null and public.norm_nome(e.profissional) = v_med
            and (e.agendado_para at time zone 'America/Sao_Paulo')::date = p_data
            and e.status not in ('cancelado', 'remarcado')
            and (case when v_conj then public.norm_nome(e.operadora) = any (v_ops) else public.norm_nome(e.operadora) = v_op end)
-           and exists (select 1 from public.consulta_feita f where f.prontuario = c.paciente_chave and public.norm_nome(f.profissional) = v_med
-                        and f.atendido_em > v_hoje - v_dias and f.atendido_em <= v_hoje)
+           and (v_todos or exists (select 1 from public.consulta_feita f where f.prontuario = c.paciente_chave and public.norm_nome(f.profissional) = v_med
+                        and f.atendido_em > v_hoje - v_dias and f.atendido_em <= v_hoje))
          group by c.paciente_chave
         union all
-        -- site: marcações de 1 bloco, sem `primeira`, que o Klingo ainda não devolveu com esta médica
+        -- site: marcações (com "pacientes": "todos", todas; senão só as de 1 bloco, sem `primeira`) que o Klingo ainda não devolveu com esta médica
         select z.chave_cliente
           from public.pre_marcacao_real z
-         where z.estado = 'marcado' and z.data = p_data and not (z.voucher2 is not null or z.primeira) and public.norm_nome(z.profissional) = v_med
+         where z.estado = 'marcado' and z.data = p_data and (v_todos or not (z.voucher2 is not null or z.primeira)) and public.norm_nome(z.profissional) = v_med
            and (case when v_conj then public.norm_nome(split_part(z.pagador, '#', 1)) = any (v_ops) else public.norm_nome(split_part(z.pagador, '#', 1)) = v_op end)
            and not exists (select 1 from public.jornada_exame e2 where e2.marcacao_id = 'm' || z.voucher and e2.profissional is not null and public.norm_nome(e2.profissional) = v_med)
       ) t;
@@ -228,12 +234,8 @@ insert into public.config (chave, valor) values
   "ALEXANDRE MAGNO TEIXEIRA MEDEIROS": {"idade_max": 17, "antecedencia": {"dias": 10, "contem": "UNIMED", "exceto": ["UNIMED SEGUROS"]}},
   "LIVIA NASCIMENTO SENA": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
   "LINLEY NATHALIE TEIXEIRA ROCHA": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
-  "CAMILA CARINE SANTOS LESSA DANTAS SILVA": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
-  "CEJANA XAVIER": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
-  "VANESSA REIS": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
-  "JUNIEVA GOMES": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
-  "MAIRA SUELI SOUZA": {"idade_min": 1},
-  "GEANNE CHRISTINA PINHEIRO": {"adulto_particular_a_partir": 18, "limite_convenio_dia": {"max": 1, "operadoras": ["UNIMED SEGUROS SAÚDE S/A", "CAMED SAUDE"], "conjunto": false}},
+  "MAIRA SUELI SOUZA": {"idade_min": 1, "convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
+  "GEANNE CHRISTINA PINHEIRO": {"limite_convenio_dia": {"max": 1, "operadoras": ["UNIMED SEGUROS SAÚDE S/A", "CAMED SAUDE"], "conjunto": false, "pacientes": "todos"}},
   "FABIO SILVEIRA MATOS": {"convenios_nao": ["CASSI", "SULAMERICA", "AMIL"]},
   "THARIK MORENO BRANDÃO": {"convenios_so": ["SAUDE CAIXA", "TRT 5", "FACHESF", "GEAP", "PETROBRAS", "BRADESCO SAUDE", "BRADESCO OPERADORA", "CAMED SAUDE"]},
   "GABRIEL FERNANDO DULTRA BASTOS": {"idade_min": 2, "convenios_nao": ["CASSI", "CENTRAL NACIONAL UNIMED"]},
