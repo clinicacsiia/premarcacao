@@ -22,7 +22,8 @@
 --     (2) pula a trava de retorno recente para médica com `retorno_excecao`.
 --  D) Ativação: configs primeira_consulta_blocos, primeira_consulta_rn_dias e medico_restricoes (valores abaixo).
 --
--- NÃO decidido na reunião (nada configurado): convênios da Dra. Ludmila; limite conjunto ou individual de Seguros Unimed/Camed da Dra. Geanne (configurado INDIVIDUAL: "conjunto": false);
+-- Dra. Ludmila: SÓ PARTICULAR (decidido depois da reunião, em 16/12/2026; `so_particular` aplicado direto na config `medico_restricoes`).
+-- NÃO decidido na reunião (configurado pela proposta): limite conjunto ou individual de Seguros Unimed/Camed da Dra. Geanne (configurado INDIVIDUAL: "conjunto": false);
 -- idade de adulto da Dra. Geanne (configurado 18, a proposta do registro); marco inicial dos 10 dias do Dr. Alexandre (configurado: do dia da solicitação até a consulta).
 -- Nomes: "Junieva Guanaes" do registro = JUNIEVA GOMES do Klingo; "Camila Lessa" = CAMILA CARINE SANTOS LESSA DANTAS SILVA; "Maira" = MAIRA SUELI SOUZA (conferir com a clínica).
 --
@@ -223,7 +224,7 @@ insert into public.config (chave, valor) values
   ('primeira_consulta_blocos', '{"GEANNE CHRISTINA PINHEIRO": 1, "LIVIA NASCIMENTO SENA": 2, "LUDMILA MENDONÇA ROSAS CARNEIRO": {"blocos": 2, "consultas": [1472], "rn": true}}'),
   ('primeira_consulta_rn_dias', '28'),
   ('medico_restricoes', '{
-  "LUDMILA MENDONÇA ROSAS CARNEIRO": {"idade_primeira_max": 13, "idade_max": 16, "retorno_excecao": {"gratis_dias": 15, "pago_ate_dias": 30, "valor": 100}},
+  "LUDMILA MENDONÇA ROSAS CARNEIRO": {"idade_primeira_max": 13, "idade_max": 16, "so_particular": true, "retorno_excecao": {"gratis_dias": 15, "pago_ate_dias": 30, "valor": 100}},
   "ALEXANDRE MAGNO TEIXEIRA MEDEIROS": {"idade_max": 17, "antecedencia": {"dias": 10, "contem": "UNIMED", "exceto": ["UNIMED SEGUROS"]}},
   "LIVIA NASCIMENTO SENA": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
   "LINLEY NATHALIE TEIXEIRA ROCHA": {"convenios_nao": ["CENTRAL NACIONAL UNIMED", "PROMEDICA"]},
