@@ -592,6 +592,28 @@ await t('checar_medico: devolve os dias/turnos lotados de primeira consulta (e s
   const r2 = await checarMedico({ sb: fakeSb({ regra: PRIM }), api, modo: modo() }, b);
   assert.deepEqual(r2.corpo.lotados, []);
 });
+await t('primeira consulta de 1 bloco (Geanne): marca só 1 horário, grava `primeira` e respeita o limite por dia', async () => {
+  const UM = { bloqueia: false, primeira: true, blocos: 1 };
+  const sb = fakeSb({ regra: UM }), api = apiPar({ horarios: par('10:00', '10:20') });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true, JSON.stringify(r.corpo)); assert.ok(!r.corpo.hora2);
+  assert.equal(api.log.filter((l) => l[1] === '/agenda/horario').length, 1);
+  const g = gravou(sb)[0]; assert.equal(g.primeira, true); assert.ok(!g.voucher2);
+  const cheio = await marcarOuRemarcar({ sb: fakeSb({ regra: { ...UM, limite_dia: 2, lotados: [dia(5)] } }), api: apiPar({ horarios: par('10:00', '10:20') }), modo: modo() }, corpo(), 'ip', false);
+  assert.equal(cheio.corpo.motivo, 'primeira_lotada');
+});
+await t('quem não é primeira vez (sem "primeira") não grava `primeira`', async () => {
+  const sb = fakeSb(), api = apiPar({ horarios: par('10:00', '10:20') });
+  const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
+  assert.equal(r.corpo.ok, true); assert.ok(!('primeira' in gravou(sb)[0]));
+});
+await t('checar_medico com 1 bloco: devolve primeira, blocos 1 e os dias lotados (também no retorno recente)', async () => {
+  const api = fakeApi(), b = { ...corpo(), medico: 'Geanne Christina Pinheiro', consulta: 1132 };
+  const r = await checarMedico({ sb: fakeSb({ regra: { bloqueia: false, primeira: true, blocos: 1, limite_dia: 2, lotados: ['2027-01-05'] } }), api, modo: modo() }, b);
+  assert.equal(r.corpo.liberado, true); assert.equal(r.corpo.primeira, true); assert.equal(r.corpo.blocos, 1); assert.deepEqual(r.corpo.lotados, ['2027-01-05']);
+  const rr = await checarMedico({ sb: fakeSb({ regra: { bloqueia: true, motivo: 'retorno_recente', ultimo: '2026-12-01', liberada_a_partir: '2027-01-01', primeira: true, blocos: 1, lotados: ['2027-01-05'] } }), api, modo: modo() }, b);
+  assert.equal(rr.corpo.blocos, 1); assert.deepEqual(rr.corpo.lotados, ['2027-01-05']);
+});
 await t('consultas extras só da pré-marcação (config) liberam a marcação sem mexer nas especialidades do WhatsApp', async () => {
   const sb = fakeSb({ esps: [] }), orig = sb.from;
   sb.from = (tb) => tb === 'config' ? q({ valor: '{"416":"225120","1471":"225165"}' }) : orig(tb);
