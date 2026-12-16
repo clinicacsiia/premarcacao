@@ -193,11 +193,11 @@
   // Regra do(a) médico(a) escolhido(a) (vem do servidor, em checarMedico): primeira consulta = só horários com 2 blocos seguidos (`par`);
   // retorno recente = só a partir da data liberada; limite de primeiras consultas (por dia ou por turno, conforme a médica) = os horários dos dias/turnos lotados (`lotados`: AAAA-MM-DD = dia cheio; AAAA-MM-DD/M e /T = manhã ou tarde cheia) somem para quem é primeira vez. Vale só para o(a) médico(a) a que se refere.
   let regraMed = null;
-  const definirRegraMedico = (r) => { regraMed = r && (r.blocos === 2 || r.aPartirDe) ? r : null; };
+  const definirRegraMedico = (r) => { regraMed = r && (r.blocos === 2 || r.aPartirDe || r.primeira) ? r : null; };
   function montarDias(r, medico) {
     const rg = regraMed && medico && medico === regraMed.medico ? regraMed : null;
     const doMedico = r.slots.filter((x) => !medico || medico === 'qualquer' || x.profId === medico);
-    const todos = doMedico.filter((x) => !rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe) && !(rg.blocos === 2 && rg.lotados && (rg.lotados.includes(x.data) || rg.lotados.includes(x.data + (String(x.hora).slice(0, 5) < '12:00' ? '/M' : '/T')))))), por = new Map(); let bloqueadosPelaRegra = 0;
+    const todos = doMedico.filter((x) => !rg || ((rg.blocos !== 2 || x.par) && (!rg.aPartirDe || x.data >= rg.aPartirDe) && !((rg.primeira || rg.blocos === 2) && rg.lotados && (rg.lotados.includes(x.data) || rg.lotados.includes(x.data + (String(x.hora).slice(0, 5) < '12:00' ? '/M' : '/T')))))), por = new Map(); let bloqueadosPelaRegra = 0;
     for (const x of todos) { if (x.segurada) { bloqueadosPelaRegra++; continue; } if (!por.has(x.data)) por.set(x.data, []); por.get(x.data).push(x); }
     const dias = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([data, hs]) => ({ data, horarios: hs.sort((a, b) => a.min - b.min || a.profissional.localeCompare(b.profissional)) }));
     return { dias, bloqueadosPelaRegra, existentes: todos.length, filtradosPelaRegraMed: doMedico.length - todos.length };   // filtradosPelaRegraMed: horários do(a) médico(a) escondidos pela regra dele(a) (2 blocos, retorno recente, mês lotado)
@@ -269,7 +269,7 @@
     const dev = aparelho();
     if (!real() || !dev || !acesso || !medicoNome) return { verificado: false };
     const d = await chamarKlingo({ acao: 'checar_medico', token: dev, pessoa: acesso.pessoa || 'eu', consulta: pid(procId), medico: medicoNome }, false);
-    return d && d.ok === true && d.verificado === true ? { verificado: true, liberado: d.liberado !== false, mensagem: d.mensagem || '', blocos: d.blocos === 2 ? 2 : 1, aPartirDe: d.retorno_recente && /^\d{4}-\d{2}-\d{2}$/.test(d.a_partir_de || '') ? d.a_partir_de : '', ultimo: /^\d{4}-\d{2}-\d{2}$/.test(d.ultimo || '') ? d.ultimo : '', lotados: Array.isArray(d.lotados) ? d.lotados.filter((x) => /^\d{4}-\d{2}-\d{2}(\/[MT])?$/.test(x)) : [] } : { verificado: false };
+    return d && d.ok === true && d.verificado === true ? { verificado: true, liberado: d.liberado !== false, mensagem: d.mensagem || '', blocos: d.blocos === 2 ? 2 : 1, primeira: d.primeira === true || d.blocos === 2, aPartirDe: d.retorno_recente && /^\d{4}-\d{2}-\d{2}$/.test(d.a_partir_de || '') ? d.a_partir_de : '', ultimo: /^\d{4}-\d{2}-\d{2}$/.test(d.ultimo || '') ? d.ultimo : '', lotados: Array.isArray(d.lotados) ? d.lotados.filter((x) => /^\d{4}-\d{2}-\d{2}(\/[MT])?$/.test(x)) : [] } : { verificado: false };
   }
   async function marcarReal(dados, acesso, completando) {
     const dev = aparelho();
