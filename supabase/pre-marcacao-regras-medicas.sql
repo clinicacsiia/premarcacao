@@ -2,7 +2,7 @@
 -- APLICADO no banco em 16/12/2026 (migrações pre_marcacao_regras_medicas e pre_marcacao_regras_medicas_ativacao), depois de pre-marcacao-blocos-por-medica.sql; função de borda v1.7 publicada (versão 15 no Supabase); a tela sai com o PR.
 --
 -- ATENÇÃO (16/12/2026, depois das respostas da clínica): a função e o bloco de ativação (passo 4) abaixo já mostram o estado NOVO (Geanne com "pacientes": "todos" e sem a regra de adulto;
--- só Linley e Maira sem CNU/Promédica). No banco, essa mudança só entra com pre-marcacao-regras-medicas-respostas.sql (AINDA NÃO APLICADO).
+-- só Linley e Maira sem CNU/Promédica). No banco, essa mudança só entra com pre-marcacao-regras-medicas-respostas.sql (aplicado em 16/12/2026).
 --
 -- O que muda:
 --  A) Config nova `medico_restricoes` = JSON {"nome da médica": {regras}}. Regras aceitas (todas opcionais; idades em anos completos NA DATA DA CONSULTA):
