@@ -1,0 +1,937 @@
+{
+  "name": "Pré-marcação CSI (servidor no n8n)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "premarcacao/klingo",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://clinicacsiia.github.io"
+        }
+      },
+      "id": "ad7eca9d-7dd5-435a-af61-eeb6113a9e3e",
+      "name": "Webhook marcação (pre-marcacao-klingo)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        80
+      ],
+      "webhookId": "a3e18430-0f39-4111-a90c-4e9908b087c4"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "premarcacao/agenda",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://clinicacsiia.github.io"
+        }
+      },
+      "id": "f6c7f790-7d76-4037-a03b-13f21826fedc",
+      "name": "Webhook horários (teste-agenda-klingo)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        250
+      ],
+      "webhookId": "27c71706-c90e-464b-a1f8-2c507f2f3ad9"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "premarcacao/opcoes",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://clinicacsiia.github.io"
+        }
+      },
+      "id": "7538bd79-5f76-4d83-a0fb-b6e7b1fd6b2e",
+      "name": "Webhook opções (teste-opcoes-klingo)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        420
+      ],
+      "webhookId": "baf42c01-1eb5-4c8e-a509-43618f5daf0e"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "premarcacao/planos",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://clinicacsiia.github.io"
+        }
+      },
+      "id": "1f6acf76-8763-4a3f-a1dd-1eaec24faabc",
+      "name": "Webhook planos (teste-planos-klingo)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        590
+      ],
+      "webhookId": "bf8a461c-e1ac-43bf-aecf-49de7bc7bd50"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ===== CONFIGURAÇÃO (edite só aqui) =====\nconst CFG = {\n  SB_URL: \"https://nrvuynjwcgwpjdptkiay.supabase.co\",   // projeto Supabase \"webchat-atendimento\" (o banco continua lá)\n  ORIGENS: [\"https://clinicacsiia.github.io\"],            // quem pode chamar (o site da clínica)\n};\nconst MAPA = { \"Webhook marcação (pre-marcacao-klingo)\": \"klingo\", \"Webhook horários (teste-agenda-klingo)\": \"agenda\", \"Webhook opções (teste-opcoes-klingo)\": \"opcoes\", \"Webhook planos (teste-planos-klingo)\": \"planos\" };\n// ========================================\nconst sd = $getWorkflowStaticData(\"global\");\nconst w = $input.first().json;\nconst prog = MAPA[$prevNode.name] || \"klingo\";\nconst hd = w.headers || {};\nconst origem = hd[\"origin\"] || null;\nconst xs = String(hd[\"x-forwarded-for\"] || \"\").split(\",\");\nconst ip = String(hd[\"cf-connecting-ip\"] || hd[\"x-real-ip\"] || xs[xs.length - 1] || \"desconhecido\").trim();   // o começo de x-forwarded-for pode ser escrito pelo cliente: vale o IP da plataforma ou o ÚLTIMO item\nconst corpo = w.body === undefined ? null : w.body;\nlet tamanho = 0; try { tamanho = JSON.stringify(corpo).length; } catch (e) { tamanho = 0; }\nconst origemOk = !!origem && CFG.ORIGENS.includes(origem);\nconst cors_origem = origemOk ? origem : CFG.ORIGENS[0];\nconst base = { prog, entrada: { origem, ip, authorization: hd[\"authorization\"] || null, corpo, tamanho }, diario: [], t0: Date.now(), cfg: CFG, cors_origem };\nconst pronto = (status, resp) => [{ json: { done: true, status, corpo: resp, cors_origem } }];\n\nif (origemOk && prog !== \"klingo\") {\n  // limite por IP (a memória do n8n guarda as marcas): agenda 20/min; opções e planos 60/min\n  const limite = prog === \"agenda\" ? 20 : 60, agora = Date.now();\n  sd.rl = sd.rl || {};\n  if (Object.keys(sd.rl).length > 5000) sd.rl = {};\n  const k = prog + \"|\" + ip, marcas = (sd.rl[k] || []).filter((t) => t > agora - 60000);\n  if (marcas.length >= limite) return pronto(429, prog === \"agenda\" ? { ok: false, estado: \"limite\", motivo: \"muitas_consultas\" } : { ok: false, motivo: \"muitas_consultas\" });\n  marcas.push(agora); sd.rl[k] = marcas;\n  // cache curto (agenda 15 s, opções 30 s), igual ao das funções originais\n  let chave = null;\n  if (prog === \"opcoes\") chave = \"opcoes\";\n  else if (prog === \"agenda\") {\n    const c = corpo && typeof corpo === \"object\" ? corpo : {};\n    const consulta = Number(c.consulta), pagador = String(c.pagador == null ? \"\" : c.pagador).trim().slice(0, 80);\n    const janela = Math.min(Math.max(Number.isInteger(c.janela) ? Number(c.janela) : 0, 0), 12);\n    if (Number.isInteger(consulta) && consulta > 0 && pagador && !/[\\r\\n]/.test(pagador)) chave = `${consulta}|${pagador.toLowerCase()}|${janela}|${c.semFiltro === true ? \"sf\" : \"\"}`;\n  }\n  const e = chave && sd.cache ? sd.cache[chave] : null;\n  if (e && agora - e.t < e.ttl * 1000) return pronto(200, { ...e.corpo, cache: true });\n}\nreturn [{ json: base }];\n"
+      },
+      "id": "f6fc24d1-a64b-4a93-a345-d47c6bc94497",
+      "name": "Preparar entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        330,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// MOTOR: roda a lógica da função de servidor (portada) do começo; as chamadas já feitas vêm do diário. Na primeira chamada nova, pede ao n8n que a faça.\nconst estado = $input.first().json;\nif (estado.done) return [{ json: estado }];\nconst sd = $getWorkflowStaticData(\"global\");\nconst MAX_VOLTAS = 150;\nconst __r = await (async (DateNativo) => {\n  const T0 = estado.t0, cfg = estado.cfg, diario = estado.diario || [], prog = estado.prog;\n  class Date extends DateNativo { constructor(...a) { if (a.length === 0) super(T0); else super(...a); } static now() { return T0; } }   // o \"agora\" é o mesmo em todas as voltas\n  const AbortSignal = { timeout: () => undefined };   // o tempo limite é do nó HTTP\n  let cursor = 0, pend = null, divergiu = false, sinal;\n  const parou = new Promise((res) => { sinal = res; });\n  // ====== INFRA n8n: o \"motor\" roda de novo a cada volta do laço (replay); cada chamada externa vira uma entrada no diário ======\nconst assinar = (req) => {\n  const s = JSON.stringify(req.corpo === undefined ? null : req.corpo); let h = 5381;\n  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;\n  return `${req.alvo}|${req.metodo || \"\"}|${String(req.url || req.ms || \"\").slice(0, 200)}|${h}`;\n};\n// Devolve a resposta já guardada no diário; se for uma chamada nova, registra o pedido em `pend` e fica esperando para sempre\n// (o n8n faz a chamada e roda o motor de novo). Não lança exceção de propósito: os `catch` do código portado não podem engolir a suspensão.\nfunction io(req) {\n  req.sig = assinar(req);\n  if (cursor < diario.length) {\n    const e = diario[cursor++];\n    if (e.sig !== req.sig) { divergiu = true; sinal(); return new Promise(() => {}); }\n    return Promise.resolve(e.r);\n  }\n  pend = req; sinal();\n  return new Promise(() => {});\n}\nconst espera = (ms) => io({ alvo: \"espera\", metodo: \"WAIT\", ms: Math.min(Math.max(Number(ms) || 0, 0), 5000) });\n\nclass Resp {\n  constructor(status, texto, tipo) { this.status = status; this.ok = status >= 200 && status < 300; this._t = texto; this.headers = { get: (k) => (String(k).toLowerCase() === \"content-type\" ? (tipo || null) : null) }; }\n  async text() { return this._t; }\n}\n// \"fetch\" do Klingo: o n8n faz a chamada de verdade (nó HTTP com a credencial X-APP-TOKEN)\nconst fetchIO = async (url, init = {}) => {\n  const h = init.headers || {};\n  const sessao = /^Bearer (.+)$/.exec(String(h.Authorization || \"\"))?.[1];\n  const r = await io({ alvo: \"klingo\", metodo: init.method || \"GET\", url, corpo: init.body ? JSON.parse(init.body) : undefined, sessao });\n  if (r.erro) { const e = new Error(r.erro); e.name = r.erro === \"timeout\" ? \"TimeoutError\" : \"Error\"; throw e; }\n  return new Resp(r.status, r.texto, r.tipo);\n};\n\n// ---- mini cliente do Supabase (PostgREST) com a mesma interface que o código usa: rpc, from().select/eq/is/or/gte/limit/maybeSingle/insert/update/delete, auth.getUser\nconst SB_REST = () => cfg.SB_URL + \"/rest/v1\";\nfunction lerSb(r) {\n  if (r.erro) return { data: null, error: { code: \"REDE\", message: String(r.erro) } };\n  let j = null;\n  try { j = r.texto ? JSON.parse(r.texto) : null; } catch { j = r.texto; }\n  if (r.status >= 400) return { data: null, error: { code: String((j && j.code) || r.status), message: String((j && j.message) || \"erro\"), details: (j && j.details) || null, hint: (j && j.hint) || null } };\n  return { data: j, error: null };\n}\nclass Consulta {\n  constructor(t) { this.t = t; this.f = []; this.m = \"GET\"; this.cols = \"*\"; this.corpo = undefined; this.lim = null; this.cnt = false; this.ret = false; this.retCols = \"*\"; }\n  select(c = \"*\", o = {}) { const cols = String(c).replace(/\\s+/g, \"\"); if (this.m === \"GET\") { this.cols = cols; if (o && o.head) this.cnt = true; } else { this.ret = true; this.retCols = cols; } return this; }\n  eq(c, v) { this.f.push([c, \"eq\", v]); return this; }\n  neq(c, v) { this.f.push([c, \"neq\", v]); return this; }\n  is(c, v) { this.f.push([c, \"is\", v]); return this; }\n  gte(c, v) { this.f.push([c, \"gte\", v]); return this; }\n  or(s) { this.f.push([\"or\", null, s]); return this; }\n  limit(n) { this.lim = n; return this; }\n  insert(r) { this.m = \"POST\"; this.corpo = r; return this; }\n  update(r) { this.m = \"PATCH\"; this.corpo = r; return this; }\n  delete() { this.m = \"DELETE\"; return this; }\n  maybeSingle() { this.um = true; return this._exec(); }\n  then(res, rej) { return this._exec().then(res, rej); }\n  async _exec() {\n    const qs = [];\n    for (const [c, op, v] of this.f) qs.push(c === \"or\" ? \"or=\" + encodeURIComponent(\"(\" + v + \")\") : `${encodeURIComponent(c)}=${op}.${encodeURIComponent(String(v))}`);\n    const headers = { Accept: \"application/json\" };\n    if (this.m === \"GET\") {\n      qs.push(\"select=\" + encodeURIComponent(this.cols));\n      const lim = this.cnt ? 1000 : this.um ? 2 : this.lim;   // contagem: lê até 1000 linhas e conta (os limites usados aqui são bem menores)\n      if (lim) qs.push(\"limit=\" + lim);\n    } else {\n      headers.Prefer = this.m === \"POST\" ? \"return=minimal\" : (this.ret ? \"return=representation\" : \"return=minimal\");\n      if (this.ret && this.m !== \"POST\") qs.push(\"select=\" + encodeURIComponent(this.retCols));\n    }\n    const r = lerSb(await io({ alvo: \"sb\", metodo: this.m, url: `${SB_REST()}/${this.t}${qs.length ? \"?\" + qs.join(\"&\") : \"\"}`, corpo: this.corpo, headers }));\n    if (r.error) return { data: null, error: r.error, count: null };\n    if (this.m === \"GET\") {\n      const rows = Array.isArray(r.data) ? r.data : [];\n      if (this.cnt) return { data: null, error: null, count: rows.length };\n      if (this.um) return rows.length > 1 ? { data: null, error: { code: \"PGRST116\", message: \"mais de uma linha\" } } : { data: rows[0] ?? null, error: null };\n      return { data: rows, error: null };\n    }\n    return { data: this.ret ? (Array.isArray(r.data) ? r.data : []) : null, error: null };\n  }\n}\nconst criarSb = () => ({\n  rpc: async (n, a) => lerSb(await io({ alvo: \"sb\", metodo: \"POST\", url: `${SB_REST()}/rpc/${n}`, corpo: a ?? {}, headers: { Accept: \"application/json\" } })),\n  from: (t) => new Consulta(t),\n  auth: { getUser: async (jwt) => {\n    const r = await io({ alvo: \"auth\", metodo: \"GET\", url: cfg.SB_URL + \"/auth/v1/user\", sessao: jwt });\n    if (r.erro || r.status >= 400) return { data: { user: null }, error: { message: \"auth\" } };\n    try { return { data: { user: JSON.parse(r.texto) }, error: null }; } catch { return { data: { user: null }, error: { message: \"auth\" } }; }\n  } },\n});\n\n  // Cliente da API externa do Klingo usado pela página pública /agendamento/ (sem Deno: o `fetch` entra por parâmetro para testar com dados inventados).\n// Versão 1.0 — 13/11/2026. Próprio desta função (as outras têm a cópia compartilhada `klingo-api.ts`; esta precisa de mais rotas e fala com a internet aberta).\n//\n// Regras que este cliente cumpre (ver docs/klingo-api-externa/GUIA-COMPLETO.md):\n//  - NUNCA devolve nem registra o corpo de um erro do Klingo (pode ter CPF ou nome): só status, caminho e um tipo interno.\n//  - 429: espera e tenta de novo (até 2 vezes), avisando a cota global para pausar todo mundo.\n//  - Resposta HTML no lugar de JSON (403 de laudo, 429) é erro, nunca é lida como JSON.\n//  - Antes de cada chamada, pede uma ficha da cota global (`antes`).\n\nconst KLINGO_API = \"https://api-externa.klingo.app/api\";\n\n                                                                             \n                                                                                 \n\n                      \n                                                                                                                                       \n                                                                                                       \n\nclass KlingoErro extends Error {\n  status        ;\n  caminho        ;\n  tipo          ;\n  constructor(status        , caminho        , tipo           = \"outro\") {\n    super(`Klingo ${status} em ${caminho} (${tipo})`);\n    this.status = status;\n    this.caminho = caminho;\n    this.tipo = tipo;\n  }\n  /** Depois de um POST que cria algo, estes erros não dizem se o Klingo criou ou não: o resultado é INCERTO. */\n  get incerto() { return this.tipo === \"timeout\" || this.tipo === \"rede\" || this.tipo === \"servidor\" || this.tipo === \"html\" || this.tipo === \"limite\"; }\n}\n\n/** Olha o texto do erro SÓ para classificar; o texto nunca sai daqui. */\nfunction classificar(status        , texto        )           {\n  if (status === 429) return \"limite\";\n  if (/Plano .{0,80}inativ/i.test(texto)) return \"plano_inativo\";\n  if (/Plano n[ãa]o identificado/i.test(texto)) return \"plano_desconhecido\";\n  if (/Nenhum m[ée]dico credenciado/i.test(texto)) return \"sem_medico\";\n  if (/Hor[áa]rio j[áa] ocupado/i.test(texto)) return \"horario_ocupado\";\n  if (/j[áa] cancelado/i.test(texto)) return \"ja_cancelado\";\n  if (/PACIENTE_NAO_IDENTIFICADO/.test(texto)) return \"paciente_nao_identificado\";\n  if (/outra data/i.test(texto)) return \"outra_data\";\n  if (/^\\s*</.test(texto)) return \"html\";\n  if (status === 401) return \"nao_autorizado\";\n  if (status >= 500) return \"servidor\";\n  return \"outro\";\n}\n\n                      \n                              \n                                        \n                                          \n                \n                     \n                         \n  \n\n                       \n                                                                                 \n               \n               \n                              \n                         \n                                     \n                                                                                                                                                                      \n                                                                                   \n  \n\nconst texto = (v         )                => (v === null || v === undefined || v === \"\" ? null : String(v));\nconst HORA = /^\\d{2}:\\d{2}/;\n\n/** GET /agenda/horarios -> lista plana. Formato real (12/11/2026): `horarios` de cada dia é {\"2026-11-16|63|308|2|13:40\": \"13:40\"}. */\nfunction normalizarHorarios(resposta         )            {\n  const dias = (resposta                                   )?.horarios;\n  if (!Array.isArray(dias)) return [];\n  const saida            = [];\n  for (const dia of dias                             ) {\n    const prof = dia.profissional                                       ;\n    const uni = dia.unidade                                       ;\n    const base = {\n      data: String(dia.data ?? \"\"),\n      ordem_chegada: dia.ordem_chegada === true,\n      faixa_ordem_chegada: texto(dia.faixa_ordem_chegada),\n      procedimento: texto(dia.procedimento),\n      profissional: prof ? {\n        id: texto(prof.id), nome: texto(prof.nome), conselho: texto(prof.conselho), numero: texto(prof.numero),\n        uf: texto(prof.uf), subespecialidade: texto(prof.subespecialidade),\n      } : null,\n      unidade: uni ? { id: texto(uni.id), nome: texto(uni.nome), sigla: texto(uni.sigla) } : null,\n    };\n    const lista = dia.horarios;\n    const pares                          = [];\n    if (Array.isArray(lista)) {\n      for (const h of lista) {\n        if (typeof h === \"string\") pares.push([`${dia.id ?? dia.data}|${h}`, h]);\n        else if (h && typeof h === \"object\") {\n          const o = h                           ;\n          const hora = String(o.hora ?? o.horario ?? \"\");\n          if (HORA.test(hora)) pares.push([String(o.id ?? `${dia.id ?? dia.data}|${hora}`), hora]);\n        }\n      }\n    } else if (lista && typeof lista === \"object\") {\n      for (const [k, v] of Object.entries(lista                           )) {\n        if (typeof v === \"string\" && HORA.test(v)) pares.push([k, v]);\n        else if (typeof v === \"string\" && HORA.test(k)) pares.push([v, k]);\n        else if (v && typeof v === \"object\") {\n          const o = v                           ;\n          const hora = String(o.hora ?? o.horario ?? (HORA.test(k) ? k : \"\"));\n          if (HORA.test(hora)) pares.push([String(o.id ?? k), hora]);\n        }\n      }\n    }\n    for (const [id, hora] of pares) saida.push({ ...base, id, hora: hora.slice(0, 5) });\n  }\n  return saida.sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));\n}\n\n/** CPF com 11 dígitos e dígitos verificadores corretos (devolve só os dígitos). */\nfunction cpfValido(v         )                {\n  const d = String(v ?? \"\").replace(/\\D/g, \"\");\n  if (d.length !== 11 || /^(\\d)\\1{10}$/.test(d)) return null;\n  const dv = (n        ) => { let s = 0; for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };\n  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]) ? d : null;\n}\n\nconst dataIso = (v         )                => {\n  const s = String(v ?? \"\").trim(); const m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})/) ?? s.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/);\n  if (!m) return null;\n  const [a, b, c] = s.includes(\"/\") ? [m[3], m[2], m[1]] : [m[1], m[2], m[3]];\n  const d = new Date(`${a}-${b}-${c}T00:00:00Z`);\n  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== `${a}-${b}-${c}` ? null : `${a}-${b}-${c}`;\n};\n\n/** Chaves que NUNCA saem numa resposta pública de catálogo (cadastro de profissional pode trazer CPF e foto). */\nconst CHAVES_PESSOAIS = new Set([\"cpf\", \"rg\", \"foto\", \"email\", \"celular\", \"telefone\", \"docs\", \"contatos\"]);\nfunction limparCatalogo   (v   )    {\n  if (Array.isArray(v)) return v.map(limparCatalogo)                ;\n  if (v && typeof v === \"object\") {\n    const o                          = {};\n    for (const [k, x] of Object.entries(v                           )) if (!CHAVES_PESSOAIS.has(k.toLowerCase())) o[k] = limparCatalogo(x);\n    return o     ;\n  }\n  return v;\n}\n\nconst mascararCelular = (v         ) => { const d = String(v ?? \"\").replace(/\\D/g, \"\"); return d.length >= 8 ? `(••) •••••-${d.slice(-4)}` : null; };\nconst mascararEmail = (v         ) => { const s = String(v ?? \"\").trim(); const i = s.indexOf(\"@\"); return i > 0 ? `${s.slice(0, 1)}•••${s.slice(i)}` : null; };\n\n/** Cadastro do paciente para mostrar a ele mesmo: contatos mascarados; sem CPF, RG, mãe nem endereço. */\nfunction resumoCadastro(r         ) {\n  const o = (r ?? {})                           ;\n  const ct = (o.contatos ?? {})                           ;\n  const cv = (o.convenio ?? {})                           ;\n  const pl = (cv.plano ?? {})                           ;\n  return {\n    nome: texto(o.nome), nascimento: dataIso(o.dt_nasc), sexo: texto(o.sexo),\n    celular: mascararCelular(ct.celular), telefone: mascararCelular(ct.telefone), email: mascararEmail(ct.email),\n    convenio: texto(cv.nome), plano: texto(pl.nome ?? cv.plano_nome), plano_id: Number.isInteger(Number(cv.id_plano ?? pl.id)) ? Number(cv.id_plano ?? pl.id) || null : null,\n  };\n}\n\n/** Voucher enxuto (sem nome nem dado do paciente). */\nfunction resumoVoucher(v                                            ) {\n  const proc = v?.procedimento                                                , uni = v?.unidade                                       , rea = v?.realizador                                       ;\n  const reaProf = (rea?.profissional ?? rea)                                       ;\n  return {\n    id: v?.id === undefined || v?.id === null ? null : String(v.id), status: texto(v?.status), tipo: texto(v?.tipo), data: texto(v?.data), hora: texto(v?.hora)?.slice(0, 5) ?? null,\n    procedimento: typeof proc === \"object\" ? texto(proc?.descr) : texto(proc), procedimento_id: typeof proc === \"object\" && proc?.id !== undefined ? texto(proc.id) : null,\n    unidade: texto(uni?.nome), profissional: texto(reaProf?.nome), idExterno: texto(v?.id_externo),\n  };\n}\n\nclass KlingoApi {\n          appToken        ;\n          f         ;\n          o                                                                         ;\n  constructor(appToken        , f          = (u, i) => fetch(u, i), opcoes         = {}) {\n    this.appToken = appToken;\n    this.f = f;\n    this.o = { base: KLINGO_API, timeoutMs: 20_000, tentativas429: 2, ...opcoes };\n  }\n\n  /** Chamada genérica: o mesmo caminho para tudo, com cota, 429, HTML e erro sem corpo. */\n  async chamar             (metodo        , caminho        , o                                                                          = {})             {\n    if (!this.appToken) throw new KlingoErro(0, caminho, \"sem_token\");\n    const q = new URLSearchParams();\n    for (const [k, v] of Object.entries(o.query ?? {})) if (v !== undefined && v !== null && v !== \"\") q.set(k, String(v));\n    const headers                         = { \"X-APP-TOKEN\": this.appToken, Accept: \"application/json\" };\n    if (o.sessao) headers.Authorization = `Bearer ${o.sessao}`;\n    if (o.corpo !== undefined) headers[\"Content-Type\"] = \"application/json\";\n    const esperar = this.o.esperar ?? ((ms        ) => new Promise      ((r) => setTimeout(r, ms)));\n    for (let tentativa = 0; ; tentativa++) {\n      if (this.o.antes) await this.o.antes();\n      let res          ;\n      try {\n        res = await this.f(`${this.o.base}${caminho}${q.size ? `?${q}` : \"\"}`, {\n          method: metodo, headers, body: o.corpo === undefined ? undefined : JSON.stringify(o.corpo), signal: AbortSignal.timeout(o.timeoutMs ?? this.o.timeoutMs),\n        });\n      } catch (e) {\n        throw new KlingoErro(0, caminho, (e         )?.name === \"TimeoutError\" || (e         )?.name === \"AbortError\" ? \"timeout\" : \"rede\");\n      }\n      const t = await res.text().catch(() => \"\");\n      if (res.status === 429) {\n        if (this.o.aoLimite) await this.o.aoLimite();\n        if (tentativa < this.o.tentativas429) { await esperar(800 * 2 ** tentativa); continue; }\n        throw new KlingoErro(429, caminho, \"limite\");\n      }\n      if (!res.ok) throw new KlingoErro(res.status, caminho, classificar(res.status, t));\n      if (/^\\s*</.test(t) && /html/i.test(res.headers.get(\"content-type\") ?? \"html\")) throw new KlingoErro(res.status, caminho, \"html\");\n      try { return JSON.parse(t)     ; } catch { return t                ; }\n    }\n  }\n\n  versao() { return this.chamar        (\"GET\", \"/live\"); }\n  async horarios(p       , sessao         )                     { return normalizarHorarios(await this.chamar(\"GET\", \"/agenda/horarios\", { sessao, query: p })); }\n  pacientePorCpf(cpf        ) { return this.chamar                         (\"GET\", \"/paciente/cpf\", { query: { cpf } }); }\n\n  /** POST /externo/login. O id vai EXATAMENTE como o Klingo o devolveu: definitivo \"P123456\"; pré-cadastro o número puro (com P abre OUTRO paciente). */\n  async login(idLogin        )                                                            {\n    const r = await this.chamar                                                           (\"POST\", \"/externo/login\", { corpo: { id: String(idLogin) } });\n    if (!r?.access_token) throw new KlingoErro(0, \"/externo/login\", \"outro\");\n    return { token: r.access_token, user: r.user ?? {} };\n  }\n\n  /** POST /externo/register — cria um PRÉ-CADASTRO. A API não evita duplicar o mesmo CPF: quem chama trava por CPF antes. */\n  async registrar(p                                                                                                                 )                          {\n    const r = await this.chamar                          (\"POST\", \"/externo/register\", {\n      corpo: { paciente: { nome: p.nome, sexo: p.sexo, dt_nasc: p.nascimento, ...(p.mae ? { mae: p.mae } : {}), docs: { cpf: p.cpf },\n        contatos: { ...(p.celular ? { celular: p.celular } : {}), ...(p.email ? { email: p.email } : {}) } } },\n    });\n    const id = String(r?.id ?? \"\");\n    if (!/^\\d+$/.test(id)) throw new KlingoErro(200, \"/externo/register\", \"outro\");\n    return { id };\n  }\n}\n\n/**\n * Cota global (tabela klingo_cota no banco): pede 1 ficha antes de cada chamada ao Klingo. Versão da página pública: espera pouco\n * (no máximo ~`maxEsperaMs` por ficha e `maxTentativas` vezes) e desiste com erro \"limite\", para o tráfego aberto nunca segurar as rotinas internas.\n */\nfunction cotaGlobal(\n  rpc                                                                                 ,\n  o                                                                                            = {},\n) {\n  const esperar = o.esperar ?? ((ms        ) => new Promise      ((r) => setTimeout(r, ms)));\n  return async () => {\n    for (let i = 0; i < (o.maxTentativas ?? 4); i++) {\n      const { data } = await rpc(\"klingo_cota_pegar\", { p_n: 1 });\n      const d = (data ?? {})                                        ;\n      if (d.ok) return;\n      await esperar(Math.min(Math.max(Number(d.espera_ms ?? 1000), 50), o.maxEsperaMs ?? 2000));\n    }\n    throw new KlingoErro(0, \"cota\", \"limite\");\n  };\n}\n\n  // FLUXOGRAMA: entrada (POST JSON {\"acao\": \"marcar\" | \"remarcar\" | \"cancelar\" | \"cancelar_equipe\", ...} vindo do site da clínica; o paciente vai com o código do aparelho do acesso rápido, a equipe com o login do painel)\n//   -> validação (origem; tamanho; campos um a um; o modo \"ambiente de teste\" desligado; PIN destravado; CPF com dígito verificador; trava por IP/CPF do banco; antecedência e prazo de cancelamento)\n//   -> processamento (CPF e nascimento vêm do cadastro do acesso rápido, NUNCA do navegador; confere o paciente no Klingo antes e depois do login; regras da clínica; reserva e marca / cancela / remarca no Klingo)\n//   -> persistência (pre_marcacao_real + situação do pedido, pela função pre_marcacao_real_gravar)\n//   -> saída (JSON enxuto: nunca corpo de erro do Klingo, CPF nem token; nada de paciente vai para log)\n// Versão 1.7 — 16/12/2026 / Mudança: regras da reunião de 16/12/2026 (SQL pre-marcacao-regras-medicas.sql + pre-marcacao-blocos-por-medica.sql revisado): (1) a consulta que a regra da médica manda ocupar 2 horários SEMPRE (neuropediatra da Dra. Ludmila) pede 2 blocos também de quem não é primeira vez (antes só na primeira); (2) restrições por médica (config medico_restricoes: idade, convênio, só particular, antecedência de 10 dias dos planos Unimed, limite diário por convênio): quem não cumpre vai para a pré-marcação com aviso (regra_clinica), e o limite diário lotado devolve \"convenio_lotado\" (o paciente escolhe outro dia); (3) aviso do valor do retorno da Dra. Ludmila (até 15 dias sem custo; 16 a 30 dias R$ 100 na recepção; ela é a única que atende antes de 30 dias): \"checar_medico\" devolve `aviso` e \"marcar\" devolve `aviso_retorno` e grava no histórico do pedido; \"checar_medico\" aceita `pagador` para avaliar as regras de convênio. Sem o SQL/config, nada muda (erro na consulta das regras não derruba a marcação).\n// Versão 1.6 — 16/12/2026 / Mudança: quantos horários a PRIMEIRA consulta ocupa depende da médica (SQL pre-marcacao-blocos-por-medica.sql: Geanne 1, Lívia 2, Ludmila 2 só no neuropediatra ou no RN, senão 1). \"checar_medico\" devolve `primeira` e `blocos` (1 ou 2) e o limite por dia/turno (`lotados`) vale também com 1 bloco; \"marcar\" grava `primeira` no registro para o limite contar a marcação do site mesmo com 1 bloco.\n// Versão 1.5 — 14/12/2026 / Mudança: o limite de PRIMEIRAS consultas por médica passa de MENSAL para POR DIA ou POR TURNO (manhã/tarde), conforme a médica (config primeira_consulta_limites, SQL pre-marcacao-limite-primeira-dia.sql): \"checar_medico\" devolve `lotados` (dias AAAA-MM-DD cheios, ou AAAA-MM-DD/M e /T para manhã e tarde cheias) e \"marcar\" recusa o horário lotado com o motivo \"primeira_lotada\" (a conferência agora é feita aqui, em cima da lista `lotados`). Sem o SQL, nada muda.\n// Versão 1.4 — 14/12/2026 / Mudança: limite MENSAL de PRIMEIRAS consultas por médica (substituído pela 1.5).\n// Versão 1.3 — 07/12/2026 / Mudança: ação NOVA \"agendar_equipe\": o painel da equipe marca DE VERDADE no Klingo o horário escolhido, para o paciente do pedido (identidade pelo cadastro ligado ao pedido; não cria cadastro; avisa o motivo se não marcar). Precisa do SQL supabase/pre-marcacao-agendar-equipe-klingo.sql.\n// Versão 1.2 — 01/12/2026 / Mudança: CPF repetido no mesmo cadastro (a criança com o CPF do responsável, ou irmãos com o mesmo CPF) bloqueia a MARCAÇÃO direta com o aviso \"cpf_repetido\" (e com quem repete), para a pessoa atualizar o cadastro; remarcar e cancelar não são barrados.\n// Versão 1.1 — 01/12/2026 / Mudança: paciente NOVO (sem cadastro no Klingo): pergunta uma vez o sexo e o nome da mãe (salvar_dados), cria o PRÉ-CADASTRO no Klingo (mesmas travas da página pública: uma marca por CPF, teto diário) e marca; devolve primeira_vez. Criança com o CPF do responsável nunca é cadastrada (evita CPF repetido).\n// Versão 1.0 — 01/12/2026 / Mudança: função NOVA. Marca, remarca e cancela DE VERDADE no Klingo, só quando o administrador desliga o \"ambiente de teste\" no painel (config pre_marcacao_ambiente_teste = nao).\n//   Reaproveita o cliente do Klingo testado da função klingo-agendamento (api.ts) e a mesma trava do banco (klingo_agendamento_passar, cota global).\n// Publicar com verify_jwt=false (o paciente usa a chave pública; quem protege é o código do aparelho + PIN destravado e as travas do banco). A equipe (cancelar_equipe) é conferida por dentro: login do painel + papel ativo.\n// Secrets: KLINGO_APP_TOKEN (o mesmo das outras funções).\n\n\n\nconst ORIGENS = cfg.ORIGENS;\nconst MAX_CORPO = 16 * 1024;\nconst cors = (origem               )                         => ({\n  ...(origem && ORIGENS.includes(origem) ? { \"Access-Control-Allow-Origin\": origem, Vary: \"Origin\" } : {}),\n  \"Access-Control-Allow-Headers\": \"content-type, apikey, authorization, x-client-info\",\n  \"Access-Control-Allow-Methods\": \"POST, OPTIONS\",\n  \"Cache-Control\": \"no-store\",\n});\n\n                                                            \n// deno-lint-ignore no-explicit-any\n              \n                                                                                                                \n                                                                   \n                                                \n                                                                           \n\nconst ok = (corpo                          = {})    => ({ status: 200, corpo: { ok: true, ...corpo } });\nconst MSG                         = {\n  ambiente_teste: \"A marcação direta ainda não está ligada.\",\n  desligado: \"A marcação direta está temporariamente indisponível.\",\n  limite_servidor: \"Muitas tentativas. Aguarde um pouco e tente de novo.\",\n  limite: \"O sistema da clínica está muito ocupado. Tente de novo em alguns segundos.\",\n  indisponivel: \"O sistema de agenda não respondeu agora.\",\n  incerto: \"Não conseguimos confirmar se o horário foi marcado. Confira em “Acompanhar” antes de tentar de novo.\",\n  horario_ocupado: \"Este horário acabou de ser ocupado. Escolha outro.\",\n  antecedencia: \"Este horário está muito próximo para marcar pelo site.\",\n  prazo_cancelamento: \"Faltam menos horas do que o prazo para cancelar ou remarcar pelo site. Ligue para a clínica.\",\n  limite_remarcacoes: \"Este pedido já foi remarcado o máximo de vezes pelo site.\",\n  nao_confere: \"Os dados do cadastro (CPF e data de nascimento) não batem com o cadastro da clínica.\",\n  cpf_repetido: \"O CPF cadastrado aparece em mais de um cadastro. Cada pessoa precisa do próprio CPF.\",\n  sem_cpf: \"Falta o CPF no seu cadastro.\",\n  sem_cadastro_klingo: \"Você ainda não tem cadastro na clínica.\",\n  sem_cadastro_definitivo: \"O seu cadastro precisa ser conferido pela recepção.\",\n  sessao_nao_confere: \"Não foi possível confirmar o seu cadastro.\",\n  plano_nao_resolvido: \"Não foi possível usar este convênio ou plano na agenda.\",\n  convenio_inativo: \"Este convênio não está disponível para marcação agora.\",\n  remarcar_dupla: \"Esta primeira consulta ocupa 2 horários seguidos. Para mudar, cancele e marque de novo.\",\n  primeira_lotada: \"Para este dia/período, esta médica já atingiu o limite de primeiras consultas. Escolha outro dia ou período.\",\n  convenio_lotado: \"Para este dia, esta médica já atingiu o limite de pacientes deste convênio. Escolha outro dia.\",\n  sem_segundo_bloco: \"Este horário precisa de 2 blocos seguidos livres e o seguinte acabou de ser ocupado. Escolha outro.\",\n  fora_do_escopo: \"Esta consulta é agendada apenas pela equipe.\",\n  regra_clinica: \"Pela regra da clínica, este agendamento precisa ser feito pela equipe.\",\n  ja_tem_marcacao_horario: \"Você já tem uma marcação neste mesmo horário.\",\n  voucher_nao_encontrado: \"Não achamos esta marcação entre as suas marcações ativas.\",\n  pessoa_diferente: \"Esta marcação é de outra pessoa do cadastro.\",\n  precisa_dados_cadastro: \"Para criar o cadastro na clínica (só na primeira vez) precisamos de mais duas informações.\",\n  sem_cpf_proprio: \"A criança usa o CPF do responsável. A equipe faz o cadastro dela na clínica.\",\n  sem_celular: \"Falta o celular no cadastro do responsável.\",\n  dados_cadastro_invalidos: \"Confira o nome e a data de nascimento no cadastro.\",\n  limite_diario: \"Muitos cadastros novos hoje. A equipe faz o seu.\",\n  cadastro_em_andamento: \"O seu cadastro na clínica está sendo conferido. A equipe continua com você.\",\n  cadastro_recusado: \"Não foi possível criar o cadastro por aqui. A equipe faz com você.\",\n  cadastro_incerto: \"Não conseguimos confirmar se o cadastro foi criado. A equipe confere e continua com você.\",\n  bloqueado: \"Digite o seu PIN de novo para continuar.\",\n  sessao: \"Entre de novo com o seu acesso.\",\n  pedido_nao_encontrado: \"Não achei este pedido.\",\n  pedido_cancelado: \"O paciente cancelou este pedido.\",\n  ja_marcado_klingo: \"Este pedido já tem uma marcação ativa no Klingo. Cancele antes de marcar outra.\",\n  paciente_nao_identificado: \"Não achei o cadastro deste paciente no aplicativo (telefone e nome do pedido).\",\n  paciente_ambiguo: \"Mais de um cadastro do aplicativo combina com este pedido.\",\n  horario_passado: \"Este horário já passou.\",\n  dados_invalidos: \"Dados inválidos.\",\n  erro: \"Não foi possível concluir agora.\",\n};\n// Lista `lotados` do banco: \"AAAA-MM-DD\" = dia cheio; \"AAAA-MM-DD/M\" = manhã cheia; \"AAAA-MM-DD/T\" = tarde cheia (só valores válidos).\nfunction listaLotados(v         )           {\n  return Array.isArray(v) ? (v             ).map((d) => String(d)).filter((d) => /^\\d{4}-\\d{2}-\\d{2}(\\/[MT])?$/.test(d)).slice(0, 800) : [];\n}\nfunction horarioLotado(lot          , data        , hora        )          {\n  const turno = String(hora ?? \"\").slice(0, 5) < \"12:00\" ? \"M\" : \"T\";   // manhã = antes das 12:00\n  return lot.includes(data) || lot.includes(`${data}/${turno}`);\n}\n// Aviso específico de cada regra da clínica (substitui a frase genérica de regra_clinica).\nconst MSG_REGRA                         = {\n  primeira_consulta: \"Não encontramos atendimento recente seu com esta médica. Por isso, o seu pedido segue como pré-marcação: com ela, o primeiro agendamento é feito pela equipe, pelo WhatsApp. Preencha tudo certinho, confirme e envie a mensagem pelo WhatsApp: a equipe responde por lá para confirmar o horário. As próximas consultas você marca direto por aqui, sem precisar da equipe.\",\n  retorno_recente: \"Você já foi atendido nesta especialidade há pouco tempo, então o seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe responde por lá para confirmar.\",\n};\n// Restrições por médica (SQL medico_restricoes_checar): texto para o paciente. `curta` = sem a frase final da pré-marcação (a tela já avisa).\n                                                                                                                                                                                                                          \n                                                                                                                               \nconst capital = (v         ) => String(v ?? \"\").toLowerCase().replace(/(^|[\\s/(-])(\\p{L})/gu, (_m, a        , b        ) => a + b.toUpperCase()).trim();\nconst dataBR = (iso         ) => String(iso ?? \"\").slice(0, 10).split(\"-\").reverse().join(\"/\");\nconst anos = (n        ) => `${n} ${n === 1 ? \"ano\" : \"anos\"}`;\nconst SEGUE_PRE = \" O seu pedido segue como pré-marcação: preencha tudo certinho, confirme e envie a mensagem pelo WhatsApp; a equipe responde por lá para confirmar o horário.\";\nfunction textoRestricao(r           , curta = false)         {\n  const op = capital(r.operadora) || \"escolhido\";\n  let t        ;\n  switch (r.motivo) {\n    case \"idade\": {\n      const min = r.min ?? null, max = r.max ?? null;\n      const faixa = min !== null && max !== null ? `de ${min} a ${max} anos` : max !== null ? `até ${anos(max)}` : `a partir de ${anos(min ?? 0)}`;\n      t = r.primeira && max !== null ? `Pela regra da clínica, a primeira consulta com esta médica é para pacientes ${faixa}.` : `Pela regra da clínica, esta médica atende pacientes ${faixa}.`; break;\n    }\n    case \"adulto_particular\": t = `Pela regra da clínica, esta médica atende adultos (a partir de ${anos(Number(r.a_partir_de ?? 18))}) somente no particular.`; break;\n    case \"so_particular\": t = \"Pela regra da clínica, esta médica atende somente particular.\"; break;\n    case \"convenio_nao_atendido\": t = `Pela regra da clínica, esta médica não atende o convênio ${op}.`; break;\n    case \"convenio_fora_da_lista\": t = `Pela regra da clínica, esta médica atende só alguns convênios, e o ${op} não está entre eles.`; break;\n    case \"antecedencia\": t = `Para o convênio ${op}, a autorização prévia precisa de pelo menos ${Number(r.dias ?? 10)} dias de antecedência${r.liberada_a_partir ? ` (a partir de ${dataBR(r.liberada_a_partir)})` : \"\"}.`; break;\n    default: t = MSG.regra_clinica;\n  }\n  return curta ? t : t + SEGUE_PRE;\n}\n/** Aviso (não barra) do retorno da médica que atende antes de 30 dias. */\nfunction textoAviso(a                                 )         {\n  if (a.tipo === \"retorno_gratis\") return `Retorno em até ${Number(a.gratis_dias ?? 15)} dias da última consulta com esta médica: sem custo.`;\n  if (a.tipo === \"retorno_pago\") return `Retorno de ${Number(a.de ?? 16)} a ${Number(a.ate ?? 30)} dias da última consulta com esta médica: cobrança de R$ ${Number(a.valor ?? 100).toFixed(2).replace(\".\", \",\")}, feita na recepção.`;\n  return \"\";\n}\n/** Consulta as restrições da médica (só leitura). Falha ou função ausente NÃO derruba a marcação (segue sem as restrições). */\nasync function restricoes(c     , cpf        , nasc        , medico        , pagador               , data               , primeira         )                     {\n  try {\n    const { data: d, error } = await c.sb.rpc(\"medico_restricoes_checar\", { p_cpf: cpf, p_nasc: nasc, p_medico: medico, p_pagador: pagador ?? \"\", p_data: data, p_primeira: primeira });\n    if (error || !d || typeof d !== \"object\") { if (error) console.error(\"restricoes_erro\"); return { bloqueia: false }; }\n    return d             ;\n  } catch { return { bloqueia: false }; }\n}\nconst nega = (motivo        , extra                          = {}, status = 200)    => ({ status, corpo: { ok: false, motivo, mensagem: MSG[motivo] ?? MSG.erro, ...extra } });\nconst invalido = (campo        )    => nega(\"dados_invalidos\", { campo }, 400);\nconst ehR = (x         )         => !!x && typeof x === \"object\" && \"corpo\" in (x          ) && \"status\" in (x          );\n\n/** Erro do Klingo -> resposta (só o tipo; o corpo do Klingo nunca sai). */\nfunction traduzir(e         )    {\n  if (e instanceof KlingoErro) {\n    console.error(\"klingo_erro\", e.status, e.caminho, e.tipo);   // só status, rota e tipo (sem corpo nem dado de paciente): para achar a causa de \"não respondeu\"\n    if (e.tipo === \"limite\") return nega(\"limite\", {}, 429);\n    if (e.tipo === \"horario_ocupado\" || e.tipo === \"sem_medico\" || e.tipo === \"outra_data\") return nega(\"horario_ocupado\");\n    if (e.tipo === \"plano_inativo\" || e.tipo === \"plano_desconhecido\") return nega(\"plano_nao_resolvido\");\n    return nega(\"indisponivel\", {}, 502);\n  }\n  return nega(\"erro\", {}, 500);\n}\n\n// ----------------------------------------------------------------------------------------------------------------------------- entradas\nconst curto = (v         , max        , min = 1)                => { const s = String(v ?? \"\").trim(); return s.length >= min && s.length <= max && !/[\\u0000-\\u001f\\u007f]/.test(s) ? s : null; };\nconst protocoloDe = (v         )                => { const s = String(v ?? \"\").trim().toUpperCase(); return /^[A-Z0-9-]{6,40}$/.test(s) ? s : null; };\nconst chaveDe = (v         )                => { const s = String(v ?? \"\").trim(); return s.length >= 16 && s.length <= 80 && !/[\\u0000-\\u001f\\u007f]/.test(s) ? s : null; };\nconst inteiro = (v         )                => { const n = Number(v); return Number.isInteger(n) && n > 0 && n < 1_000_000_000 ? n : null; };\nfunction slotDe(v         )                                                                                 {\n  const o = (v ?? {})                           ;\n  const data = dataIso(o.data), hora = String(o.hora ?? \"\").slice(0, 5), profissionalId = String(o.profissionalId ?? \"\").trim();\n  if (!data || !/^\\d{2}:\\d{2}$/.test(hora) || !/^\\d{1,9}$/.test(profissionalId)) return null;\n  return { data, hora, profissionalId, unidade: String(o.unidade ?? \"\").slice(0, 120) };\n}\n/** Início do horário em milissegundos. A Bahia é UTC-3 o ano todo (sem horário de verão). */\nconst quandoMs = (data        , hora        )         => { const [y, m, d] = data.split(\"-\").map(Number), [H, M] = hora.split(\":\").map(Number); return Date.UTC(y, m - 1, d, H + 3, M); };\nconst norm = (s         ) => String(s ?? \"\").normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").toUpperCase().replace(/[^A-Z0-9 ]/g, \" \").replace(/\\s+/g, \" \").trim();\n\n// ----------------------------------------------------------------------------------------------------------------------------- Klingo\nconst dia10 = (v         )          => ({ ...v, data: v.data ? String(v.data).slice(0, 10) : null });   // o Klingo pode mandar a data com hora junto\nasync function vouchersAtivos(c     , sessao        )                                          {\n  const l = await c.api.chamar         (\"GET\", \"/vouchers\", { sessao });\n  return Array.isArray(l) ? l                                   : [];\n}\n\n/** Confere o paciente no Klingo (CPF + nascimento) e abre a sessão dele. Nunca segue com identidade duvidosa. */\nasync function abrirSessao(c     , cpf        , nasc        )                      {\n  let pac                                 = null;\n  try { pac = (await c.api.pacientePorCpf(cpf))                                  ; } catch (e) { if (!(e instanceof KlingoErro && e.tipo === \"paciente_nao_identificado\")) return traduzir(e); }\n  let idLogin        , tipo                       = \"definitivo\";\n  if (pac && pac.id !== undefined && pac.id !== null && pac.id !== \"\") {\n    if (dataIso(pac.dt_nasc) !== nasc) return nega(\"nao_confere\");\n    const id = String(pac.id);\n    if (!/^P\\d+$/.test(id)) return nega(\"sem_cadastro_definitivo\");\n    idLogin = id;\n  } else {   // quem só tem pré-cadastro não aparece na busca por CPF: o id fica no nosso banco, ligado a CPF + nascimento\n    const { data: chave } = await c.sb.rpc(\"klingo_hash\", { p_texto: `${cpf}|${nasc}` });\n    const { data } = typeof chave === \"string\" ? await c.sb.from(\"klingo_identidade\").select(\"klingo_id\").eq(\"chave\", chave).eq(\"tipo\", \"pre\").maybeSingle() : { data: null };\n    const kid = (data                                       )?.klingo_id;\n    if (!kid || !/^\\d+$/.test(kid)) return nega(\"sem_cadastro_klingo\");\n    idLogin = kid; tipo = \"pre\";\n  }\n  try {\n    const { token, user } = await c.api.login(idLogin);\n    if (String(user.id ?? \"\") !== idLogin || dataIso(user.nascimento) !== nasc) return nega(\"sessao_nao_confere\");\n    if (tipo === \"pre\" && user.id_paciente) return nega(\"sessao_nao_confere\");\n    return { token, id: idLogin, user };\n  } catch (e) { return traduzir(e); }\n}\n\n/** reservar -> marcar. Se o resultado for incerto, reconcilia pelas marcações ativas (id_externo); se não achar, INCERTO (nunca marca de novo sozinho). */\nasync function marcarNoKlingo(c     , sessao        , corpo                         , remarcacao               , idExterno        )                                    {\n  let reserva                = null;\n  try {\n    const r = await c.api.chamar                          (\"POST\", \"/agenda/reservar\", { sessao, corpo });\n    reserva = r?.id !== undefined && r?.id !== null ? String(r.id) : null;\n  } catch (e) { return traduzir(e); }\n  const soltar = async () => { if (reserva) await c.api.chamar(\"DELETE\", \"/agenda/reservar\", { sessao, corpo: { id: Number(reserva) } }).catch(() => {}); };\n  const reconciliar = async ()                                       => {\n    try { const a = (await vouchersAtivos(c, sessao)).map(resumoVoucher).find((v) => v.idExterno === idExterno); if (a?.id) return { voucher: a }; } catch { /* segue incerto */ }\n    return null;\n  };\n  try {\n    const v = await c.api.chamar                         (\"POST\", \"/agenda/horario\", { sessao, corpo: { ...corpo, ...(remarcacao ? { remarcacao: Number(remarcacao) } : {}) }, timeoutMs: 25_000 });\n    const voucher = resumoVoucher((v                                         )?.voucher ?? v);\n    if (!voucher.id) return (await reconciliar()) ?? nega(\"incerto\", {}, 502);\n    return { voucher };\n  } catch (e) {\n    if (e instanceof KlingoErro && e.tipo === \"horario_ocupado\") { await soltar(); return nega(\"horario_ocupado\"); }\n    if (e instanceof KlingoErro && !e.incerto) { await soltar(); return traduzir(e); }\n    return (await reconciliar()) ?? nega(\"incerto\", {}, 502);\n  }\n}\n\n/** Cancela um voucher que JÁ foi conferido como sendo da sessão. */\nasync function cancelarNoKlingo(c     , sessao        , voucher        )             {\n  try { await c.api.chamar(\"DELETE\", \"/voucher\", { sessao, corpo: { id: voucher } }); } catch (e) {\n    if (e instanceof KlingoErro && e.tipo === \"ja_cancelado\") return ok({ cancelado: voucher, ja_estava: true });\n    if (e instanceof KlingoErro && e.incerto) {   // o Klingo pode ter cancelado: confere pela lista\n      try { if (!(await vouchersAtivos(c, sessao)).some((x) => String(x.id) === voucher)) return ok({ cancelado: voucher, reconciliado: true }); } catch { /* continua incerto */ }\n      return nega(\"incerto\", {}, 502);\n    }\n    return traduzir(e);\n  }\n  return ok({ cancelado: voucher });\n}\n\n/** Segundo bloco de uma primeira consulta (voucher2): cancela junto com o primeiro. Sem voucher2, ou já cancelado no Klingo, não há o que fazer. */\nasync function cancelarSegundo(c     , sessao        , real                                , meus           )             {\n  const v2 = real?.voucher2 ? String(real.voucher2) : null;\n  if (!v2 || !meus.some((v) => v.id === v2)) return ok({});\n  return await cancelarNoKlingo(c, sessao, v2);\n}\n\nasync function gravar(c     , dados                         ) {\n  const { error } = await c.sb.rpc(\"pre_marcacao_real_gravar\", { p: dados });\n  return !error;\n}\n\n/** Consulta -> especialidade (CBOS) liberada para a API. Além das liberadas no cadastro (klingo_especialidade, compartilhado com o chat do WhatsApp),\n *  vale a lista só da pré-marcação (config pre_marcacao_consultas_extra = {\"id da consulta\": \"CBOS\"}), que não mexe no chat. */\nasync function especialidadeLiberada(c     , consulta        )                                   {\n  const { data: esps } = await c.sb.from(\"klingo_especialidade\").select(\"cbos, procedimentos\").eq(\"liberada_api\", true);\n  const esp = ((esps ?? [])                                                    ).find((e) => Array.isArray(e.procedimentos) && e.procedimentos.includes(consulta));\n  if (esp) return esp;\n  const { data: cf } = await c.sb.from(\"config\").select(\"valor\").eq(\"chave\", \"pre_marcacao_consultas_extra\").maybeSingle();\n  try {\n    const m = JSON.parse(String((cf                             )?.valor ?? \"{}\"))                           ;\n    const cbos = String(m[String(consulta)] ?? \"\").trim();\n    return /^\\d{4,8}$/.test(cbos) ? { cbos } : null;\n  } catch { return null; }\n}\n/** O bloco logo depois do horário escolhido (mesma médica, unidade e dia), a no máximo 30 min de distância. Sem ele, não é \"2 blocos seguidos\". */\nfunction proximoBloco(lista           , h         )                      {\n  const min = (x        ) => { const [a, b] = x.split(\":\").map(Number); return a * 60 + b; };\n  const un = (x         ) => norm(x.unidade?.nome ?? x.unidade?.sigla);\n  return lista\n    .filter((x) => x.data === h.data && String(x.profissional?.id ?? \"\") === String(h.profissional?.id ?? \"\") && un(x) === un(h) && min(x.hora) > min(h.hora) && min(x.hora) - min(h.hora) <= 30)\n    .sort((a, b) => min(a.hora) - min(b.hora))[0];\n}\n\n// ----------------------------------------------------------------------------------------------------------------------------- paciente\n                                                                                                                                                                                                                                                                 \nasync function identidade(c     , b                         )                                                       {\n  const token = curto(b.token, 200, 8), pessoa = b.pessoa === undefined || b.pessoa === null || b.pessoa === \"\" ? \"eu\" : curto(b.pessoa, 40);\n  if (!token) return invalido(\"token\");\n  if (!pessoa) return invalido(\"pessoa\");\n  const { data, error } = await c.sb.rpc(\"pre_marcacao_identidade\", { p_token: token, p_pessoa: pessoa });\n  if (error || !data || typeof data !== \"object\") return nega(\"erro\", {}, 500);\n  const d = data                           ;\n  if (d.ok !== true) { const e = String(d.erro ?? \"\"); return nega(e === \"bloqueado\" ? \"bloqueado\" : e === \"indisponivel\" ? \"desligado\" : \"sessao\", {}, e === \"bloqueado\" || e === \"sessao\" ? 401 : 200); }\n  const cpf = cpfValido(d.cpf), nasc = dataIso(d.nascimento);\n  if (!cpf) return nega(\"sem_cpf\");\n  if (!nasc) return nega(\"nao_confere\");\n  return { idt: d                  , cpf, nasc };\n}\n\nasync function passar(c     , ip        , acao        , cpf               )                    {\n  try {\n    const { data, error } = await c.sb.rpc(\"klingo_agendamento_passar\", { p_ip: ip, p_acao: acao, p_cpf: cpf });\n    if (error || !data || typeof data !== \"object\") return nega(\"erro\", {}, 503);   // na dúvida, NÃO libera\n    const d = data                                                  ;\n    if (d.ok !== true) { const desligado = d.motivo === \"desligado\" || d.motivo === \"escrita_desligada\"; return nega(desligado ? \"desligado\" : \"limite_servidor\", {}, desligado ? 503 : 429); }\n    c.evento = d.id;\n    return null;\n  } catch { return nega(\"erro\", {}, 503); }\n}\n\n// ----------------------------------------------------------------------------------------------------------------------------- paciente NOVO (sem cadastro no Klingo)\nconst MAX_PRE_DIA = 40;   // teto diário de pré-cadastros novos, o mesmo da página pública (conta junto)\nconst OPERACAO_PAGINA = \"00000000-0000-4000-8000-0000000a9e11\";\nconst hojeBahia = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);\n\n/** Cria o PRÉ-CADASTRO no Klingo e abre a sessão dele. A API do Klingo aceita registrar o mesmo CPF duas vezes: por isso a marca por CPF (índice único) vem ANTES. Resposta perdida: a marca fica e nunca se registra de novo. */\nasync function cadastrarNovo(c     , idt     , cpf        , nasc        )                      {\n  if (idt.cpf_compartilhado) return nega(\"sem_cpf_proprio\");   // criança com o CPF do responsável: criar repetiria o CPF dele no Klingo\n  const sexo = String(idt.sexo ?? \"\").toUpperCase();\n  if (sexo !== \"M\" && sexo !== \"F\") return nega(\"precisa_dados_cadastro\", { faltam: [\"sexo\", \"mae\"] });\n  const nome = curto(idt.nome, 100, 5);\n  if (!nome || !/^\\S+\\s+\\S+/.test(nome) || /[<>{}\\\\]/.test(nome) || nasc > hojeBahia() || nasc < \"1900-01-01\") return nega(\"dados_cadastro_invalidos\");\n  const celular = String(idt.telefone ?? \"\").replace(/\\D/g, \"\").replace(/^55(?=\\d{10,11}$)/, \"\");\n  if (!/^\\d{10,11}$/.test(celular)) return nega(\"sem_celular\");\n  const email = idt.email && String(idt.email).length <= 120 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(idt.email)) ? String(idt.email) : \"\";\n  const mae = idt.mae && curto(idt.mae, 100, 3) && !/[<>{}\\\\]/.test(String(idt.mae)) ? String(idt.mae).trim() : \"\";\n\n  const desde = new Date(Date.now() - 86_400_000).toISOString();\n  const { count } = await c.sb.from(\"klingo_identidade\").select(\"id\", { count: \"exact\", head: true }).eq(\"tipo\", \"pre\").or(`criado_pela_operacao.is.null,criado_pela_operacao.eq.${OPERACAO_PAGINA}`).gte(\"conferido_em\", desde);\n  if ((count ?? 0) >= MAX_PRE_DIA) return nega(\"limite_diario\");\n\n  const { data: chave } = await c.sb.rpc(\"klingo_hash\", { p_texto: `${cpf}|${nasc}` }), { data: cpfHash } = await c.sb.rpc(\"klingo_hash\", { p_texto: cpf });\n  if (typeof chave !== \"string\" || typeof cpfHash !== \"string\") return nega(\"erro\", {}, 500);\n  const { error: eMarca } = await c.sb.from(\"klingo_identidade\").insert({ chave, cpf_hash: cpfHash, tipo: \"pre\", klingo_id: null, situacao: \"pre_cadastro\" });\n  if (eMarca) {\n    if ((eMarca                     ).code !== \"23505\") return nega(\"erro\", {}, 500);\n    const { data: ex } = await c.sb.from(\"klingo_identidade\").select(\"chave\").eq(\"cpf_hash\", cpfHash).eq(\"tipo\", \"pre\").limit(1).maybeSingle();\n    if (ex) return nega((ex                      ).chave === chave ? \"cadastro_em_andamento\" : \"cadastro_recusado\");   // outro nascimento para o mesmo CPF: nunca cria um segundo\n    // Sem marca de pré-cadastro: a chave já existe por causa da conferência (\"nao_encontrado\": o Klingo não achou esta pessoa, sem id e sem tipo).\n    // Essa linha é só um registro de consulta; a pessoa continua sem cadastro. Assume a linha como a marca (só se ainda estiver assim: \"divergente\" fica com a equipe).\n    const { data: tomada, error: eTomar } = await c.sb.from(\"klingo_identidade\").update({ tipo: \"pre\", situacao: \"pre_cadastro\", conferido_em: new Date().toISOString() })\n      .eq(\"chave\", chave).eq(\"situacao\", \"nao_encontrado\").is(\"tipo\", null).is(\"klingo_id\", null).select(\"chave\");\n    if (eTomar || !Array.isArray(tomada) || tomada.length !== 1) return nega(\"cadastro_recusado\");\n  }\n  let novoId        ;\n  try {\n    novoId = (await c.api.registrar({ nome, sexo, nascimento: nasc, cpf, celular, ...(email ? { email } : {}), ...(mae ? { mae } : {}) })).id;\n  } catch (e) {\n    if (e instanceof KlingoErro && e.incerto) return nega(\"cadastro_incerto\");   // pode ter criado: a marca FICA e a equipe confere\n    await c.sb.from(\"klingo_identidade\").delete().eq(\"chave\", chave).eq(\"tipo\", \"pre\").is(\"klingo_id\", null);   // o Klingo recusou: solta a marca\n    return nega(\"cadastro_recusado\");\n  }\n  const { error: eGrava } = await c.sb.rpc(\"klingo_pre_gravar\", { p_op: OPERACAO_PAGINA, p_cpf: cpf, p_nasc: nasc, p_klingo_id: novoId });\n  if (eGrava) return nega(\"cadastro_incerto\");   // criado no Klingo, mas o id não foi guardado: a marca fica para a equipe acertar\n  try {\n    const { token, user } = await c.api.login(novoId);\n    if (String(user.id ?? \"\") !== novoId || dataIso(user.nascimento) !== nasc || user.id_paciente) return nega(\"sessao_nao_confere\");\n    return { token, id: novoId, user };\n  } catch (e) { return traduzir(e); }   // o cadastro já existe (a próxima tentativa o acha pela marca)\n}\n\n/** Guarda o sexo e o nome da mãe no cadastro do acesso rápido (uma vez; depois não pergunta de novo). */\nasync function salvarDados(c     , b                         , ip        )             {\n  const token = curto(b.token, 200, 8), pessoa = b.pessoa === undefined || b.pessoa === null || b.pessoa === \"\" ? \"eu\" : curto(b.pessoa, 40);\n  const sexo = String(b.sexo ?? \"\").toUpperCase(), mae = String(b.mae ?? \"\").trim();\n  if (!token) return invalido(\"token\"); if (!pessoa) return invalido(\"pessoa\");\n  if (sexo !== \"M\" && sexo !== \"F\") return invalido(\"sexo\");\n  if (mae && (mae.length < 3 || mae.length > 100 || /[<>{}\\\\\\u0000-\\u001f]/.test(mae))) return invalido(\"mae\");\n  const bloq = await passar(c, ip, \"salvar_dados\", null); if (bloq) return bloq;\n  const { data, error } = await c.sb.rpc(\"pre_marcacao_dados_salvar\", { p_token: token, p_pessoa: pessoa, p_sexo: sexo, p_mae: mae });\n  if (error || !data || typeof data !== \"object\") return nega(\"erro\", {}, 500);\n  const d = data                                   ;\n  if (d.ok === true) return ok({});\n  if (d.erro === \"bloqueado\") return nega(\"bloqueado\", {}, 401);\n  if (d.erro === \"sexo\" || d.erro === \"mae\") return invalido(d.erro);\n  return nega(d.erro === \"pessoa\" ? \"pessoa_diferente\" : \"sessao\", {}, d.erro === \"pessoa\" ? 200 : 401);\n}\n\nasync function realDe(c     , protocolo        , chave        ) {\n  const { data } = await c.sb.from(\"pre_marcacao_real\").select(\"*\").eq(\"protocolo\", protocolo).eq(\"chave_cliente\", chave).maybeSingle();\n  return data                                  ;\n}\n\nasync function marcarOuRemarcar(c     , b                         , ip        , remarcar         )             {\n  if (c.modo.teste !== false) return nega(\"ambiente_teste\");\n  const protocolo = protocoloDe(b.protocolo), chave = chaveDe(b.chave), consulta = inteiro(b.consulta), pagador = curto(b.pagador, 80), slot = slotDe(b.slot);\n  if (!protocolo) return invalido(\"protocolo\"); if (!chave) return invalido(\"chave\"); if (!consulta) return invalido(\"consulta\"); if (!pagador) return invalido(\"pagador\"); if (!slot) return invalido(\"slot\");\n  const quando = quandoMs(slot.data, slot.hora);\n  if (quando < Date.now() + c.modo.antecedencia_horas * 3_600_000) return nega(\"antecedencia\");\n\n  const i = await identidade(c, b); if (ehR(i)) return i;\n  const { idt, cpf, nasc } = i;\n  if (!remarcar && idt.repetido_com) return nega(\"cpf_repetido\", { com: String(idt.repetido_com) });   // o mesmo CPF em duas pessoas do cadastro: o Klingo devolveria o cadastro errado; a pessoa atualiza o CPF antes\n  const bloq = await passar(c, ip, remarcar ? \"remarcar\" : \"marcar\", cpf); if (bloq) return bloq;\n\n  const real = await realDe(c, protocolo, chave);\n  if (real && (String(real.titular_id ?? \"\") !== String(idt.titular_id ?? \"\") || String(real.filho_id ?? \"\") !== String(idt.filho_id ?? \"\"))) return nega(\"pessoa_diferente\");\n  if (remarcar) {\n    if (!real || real.estado !== \"marcado\") return nega(\"voucher_nao_encontrado\");\n    if (Number(real.remarcacoes ?? 0) >= c.modo.max_remarcacoes) return nega(\"limite_remarcacoes\");\n  }\n\n  // consulta -> especialidade liberada na API (as demais são só da equipe)\n  const esp = await especialidadeLiberada(c, consulta);\n  if (!esp) return nega(\"fora_do_escopo\");\n  if (remarcar && real?.voucher2) return nega(\"remarcar_dupla\");   // primeira consulta de 2 blocos: para mudar, cancela e marca de novo\n  const { data: ativo } = await c.sb.rpc(\"convenio_ativo\", { p_operadora: pagador });\n  if (ativo === false) return nega(\"convenio_inativo\");\n\n  // quem é no Klingo: já cadastrado (sessão) ou NOVO (sem cadastro: só vira cadastro depois de tudo conferido, logo abaixo)\n  let s                = null, novo = false;\n  const s0 = await abrirSessao(c, cpf, nasc);\n  if (ehR(s0)) {\n    if (s0.corpo.motivo === \"nao_confere\" && idt.cpf_compartilhado) return nega(\"sem_cpf_proprio\");   // o Klingo devolveu o cadastro do responsável\n    if (remarcar || s0.corpo.motivo !== \"sem_cadastro_klingo\") return s0;\n    if (idt.cpf_compartilhado) return nega(\"sem_cpf_proprio\");\n    novo = true;\n  } else s = s0;\n  const { data: pl } = await c.sb.rpc(\"klingo_plano_resolver\", { p_operadora: pagador, p_plano_cadastro: Number((s?.user.plano                                       )?.id) || null });\n  const plano = Number((pl                                       )?.plano_id) || null;\n  if (!plano) return nega(\"plano_nao_resolvido\");\n\n  // o horário ainda existe? (a chave do horário e o procedimento vêm do Klingo, nunca do navegador)\n  let lista           ;\n  const consultaHorarios = (comSessao         ) => c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data, ...(!(comSessao && s) && idt.sexo ? { sexo: String(idt.sexo).toUpperCase(), nascimento: nasc } : {}) }, comSessao ? s?.token : undefined);\n  try {\n    try { lista = await consultaHorarios(true); }\n    catch (e) {   // o Klingo recusa (403) a consulta de horários com a sessão de alguns pacientes (ex.: remarcação); a mesma consulta sem sessão funciona (é a da tela). O horário continua sendo reservado/marcado COM a sessão.\n      if (s && e instanceof KlingoErro && e.status === 403 && e.tipo === \"outro\") lista = await consultaHorarios(false); else throw e;\n    }\n  } catch (e) { return traduzir(e); }\n  const cand = lista.filter((h) => h.data === slot.data && h.hora === slot.hora && String(h.profissional?.id ?? \"\") === slot.profissionalId);\n  const h = cand.length > 1 ? (cand.find((x) => norm(x.unidade?.nome ?? x.unidade?.sigla) === norm(slot.unidade)) ?? cand[0]) : cand[0];\n  if (!h) return nega(\"horario_ocupado\");\n\n  // marcações ativas do paciente: entram na regra do retorno recente (consulta já marcada e ainda não feita conta) e na conferência de repetição\n  let ativos                                 = [];\n  if (s) { try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); } }\n  const meus = ativos.map(resumoVoucher).map(dia10);\n\n  let blocos = 1, primeiraVez = false, avisoRetorno                = null;\n  if (!remarcar) {   // regras da clínica (primeira consulta; retorno recente): na dúvida, a equipe decide. Vêm ANTES de criar qualquer cadastro novo.\n    const agendadas = meus.filter((v) => v.id).map((v) => ({ data: v.data, hora: v.hora, procedimento: v.procedimento, profissional: v.profissional }));\n    const { data: rg, error: eRg } = await c.sb.rpc(\"pre_marcacao_regras\", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: h.profissional?.nome ?? \"\", p_data: slot.data, p_agendadas: agendadas });   // \"retorno recente\" conta da última consulta (feita OU já marcada) até a DATA ESCOLHIDA\n    if (eRg) return nega(\"erro\", {}, 500);\n    const r0 = (rg ?? {})                                                                                                                                                                                                                ;\n    // toque repetido (resposta perdida): este mesmo pedido já está marcado nesse horário e conta no limite; não pode ser barrado pela própria vaga\n    const ehRepeticao = meus.some((v) => !!v.idExterno?.startsWith(`premarc-${protocolo}`) && !v.idExterno?.endsWith(\"-b\") && v.data === slot.data && String(v.hora ?? \"\").slice(0, 5) === slot.hora);\n    // limite de primeiras consultas da médica (por dia ou por turno): o horário escolhido está na lista de lotados? (toque repetido: a vaga é do próprio pedido, não barra)\n    const lot = listaLotados(r0.lotados);\n    if (!r0.bloqueia && r0.primeira && !ehRepeticao && horarioLotado(lot, slot.data, slot.hora)) return nega(\"primeira_lotada\", { dia: slot.data });   // volta a escolher outro horário\n    if (r0.bloqueia) {\n      const regra = r0.motivo ?? \"\";\n      const extra = regra === \"retorno_recente\" ? { ultimo: r0.ultimo ?? null, a_partir_de: r0.liberada_a_partir ?? null, ate: r0.liberada_ate ?? null, origem: r0.origem ?? null, limite: r0.limite ?? null } : {};\n      return nega(\"regra_clinica\", { regra, ...extra, ...(MSG_REGRA[regra] ? { mensagem: MSG_REGRA[regra] } : {}) });   // o aviso diz POR QUE vai para a equipe\n    }\n    // restrições da médica (idade, convênio, antecedência, limite por convênio): não cumpriu -> pré-marcação com aviso (equipe); limite do dia lotado -> escolhe outro dia\n    const rs = await restricoes(c, cpf, nasc, h.profissional?.nome ?? \"\", pagador, slot.data, !!r0.primeira);\n    if (rs.bloqueia) {\n      if (rs.motivo === \"convenio_lotado\") { if (!ehRepeticao) return nega(\"convenio_lotado\", { dia: slot.data }); }\n      else return nega(\"regra_clinica\", { regra: rs.motivo ?? \"\", mensagem: textoRestricao(rs) });\n    }\n    if (rs.aviso) avisoRetorno = textoAviso(rs.aviso) || null;\n    primeiraVez = !!r0.primeira;   // vai no registro: conta no limite por dia/turno mesmo ocupando 1 bloco só\n    if (Number(r0.blocos) >= 2) blocos = 2;   // a regra da médica manda esta consulta ocupar 2 horários (primeira consulta, ou a consulta que ocupa 2 sempre): precisa de 2 blocos seguidos (a regra pode mandar 1)\n  }\n  let h2                     ;\n  if (blocos === 2) {\n    h2 = proximoBloco(lista, h);\n    if (!h2) return nega(\"sem_segundo_bloco\");   // o horário seguinte já não está livre: o paciente escolhe outro\n  }\n\n  if (novo) {   // tudo conferido: agora (e só agora) cria o pré-cadastro no Klingo\n    const n = await cadastrarNovo(c, idt, cpf, nasc); if (ehR(n)) return n;\n    s = n;\n  }\n  if (!s) return nega(\"erro\", {}, 500);\n  // já marcado por este mesmo pedido (resposta perdida, toque repetido): devolve o que já existe, sem marcar de novo\n  const doPedido = (v         ) => !!v.idExterno?.startsWith(`premarc-${protocolo}`);\n  const jaDoPedido = meus.find((v) => doPedido(v) && !v.idExterno?.endsWith(\"-b\") && v.data === slot.data && String(v.hora ?? \"\") === slot.hora);\n  if (jaDoPedido?.id) {\n    const seg = h2 ? meus.find((v) => doPedido(v) && v.idExterno === `${jaDoPedido.idExterno}-b` && v.data === slot.data && String(v.hora ?? \"\") === h2 .hora) : null;\n    if (!h2 || seg?.id) {\n      await gravar(c, { protocolo, chave, estado: \"marcado\", ...(primeiraVez ? { primeira: true } : {}), titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: jaDoPedido.id, id_externo: jaDoPedido.idExterno, ...(seg?.id ? { voucher2: seg.id, id_externo2: seg.idExterno, hora2: seg.hora } : {}), consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? \"\", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? \"\", remarcacoes: Number(real?.remarcacoes ?? 0) });\n      return ok({ voucher: jaDoPedido.id, data: slot.data, hora: slot.hora, ...(seg?.id ? { hora2: seg.hora } : {}), profissional: h.profissional?.nome ?? \"\", unidade: h.unidade?.nome ?? \"\", repetido: true });\n    }\n    // só o 1º bloco ficou marcado (queda no meio): desfaz para refazer o par inteiro, nunca fica meio horário\n    const d = await cancelarNoKlingo(c, s.token, jaDoPedido.id);\n    if (d.corpo.ok !== true) return d;\n  }\n  if (meus.some((v) => !doPedido(v) && v.data === slot.data && String(v.hora ?? \"\").slice(0, 5) === slot.hora && v.id !== (real?.voucher                      ))) return nega(\"ja_tem_marcacao_horario\");\n\n  let antigo                = null;\n  if (remarcar) {\n    const v0 = meus.find((v) => v.id === String(real?.voucher));\n    if (!v0) return nega(\"voucher_nao_encontrado\");\n    if (v0.data && v0.hora && quandoMs(v0.data, String(v0.hora).slice(0, 5)) < Date.now() + c.modo.cancelamento_horas * 3_600_000) return nega(\"prazo_cancelamento\");\n    antigo = String(v0.id);\n  }\n  const n = Number(real?.remarcacoes ?? 0) + (remarcar ? 1 : 0);\n  const idExterno = remarcar ? `premarc-${protocolo}-r${n}` : `premarc-${protocolo}`;\n  const corpo = { id: h.id, procedimento: h.procedimento ?? String(consulta), plano, email: false, id_externo: idExterno, obs: remarcar ? \"Remarcado pela pré-marcação (site)\" : \"Marcado pela pré-marcação (site)\" };\n  const r = await marcarNoKlingo(c, s.token, corpo, antigo, idExterno);\n  if (ehR(r)) return r;\n  let seg                 = null;\n  if (h2) {   // 2º bloco (mesma médica/unidade/dia). Se falhar, o 1º é cancelado: nunca fica meio horário marcado.\n    const idExterno2 = `${idExterno}-b`;\n    const r2 = await marcarNoKlingo(c, s.token, { ...corpo, id: h2.id, procedimento: h2.procedimento ?? corpo.procedimento, id_externo: idExterno2 }, null, idExterno2);\n    if (ehR(r2)) {\n      const d = await cancelarNoKlingo(c, s.token, String(r.voucher.id));\n      if (d.corpo.ok !== true) {   // não deu para desfazer agora: grava o 1º como marcado (com aviso) para a equipe ver e resolver\n        await gravar(c, { protocolo, chave, estado: \"marcado\", ...(primeiraVez ? { primeira: true } : {}), titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? \"\", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? \"\", remarcacoes: n, texto: \"ATENÇÃO: só o 1º bloco da primeira consulta foi marcado e não deu para desfazer; a equipe precisa cancelar ou completar.\" });\n        return nega(\"incerto\", { meio_horario: true }, 502);\n      }\n      return r2.corpo.motivo === \"incerto\" ? r2 : nega(\"horario_ocupado\", { meio_horario_desfeito: true });\n    }\n    seg = r2.voucher;\n  }\n  const gravou = await gravar(c, { protocolo, chave, estado: \"marcado\", ...(primeiraVez ? { primeira: true } : {}), titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, ...(seg ? { voucher2: seg.id, id_externo2: `${idExterno}-b`, hora2: h2 .hora } : {}), consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? \"\", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? \"\", remarcacoes: n, texto: (remarcar ? \"Remarcado no Klingo pelo paciente.\" : seg ? (primeiraVez ? \"Primeira consulta marcada no Klingo pelo paciente (2 blocos seguidos).\" : \"Consulta marcada no Klingo pelo paciente (2 blocos seguidos).\") : novo ? \"Marcado no Klingo pelo paciente (primeira vez: pré-cadastro criado).\" : \"Marcado no Klingo pelo paciente.\") + (avisoRetorno ? ` AVISO AO PACIENTE: ${avisoRetorno}` : \"\") });\n  return ok({ voucher: r.voucher.id, data: slot.data, hora: slot.hora, ...(seg ? { hora2: h2 .hora, voucher2: seg.id, primeira_consulta: primeiraVez } : {}), profissional: h.profissional?.nome ?? \"\", unidade: h.unidade?.nome ?? \"\", remarcacoes: n, ...(novo ? { primeira_vez: true } : {}), ...(avisoRetorno ? { aviso_retorno: avisoRetorno } : {}), ...(gravou ? {} : { aviso: \"registro_pendente\" }) });\n}\n\nasync function cancelarPaciente(c     , b                         , ip        )             {\n  const protocolo = protocoloDe(b.protocolo), chave = chaveDe(b.chave);\n  if (!protocolo) return invalido(\"protocolo\"); if (!chave) return invalido(\"chave\");\n  const i = await identidade(c, b); if (ehR(i)) return i;\n  const { idt, cpf, nasc } = i;\n  const bloq = await passar(c, ip, \"cancelar\", cpf); if (bloq) return bloq;\n  const real = await realDe(c, protocolo, chave);\n  if (real && (String(real.titular_id ?? \"\") !== String(idt.titular_id ?? \"\") || String(real.filho_id ?? \"\") !== String(idt.filho_id ?? \"\"))) return nega(\"pessoa_diferente\");\n  if (real?.estado === \"cancelado\") return ok({ cancelado: real.voucher, ja_estava: true });\n  const s = await abrirSessao(c, cpf, nasc); if (ehR(s)) return s;\n  let meus           ;\n  try { meus = (await vouchersAtivos(c, s.token)).map(resumoVoucher).map(dia10); } catch (e) { return traduzir(e); }\n  // o voucher é o que o SERVIDOR guardou (ou, na falta, o que leva o id do pedido); nunca um número vindo do navegador\n  const alvo = real?.voucher ? meus.find((v) => v.id === String(real.voucher)) : meus.find((v) => v.idExterno?.startsWith(`premarc-${protocolo}`));\n  if (!alvo?.id && real?.voucher && real.estado === \"marcado\") {   // já não está ativa no Klingo (cancelada lá, ex.: pela recepção): só acerta o nosso registro, como faz o cancelamento da equipe\n    await gravar(c, { modo: \"estado\", protocolo, chave, estado: \"cancelado\", texto: \"Marcação já não estava ativa no Klingo (cancelada lá); registro acertado.\" });\n    return ok({ cancelado: real.voucher, ja_estava: true });\n  }\n  if (!alvo?.id) return nega(\"voucher_nao_encontrado\");\n  if (alvo.data && alvo.hora && quandoMs(alvo.data, String(alvo.hora).slice(0, 5)) < Date.now() + c.modo.cancelamento_horas * 3_600_000) return nega(\"prazo_cancelamento\");\n  const r = await cancelarNoKlingo(c, s.token, alvo.id);\n  if (r.corpo.ok !== true) return r;\n  const r2 = await cancelarSegundo(c, s.token, real, meus);   // primeira consulta de 2 blocos: o 2º bloco sai junto\n  if (r2.corpo.ok !== true) return nega(\"incerto\", { meio_horario: true }, 502);\n  await gravar(c, { modo: \"estado\", protocolo, chave, estado: \"cancelado\", texto: \"Cancelado no Klingo pelo paciente.\" });\n  return r;\n}\n\n/** Conferência periódica (só leitura no Klingo): as marcações reais ativas desta pessoa que a recepção cancelou direto no Klingo são acertadas aqui.\n *  Uma única consulta à lista de vouchers ativos; não usa tentativa de escrita (não gasta o limite do cancelamento), mas passa pela cota global do Klingo. */\nasync function conferirPaciente(c     , b                         )             {\n  const i = await identidade(c, b); if (ehR(i)) return i;\n  const { idt, cpf, nasc } = i;\n  const { data } = await c.sb.from(\"pre_marcacao_real\").select(\"protocolo, chave_cliente, voucher, filho_id, data\").eq(\"titular_id\", idt.titular_id).eq(\"estado\", \"marcado\");\n  const hoje = hojeBahia();\n  const minhas = ((data ?? [])                                  ).filter((r) => String(r.filho_id ?? \"\") === String(idt.filho_id ?? \"\") && !!r.voucher && String(r.data ?? \"\") >= hoje);\n  if (!minhas.length) return ok({ conferidas: 0, canceladas: [] });\n  const s = await abrirSessao(c, cpf, nasc); if (ehR(s)) return s;\n  let ativos             ;\n  try { ativos = new Set((await vouchersAtivos(c, s.token)).map((v) => String(v.id))); } catch (e) { return traduzir(e); }\n  const canceladas           = [];\n  for (const r of minhas) {\n    if (ativos.has(String(r.voucher))) continue;\n    if (await gravar(c, { modo: \"estado\", protocolo: String(r.protocolo), chave: String(r.chave_cliente), estado: \"cancelado\", texto: \"Marcação cancelada no Klingo (pela clínica); registro acertado na conferência automática.\" })) canceladas.push(String(r.protocolo));\n  }\n  return ok({ conferidas: minhas.length, canceladas });\n}\n\n// Primeira trava (logo depois de escolher a médica): só pergunta ao banco se a regra \"primeira consulta\" vai mandar o pedido para a equipe. Não marca nada e não chama o Klingo.\nasync function checarMedico(c     , b                         )             {\n  const medico = curto(b.medico, 120), consulta = inteiro(b.consulta);\n  if (!medico || !consulta) return invalido(\"medico\");\n  const i = await identidade(c, b);\n  if (ehR(i)) return ok({ verificado: false });   // sem CPF/cadastro: a conferência final decide\n  const { cpf, nasc } = i;\n  const dataEsc = dataIso(b.data);   // dia que o paciente está olhando (opcional): o retorno recente conta até ele\n  const pagadorEsc = curto(b.pagador, 80);   // convênio escolhido (opcional): as restrições de convênio da médica só valem com ele\n  const { data, error } = await c.sb.rpc(\"pre_marcacao_regras\", { p_cpf: cpf, p_nasc: nasc, p_proc: consulta, p_medico: medico, p_data: dataEsc ?? null, p_agendadas: null });\n  if (error) return ok({ verificado: false });\n  const rg = data                                                                                                                                                                      ;\n  const lotados = listaLotados(rg?.lotados);   // dias (AAAA-MM-DD) ou dia/turno (AAAA-MM-DD/M, /T) em que a médica já atingiu o limite de primeiras consultas\n  // restrições da médica (idade, convênio, só particular...): não cumpriu -> o pedido vai para a pré-marcação já aqui; o retorno da Dra. Ludmila só traz o aviso do valor\n  let extra                          = {};\n  if (!(rg?.bloqueia && rg.motivo === \"primeira_consulta\")) {\n    const rs = await restricoes(c, cpf, nasc, medico, pagadorEsc, dataEsc ?? null, !!rg?.primeira);\n    if (rs.bloqueia && rs.motivo !== \"convenio_lotado\") return ok({ verificado: true, liberado: false, regra: rs.motivo ?? \"\", mensagem: textoRestricao(rs, true) });\n    if (rs.aviso) { const t = textoAviso(rs.aviso); if (t) extra = { aviso: t }; }\n  }\n  if (rg?.bloqueia && rg.motivo === \"retorno_recente\") return ok({ verificado: true, liberado: true, retorno_recente: true, ultimo: rg.ultimo ?? null, a_partir_de: rg.liberada_a_partir ?? null, ...extra, ...(rg.primeira ? { primeira: true, blocos: Number(rg.blocos) >= 2 ? 2 : 1, lotados } : {}) });   // não trava: a tela só mostra os dias a partir dessa data\n  if (!rg?.bloqueia && rg?.primeira) return ok({ verificado: true, liberado: true, primeira: true, blocos: Number(rg.blocos) >= 2 ? 2 : 1, dias: Number(rg.dias ?? 365), lotados, ...extra });   // blocos 1 (ex.: Geanne) também devolve `lotados`: o limite por dia/turno vale com 1 bloco\n  if (rg?.bloqueia && rg.motivo === \"primeira_consulta\") return ok({ verificado: true, liberado: false, regra: \"primeira_consulta\", dias: Number(rg.dias ?? 90), mensagem: MSG_REGRA.primeira_consulta.replace(\"atendimento recente\", `atendimento nos últimos ${Number(rg.dias ?? 90)} dias`) });\n  if (!rg?.bloqueia && Number(rg?.blocos) >= 2) return ok({ verificado: true, liberado: true, primeira: false, blocos: 2, lotados: [], ...extra });   // não é a primeira vez, mas esta consulta ocupa 2 horários (neuropediatra da Dra. Ludmila)\n  return ok({ verificado: true, liberado: !rg?.bloqueia, ...extra });\n}\n\n// ----------------------------------------------------------------------------------------------------------------------------- equipe\n/** Login do painel + papel ativo (admin ou atendente). Devolve quem é, ou a resposta de recusa. */\nasync function equipeDe(c     , req         )                                             {\n  const jwt = (req.headers.get(\"authorization\") ?? \"\").replace(/^Bearer\\s+/i, \"\").trim();\n  if (!jwt) return nega(\"sessao\", {}, 401);\n  const { data: u, error } = await c.sb.auth.getUser(jwt);\n  const uid = u?.user?.id                      ;\n  if (error || !uid) return nega(\"sessao\", {}, 401);\n  const { data: ag } = await c.sb.from(\"agentes\").select(\"nome, papel, ativo\").eq(\"id\", uid).maybeSingle();\n  const a = ag                                                             ;\n  if (!a || a.ativo !== true || (a.papel !== \"admin\" && a.papel !== \"atendente\")) return nega(\"sessao\", {}, 403);\n  return { uid, nome: a.nome ?? \"equipe\" };\n}\n\n/** A EQUIPE marca no Klingo, DE VERDADE, o horário escolhido no painel, para o paciente do pedido.\n *  Mesmas travas do paciente (cota, plano, horário ainda livre, sem marcação repetida), mas: a identidade vem do cadastro ligado ao pedido\n *  (telefone + nome, 1 só cadastro), NÃO cria cadastro novo no Klingo e NÃO aplica as regras \"primeira consulta / retorno recente\" (a equipe é quem decide).\n *  Qualquer falha devolve o motivo e NÃO marca nada; resultado incerto devolve \"incerto\" (a equipe confere no Klingo; nunca marca de novo sozinho). */\nasync function agendarEquipe(c     , req         , b                         )             {\n  if (c.modo.teste !== false) return nega(\"ambiente_teste\");\n  const eq = await equipeDe(c, req); if (ehR(eq)) return eq;\n  const protocolo = protocoloDe(b.protocolo), consulta = inteiro(b.consulta), pagador = curto(b.pagador, 80), slot = slotDe(b.slot);\n  if (!protocolo) return invalido(\"protocolo\"); if (!consulta) return invalido(\"consulta\"); if (!pagador) return invalido(\"pagador\"); if (!slot) return invalido(\"slot\");\n  if (quandoMs(slot.data, slot.hora) < Date.now()) return nega(\"horario_passado\");\n\n  const { data: ped } = await c.sb.from(\"pre_marcacao\").select(\"protocolo, chave_cliente, situacao\").eq(\"protocolo\", protocolo).maybeSingle();\n  const p0 = ped                                                        ;\n  if (!p0 || !chaveDe(p0.chave_cliente)) return nega(\"pedido_nao_encontrado\");\n  if (p0.situacao === \"cancelado\") return nega(\"pedido_cancelado\");\n  const chave = String(p0.chave_cliente);\n  const { data: real } = await c.sb.from(\"pre_marcacao_real\").select(\"*\").eq(\"protocolo\", protocolo).maybeSingle();\n  const r0 = real                                  ;\n  if (r0?.estado === \"marcado\") return nega(\"ja_marcado_klingo\");   // já existe marcação ativa: cancele antes de marcar outra\n\n  // quem é o paciente (CPF e nascimento vêm do cadastro, nunca do navegador)\n  const { data: idRaw, error: eId } = await c.sb.rpc(\"pre_marcacao_identidade_pedido\", { p_protocolo: protocolo });\n  if (eId || !idRaw || typeof idRaw !== \"object\") return nega(\"erro\", {}, 500);\n  const idt = idRaw                                         ;\n  if (idt.ok !== true) return nega(idt.erro === \"ambiguo\" ? \"paciente_ambiguo\" : \"paciente_nao_identificado\");\n  const cpf = cpfValido(idt.cpf), nasc = dataIso(idt.nascimento);\n  if (!cpf) return nega(\"sem_cpf\");\n  if (!nasc) return nega(\"nao_confere\");\n  if (idt.repetido_com) return nega(\"cpf_repetido\", { com: String(idt.repetido_com) });\n  const bloq = await passar(c, `equipe:${eq.uid}`, \"marcar\", cpf); if (bloq) return bloq;\n\n  const { data: esps } = await c.sb.from(\"klingo_especialidade\").select(\"cbos, procedimentos\").eq(\"liberada_api\", true);\n  const esp = ((esps ?? [])                                                    ).find((e) => Array.isArray(e.procedimentos) && e.procedimentos.includes(consulta));\n  if (!esp) return nega(\"fora_do_escopo\");\n  const { data: ativo } = await c.sb.rpc(\"convenio_ativo\", { p_operadora: pagador });\n  if (ativo === false) return nega(\"convenio_inativo\");\n\n  const s = await abrirSessao(c, cpf, nasc);   // nunca cria cadastro: sem cadastro no Klingo, a equipe cadastra lá\n  if (ehR(s)) return idt.cpf_compartilhado && s.corpo.motivo === \"nao_confere\" ? nega(\"sem_cpf_proprio\") : s;\n  const { data: pl } = await c.sb.rpc(\"klingo_plano_resolver\", { p_operadora: pagador, p_plano_cadastro: Number((s.user.plano                                       )?.id) || null });\n  const plano = Number((pl                                       )?.plano_id) || null;\n  if (!plano) return nega(\"plano_nao_resolvido\");\n\n  let lista           ;\n  try {\n    try { lista = await c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data }, s.token); }\n    catch (e) { if (e instanceof KlingoErro && e.status === 403 && e.tipo === \"outro\") lista = await c.api.horarios({ especialidade: esp.cbos, plano, inicio: slot.data, fim: slot.data, ...(idt.sexo ? { sexo: String(idt.sexo).toUpperCase(), nascimento: nasc } : {}) }); else throw e; }\n  } catch (e) { return traduzir(e); }\n  const cand = lista.filter((h) => h.data === slot.data && h.hora === slot.hora && String(h.profissional?.id ?? \"\") === slot.profissionalId);\n  const h = cand.length > 1 ? (cand.find((x) => norm(x.unidade?.nome ?? x.unidade?.sigla) === norm(slot.unidade)) ?? cand[0]) : cand[0];\n  if (!h) return nega(\"horario_ocupado\");\n\n  let ativos                                ;\n  try { ativos = await vouchersAtivos(c, s.token); } catch (e) { return traduzir(e); }\n  const meus = ativos.map(resumoVoucher).map(dia10);\n  const gravarMarcado = (voucher        , idExterno        , extra                          = {}) => gravar(c, { protocolo, chave, estado: \"marcado\", titular_id: idt.titular_id, filho_id: idt.filho_id, voucher, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? \"\", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? \"\", remarcacoes: Number(r0?.remarcacoes ?? 0), por: eq.nome, texto: `Marcado no Klingo pela equipe (${eq.nome}).`, ...extra });\n  const resposta = (voucher        , gravou         , extra                          = {}) => ok({ voucher, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? \"\", unidade: h.unidade?.nome ?? \"\", ...extra, ...(gravou ? {} : { aviso: \"registro_pendente\" }) });\n  const marcarDonoPedido = async () => { try { await c.sb.from(\"pre_marcacao\").update({ atendido_por: eq.uid, atendido_em: new Date().toISOString(), agendado_por: eq.uid, agendado_em: new Date().toISOString() }).eq(\"protocolo\", protocolo); } catch { /* o registro principal já foi gravado */ } };\n  // este mesmo pedido já tem esta marcação ativa no Klingo (toque repetido, resposta perdida): só acerta o registro, sem marcar de novo\n  const jaDoPedido = meus.find((v) => v.idExterno?.startsWith(`premarc-${protocolo}`) && v.data === slot.data && String(v.hora ?? \"\") === slot.hora);\n  if (jaDoPedido?.id) { const g = await gravarMarcado(jaDoPedido.id, jaDoPedido.idExterno ?? `premarc-${protocolo}`); if (g) await marcarDonoPedido(); return resposta(jaDoPedido.id, g, { repetido: true }); }\n  if (meus.some((v) => v.data === slot.data && String(v.hora ?? \"\").slice(0, 5) === slot.hora)) return nega(\"ja_tem_marcacao_horario\");\n\n  const idExterno = `premarc-${protocolo}-eq${Math.floor(Date.now() / 1000)}`;\n  const m = await marcarNoKlingo(c, s.token, { id: h.id, procedimento: h.procedimento ?? String(consulta), plano, email: false, id_externo: idExterno, obs: `Marcado pelo painel da equipe (${eq.nome})` }, null, idExterno);\n  if (ehR(m)) return m;\n  const g = await gravarMarcado(m.voucher.id          , idExterno);\n  if (g) await marcarDonoPedido();\n  return resposta(m.voucher.id          , g);\n}\n\nasync function cancelarEquipe(c     , req         , b                         )             {\n  const a = await equipeDe(c, req); if (ehR(a)) return a;\n  const protocolo = protocoloDe(b.protocolo); if (!protocolo) return invalido(\"protocolo\");\n  const { data: real } = await c.sb.from(\"pre_marcacao_real\").select(\"*\").eq(\"protocolo\", protocolo).maybeSingle();\n  const r0 = real                                  ;\n  if (!r0) return nega(\"voucher_nao_encontrado\");\n  if (r0.estado === \"cancelado\") return ok({ cancelado: r0.voucher, ja_estava: true });\n  const { data: p } = await c.sb.rpc(\"pre_marcacao_identidade_ref\", { p_titular: r0.titular_id, p_filho: r0.filho_id ?? null });\n  const cpf = cpfValido((p                           )?.cpf), nasc = dataIso((p                                  )?.nascimento);\n  if (!cpf || !nasc) return nega(\"sem_cpf\");\n  const bloq = await passar(c, `equipe:${a.uid}`, \"cancelar\", cpf); if (bloq) return bloq;\n  const s = await abrirSessao(c, cpf, nasc); if (ehR(s)) return s;\n  let meus           ;\n  try { meus = (await vouchersAtivos(c, s.token)).map(resumoVoucher).map(dia10); } catch (e) { return traduzir(e); }\n  if (!meus.some((v) => v.id === String(r0.voucher))) {   // já não está ativa no Klingo (cancelada lá): só acerta o nosso registro\n    await gravar(c, { modo: \"estado\", protocolo, chave: r0.chave_cliente, estado: \"cancelado\", por: a.nome, texto: \"Marcação já não estava ativa no Klingo; registro acertado pela equipe.\" });\n    return ok({ cancelado: r0.voucher, ja_estava: true });\n  }\n  const r = await cancelarNoKlingo(c, s.token, String(r0.voucher));\n  if (r.corpo.ok !== true) return r;\n  const r2 = await cancelarSegundo(c, s.token, r0, meus);\n  if (r2.corpo.ok !== true) return nega(\"incerto\", { meio_horario: true }, 502);\n  await gravar(c, { modo: \"estado\", protocolo, chave: r0.chave_cliente, estado: \"cancelado\", por: a.nome, texto: \"Cancelado no Klingo pela equipe.\" });\n  return r;\n}\n\n// ----------------------------------------------------------------------------------------------------------------------------- entrada\n\n  // ====== PROGRAMAS: o que cada endereço (webhook) faz. Portados das funções de servidor do Supabase ======\nconst MS_BAHIA = 3 * 3_600_000;\nconst semAcento = (v) => String(v ?? \"\").normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").toLowerCase();\nconst normNome = (s) => String(s ?? \"\").normalize(\"NFD\").replace(/[\\u0300-\\u036f]/g, \"\").toUpperCase().replace(/[^A-Z0-9 ]/g, \" \").replace(/\\s+/g, \" \").trim();\nconst hojeBahiaL = () => new Date(Date.now() - MS_BAHIA).toISOString().slice(0, 10);\nconst horaBahiaL = () => new Date(Date.now() - MS_BAHIA).toISOString().slice(11, 16);\nconst somaDias = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };\nconst minutos = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));\nconst resposta = (status, corpo, guardar) => ({ status, corpo, ...(guardar ? { guardar } : {}) });\n\n// ---------------------------------------------------------------- pre-marcacao-klingo (marcar, remarcar, cancelar, conferir, checar_medico, salvar_dados, agendar_equipe, cancelar_equipe)\nasync function tratarKlingo(ent) {\n  if (!ent.origem || !cfg.ORIGENS.includes(ent.origem)) return resposta(403, { ok: false, motivo: \"origem\" });\n  if (ent.tamanho > MAX_CORPO) return resposta(413, { ok: false, motivo: \"corpo_grande\" });\n  const b = ent.corpo;\n  if (!b || typeof b !== \"object\" || Array.isArray(b)) return resposta(400, { ok: false, motivo: \"json_invalido\" });\n  const acao = String(b.acao ?? \"\");\n  if (![\"marcar\", \"remarcar\", \"cancelar\", \"cancelar_equipe\", \"agendar_equipe\", \"salvar_dados\", \"conferir\", \"checar_medico\"].includes(acao)) return resposta(400, { ok: false, motivo: \"acao_invalida\" });\n\n  const sb = criarSb();\n  const rpc = (n, a) => sb.rpc(n, a);\n  const { data: modoDb, error: eModo } = await sb.rpc(\"pre_marcacao_modo\");\n  if (eModo || !modoDb) return nega(\"erro\", {}, 500);\n  const modo = modoDb;\n  const api = new KlingoApi(\"n8n\", fetchIO, { antes: cotaGlobal(rpc, { esperar: espera }), aoLimite: async () => { await sb.rpc(\"klingo_cota_429\"); }, esperar: espera });\n  const c = { sb, api, modo };\n  const ip = String(ent.ip || \"desconhecido\");\n  const req = { headers: { get: (k) => (String(k).toLowerCase() === \"authorization\" ? (ent.authorization || null) : null) } };   // a equipe (painel) manda o login no cabeçalho Authorization\n  let r;\n  try {\n    r = acao === \"marcar\" ? await marcarOuRemarcar(c, b, ip, false)\n      : acao === \"remarcar\" ? await marcarOuRemarcar(c, b, ip, true)\n      : acao === \"cancelar\" ? await cancelarPaciente(c, b, ip)\n      : acao === \"agendar_equipe\" ? await agendarEquipe(c, req, b)\n      : acao === \"salvar_dados\" ? await salvarDados(c, b, ip)\n      : acao === \"conferir\" ? await conferirPaciente(c, b)\n      : acao === \"checar_medico\" ? await checarMedico(c, b)\n      : await cancelarEquipe(c, req, b);\n  } catch { r = nega(\"erro\", {}, 500); }   // nunca devolve a mensagem do erro\n  if (c.evento) { try { await sb.rpc(\"klingo_agendamento_resultado\", { p_id: c.evento, p_resultado: r.corpo.ok === true ? \"ok\" : \"recusado\" }); } catch { /* o registro é extra */ } }\n  return resposta(r.status, r.corpo);\n}\n\n// ---------------------------------------------------------------- teste-agenda-klingo (horários ao vivo, só leitura)\nconst AG_JANELA_DIAS = 14, AG_JANELA_MAX = 12, AG_MAX_HORARIOS = 1500;\nasync function tratarAgenda(ent) {\n  if (!ent.origem || !cfg.ORIGENS.includes(ent.origem)) return resposta(403, { error: \"Origem não permitida\" });\n  const c = ent.corpo && typeof ent.corpo === \"object\" ? ent.corpo : {};\n  const consulta = Number(c.consulta), pagador = String(c.pagador ?? \"\").trim().slice(0, 80);\n  const janela = Math.min(Math.max(Number.isInteger(c.janela) ? Number(c.janela) : 0, 0), AG_JANELA_MAX);\n  if (!Number.isInteger(consulta) || consulta <= 0 || !pagador || /[\\r\\n]/.test(pagador)) return resposta(400, { error: \"Pedido inválido\" });\n  const chave = `${consulta}|${pagador.toLowerCase()}|${janela}|${c.semFiltro === true ? \"sf\" : \"\"}`;\n  const sb = criarSb();\n\n  // 1) consulta -> especialidade liberada na API; as demais são da equipe (pode haver consultas extras só da pré-marcação)\n  const { data: esps } = await sb.from(\"klingo_especialidade\").select(\"cbos, procedimentos\").eq(\"liberada_api\", true);\n  let esp = (esps ?? []).find((e) => Array.isArray(e.procedimentos) && e.procedimentos.includes(consulta));\n  if (!esp) {\n    const { data: cf } = await sb.from(\"config\").select(\"valor\").eq(\"chave\", \"pre_marcacao_consultas_extra\").maybeSingle();\n    try { const cb = String(JSON.parse(String(cf?.valor ?? \"{}\"))[String(consulta)] ?? \"\").trim(); if (/^\\d{4,8}$/.test(cb)) esp = { cbos: cb }; } catch { /* config inválida: segue sem a extra */ }\n  }\n  if (!esp) return resposta(200, { ok: true, estado: \"fora_do_escopo\", motivo: \"A API do Klingo não oferece horários desta consulta; só a equipe agenda.\", horarios: [] }, { chave, ttl: 15 });\n\n  // 1b) convênio desativado ou suspenso no painel não mostra horário\n  const { data: ativo, error: eAtivo } = await sb.rpc(\"convenio_ativo\", { p_operadora: pagador });\n  if (eAtivo) return resposta(200, { ok: false, estado: \"indisponivel\", motivo: \"erro_banco\" });\n  if (ativo === false) return resposta(200, { ok: true, estado: \"sem_plano\", motivo: \"convenio_inativo\", horarios: [] });\n\n  // 2) pagador -> plano do Klingo\n  const { data: pl } = await sb.rpc(\"klingo_plano_resolver\", { p_operadora: pagador });\n  const planoId = pl?.plano_id ?? null;\n  if (!planoId) return resposta(200, { ok: true, estado: \"sem_plano\", motivo: pl?.motivo ?? \"sem_traducao\", horarios: [] }, { chave, ttl: 15 });\n\n  // 3) horários reais (GET /agenda/horarios), só leitura\n  const inicio = somaDias(hojeBahiaL(), janela * (AG_JANELA_DIAS + 1)), fim = somaDias(inicio, AG_JANELA_DIAS);\n  const q = new URLSearchParams({ especialidade: esp.cbos, plano: String(planoId), inicio, fim });\n  const r = await io({ alvo: \"klingo\", metodo: \"GET\", url: `${KLINGO_API}/agenda/horarios?${q}` });\n  if (r.erro) return resposta(200, { ok: false, estado: \"indisponivel\", motivo: \"klingo_fora\" });\n  const t = r.texto ?? \"\";\n  if (r.status === 429) return resposta(200, { ok: false, estado: \"limite\", motivo: \"klingo_limite\" });\n  if (r.status === 403) {   // só é regra de negócio (nenhum médico credenciado) quando o texto diz isso\n    if (!/credenciado|m[eé]dico/i.test(t)) return resposta(200, { ok: false, estado: \"indisponivel\", motivo: \"klingo_recusou\", status: 403 });\n    return resposta(200, { ok: true, estado: \"sem_horarios\", motivo: \"sem_medico_credenciado\", horarios: [], inicio, fim }, { chave, ttl: 15 });\n  }\n  if (!(r.status >= 200 && r.status < 300)) return resposta(200, { ok: false, estado: \"indisponivel\", motivo: \"klingo_recusou\", status: r.status });\n  let bruto = null;\n  try { bruto = JSON.parse(t); } catch { return resposta(200, { ok: false, estado: \"indisponivel\", motivo: \"resposta_invalida\" }); }\n  const dias = bruto?.horarios;\n  if (!Array.isArray(dias)) return resposta(200, { ok: false, estado: \"indisponivel\", motivo: \"estrutura_inesperada\" });\n\n  // profissionais que atendem esta consulta no catálogo: o Klingo às vezes rotula o horário com outro procedimento\n  const hoje = hojeBahiaL(), hora = horaBahiaL();\n  const { data: cat } = c.semFiltro === true ? { data: [] } : await sb.from(\"catalogo_agenda\").select(\"profissional\").eq(\"procedimento_id\", consulta).gte(\"vig_fim\", hoje);\n  const profsDaConsulta = new Set((cat ?? []).map((x) => normNome(x.profissional)).filter(Boolean));\n  const out = [], vistos = new Set(), porProc = {};\n  for (const d of dias) {\n    const prof = d.profissional, uni = d.unidade, proc = texto(d.procedimento);\n    const nHoras = Array.isArray(d.horarios) ? d.horarios.length : d.horarios && typeof d.horarios === \"object\" ? Object.keys(d.horarios).length : 0;\n    porProc[proc ?? \"?\"] = (porProc[proc ?? \"?\"] ?? 0) + nHoras;\n    if (c.semFiltro !== true && proc && Number(proc) !== consulta && !profsDaConsulta.has(normNome(texto(prof?.nome)))) continue;\n    const data = String(d.data ?? \"\"), lista = d.horarios, horas = [];\n    if (Array.isArray(lista)) for (const h of lista) { const s = typeof h === \"string\" ? h : String(h?.hora ?? h?.horario ?? \"\"); if (/^\\d{2}:\\d{2}/.test(s)) horas.push(s.slice(0, 5)); }\n    else if (lista && typeof lista === \"object\") for (const [k, v] of Object.entries(lista)) { const s = typeof v === \"string\" && /^\\d{2}:\\d{2}/.test(v) ? v : /^\\d{2}:\\d{2}/.test(k) ? k : \"\"; if (s) horas.push(s.slice(0, 5)); }\n    for (const h of horas) {\n      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(data) || data < hoje || (data === hoje && h <= hora)) continue;\n      const k = `${data}|${h}|${texto(prof?.id)}|${texto(uni?.id)}`;\n      if (vistos.has(k)) continue; vistos.add(k);\n      out.push({ data, hora: h, profissional: texto(prof?.nome), profissionalId: texto(prof?.id), unidade: texto(uni?.nome) ?? texto(uni?.sigla), ordemChegada: d.ordem_chegada === true });\n    }\n  }\n  out.sort((a, b) => (String(a.data) + String(a.hora)).localeCompare(String(b.data) + String(b.hora)));\n  // `par`: existe um bloco logo depois (mesma médica, unidade e dia, até 30 min): a primeira consulta de 2 blocos só mostra estes\n  const porDia = new Map();\n  for (const o of out) { const k = `${o.data}|${o.profissionalId}|${o.unidade}`; if (!porDia.has(k)) porDia.set(k, []); porDia.get(k).push(minutos(String(o.hora))); }\n  for (const o of out) o.par = (porDia.get(`${o.data}|${o.profissionalId}|${o.unidade}`) ?? []).some((m) => m > minutos(String(o.hora)) && m - minutos(String(o.hora)) <= 30);\n  return resposta(200, { ok: true, estado: out.length ? \"com_horarios\" : \"sem_horarios\", fonte: \"klingo_api\", procedimentos: porProc, consultadoEm: new Date().toISOString(), inicio, fim, total: out.length, truncado: out.length > AG_MAX_HORARIOS, horarios: out.slice(0, AG_MAX_HORARIOS) }, { chave, ttl: 15 });\n}\n\n// ---------------------------------------------------------------- teste-opcoes-klingo (convênios aceitos e consultas da API)\nasync function tratarOpcoes(ent) {\n  if (!ent.origem || !cfg.ORIGENS.includes(ent.origem)) return resposta(403, { error: \"Origem não permitida\" });\n  const sb = criarSb();\n  const { data: mapa, error: e1 } = await sb.from(\"klingo_plano_map\").select(\"operadora\").neq(\"origem\", \"nao_atende\");\n  const { data: esps, error: e2 } = await sb.from(\"klingo_especialidade\").select(\"procedimentos\").eq(\"liberada_api\", true);\n  if (e1 || e2 || !Array.isArray(mapa) || !Array.isArray(esps)) return resposta(200, { ok: false, motivo: \"indisponivel\" });\n  const nomes = [...new Set(mapa.map((m) => String(m.operadora ?? \"\").trim()).filter((o) => o && !/^(teste|particular)$/i.test(o)))].sort((a, b) => a.localeCompare(b, \"pt-BR\"));\n  const ativos = [];\n  for (const o of nomes) { const { data, error } = await sb.rpc(\"convenio_ativo\", { p_operadora: o }); ativos.push(error ? null : data === true); }\n  if (ativos.some((a) => a === null)) return resposta(200, { ok: false, motivo: \"indisponivel\" });   // na dúvida não mostra lista errada\n  const { data: cf } = await sb.from(\"config\").select(\"valor\").eq(\"chave\", \"pre_marcacao_consultas_extra\").maybeSingle();\n  let extras = [];\n  try { extras = Object.keys(JSON.parse(String(cf?.valor ?? \"{}\"))).map(Number).filter((n) => Number.isInteger(n) && n > 0); } catch { /* config inválida: sem extras */ }\n  const consultasNaApi = [...new Set([...esps.flatMap((e) => e.procedimentos ?? []), ...extras])].sort((a, b) => a - b);\n  return resposta(200, { ok: true, convenios: nomes.filter((_, i) => ativos[i]), consultasNaApi, consultadoEm: new Date().toISOString() }, { chave: \"opcoes\", ttl: 30 });\n}\n\n// ---------------------------------------------------------------- teste-planos-klingo (planos reais de um convênio)\nasync function tratarPlanos(ent) {\n  if (!ent.origem || !cfg.ORIGENS.includes(ent.origem)) return resposta(403, { error: \"Origem não permitida\" });\n  const c = ent.corpo && typeof ent.corpo === \"object\" ? ent.corpo : {};\n  const operadora = String(c.operadora ?? \"\").trim().slice(0, 80), busca = semAcento(String(c.busca ?? \"\").trim().slice(0, 60));\n  if (!operadora || /[\\r\\n]/.test(operadora)) return resposta(400, { error: \"Pedido inválido\" });\n  const sb = criarSb();\n  const { data: m } = await sb.from(\"klingo_plano_map\").select(\"convenio_id, plano_id, origem, operadora\").neq(\"origem\", \"nao_atende\").eq(\"operadora\", operadora).limit(1);\n  const mapa = (m ?? [])[0];\n  if (!mapa || !mapa.convenio_id) return resposta(200, { ok: true, total: 0, exato: false, itens: [] });\n  const { data: ativo, error: eAtivo } = await sb.rpc(\"convenio_ativo\", { p_operadora: operadora });\n  if (eAtivo) return resposta(200, { ok: false, motivo: \"indisponivel\" });\n  if (ativo === false) return resposta(200, { ok: true, total: 0, exato: false, itens: [], motivo: \"convenio_inativo\" });\n  const { data: it, error } = await sb.rpc(\"plano_exato_itens\", { p_convenio: mapa.convenio_id });\n  if (error || !Array.isArray(it)) return resposta(200, { ok: false, motivo: \"indisponivel\" });\n  const achados = busca ? it.filter((x) => semAcento(x.rotulo).includes(busca)) : it;\n  return resposta(200, { ok: true, total: achados.length, exato: mapa.plano_id === null, itens: achados.slice(0, 40) });\n}\n\nconst tratar = (prog, ent) => prog === \"klingo\" ? tratarKlingo(ent) : prog === \"agenda\" ? tratarAgenda(ent) : prog === \"opcoes\" ? tratarOpcoes(ent) : prog === \"planos\" ? tratarPlanos(ent) : Promise.resolve(resposta(404, { ok: false, motivo: \"programa\" }));\n\n  const fim = tratar(prog, estado.entrada).then((r) => ({ r }), (e) => ({ e }));\n  const x = await Promise.race([fim, parou.then(() => ({ susp: true }))]);\n  return { x, pend, divergiu };\n})(Date);\nconst falha = (motivo) => [{ json: { done: true, status: 500, corpo: { ok: false, motivo, mensagem: \"Não foi possível concluir agora.\" }, cors_origem: estado.cors_origem } }];\nif (__r.divergiu) return falha(\"erro\");\nif (__r.x.susp) {\n  if ((estado.diario || []).length >= MAX_VOLTAS) return falha(\"erro\");\n  return [{ json: { done: false, req: __r.pend, estado } }];\n}\nif (__r.x.e) return falha(\"erro\");\nconst r = __r.x.r;\nif (r.guardar && r.status === 200) {   // cache curto (agenda 15 s, opções 30 s)\n  try {\n    if (JSON.stringify(r.corpo).length < 300000) { sd.cache = sd.cache || {}; if (Object.keys(sd.cache).length > 200) sd.cache = {}; sd.cache[r.guardar.chave] = { t: Date.now(), ttl: r.guardar.ttl, corpo: r.corpo }; }\n  } catch (e) { /* sem cache */ }\n}\nreturn [{ json: { done: true, status: r.status, corpo: r.corpo, cors_origem: estado.cors_origem } }];\n"
+      },
+      "id": "b3353817-9f56-41a8-acbe-327a1793e199",
+      "name": "Motor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "fac7e0c4-2a21-4adc-af44-a87baac288c8",
+              "leftValue": "={{ $json.done }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5a9c19a4-520d-4a77-a38d-147cfe051733",
+      "name": "Concluído?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.corpo }}",
+        "options": {
+          "responseCode": "={{ $json.status }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "={{ $json.cors_origem }}"
+              },
+              {
+                "name": "Vary",
+                "value": "Origin"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "Access-Control-Allow-Headers",
+                "value": "content-type, apikey, authorization, x-client-info"
+              },
+              {
+                "name": "Access-Control-Allow-Methods",
+                "value": "POST, OPTIONS"
+              }
+            ]
+          }
+        }
+      },
+      "id": "24e35478-0182-43df-a0d2-a2505e0eba88",
+      "name": "Responder ao site",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "b051b62b-7325-46ef-a3f0-bdf7a1f8c9d4",
+                    "leftValue": "={{ $json.req.alvo }}",
+                    "rightValue": "klingo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "klingo"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "9710a088-d0fb-4ec7-a140-7363774abc87",
+                    "leftValue": "={{ $json.req.alvo }}",
+                    "rightValue": "sb",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "sb"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "752307a8-46f5-48d1-a1bb-1a8a18b0056e",
+                    "leftValue": "={{ $json.req.alvo }}",
+                    "rightValue": "auth",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "auth"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "e7a7ecc6-80dc-4a7d-a35e-22ca67b5ec49",
+                    "leftValue": "={{ $json.req.alvo }}",
+                    "rightValue": "espera",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "espera"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "24077977-72cc-4051-a91d-d25834516b66",
+      "name": "Rotear chamada",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.req.metodo }}",
+        "url": "={{ $json.req.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.req.sessao ? { Accept: 'application/json', Authorization: 'Bearer ' + $json.req.sessao } : { Accept: 'application/json' }) }}",
+        "sendBody": "={{ $json.req.corpo !== undefined && $json.req.corpo !== null }}",
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.req.corpo === undefined ? null : $json.req.corpo) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "6a041009-72f2-4452-a631-32e65e9e19c7",
+      "name": "Klingo (API externa)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Klingo X-APP-TOKEN"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.req.metodo }}",
+        "url": "={{ $json.req.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify(Object.assign({ Accept: 'application/json' }, $json.req.headers || {})) }}",
+        "sendBody": "={{ $json.req.corpo !== undefined && $json.req.corpo !== null }}",
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.req.corpo === undefined ? null : $json.req.corpo) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "ab5fd418-3fda-497c-a85e-a479a962f0a2",
+      "name": "Supabase (banco, service_role)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        450
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase service_role"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.req.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify({ Accept: 'application/json', Authorization: 'Bearer ' + $json.req.sessao }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "2703383c-f3a6-461c-af67-563705dd40a2",
+      "name": "Supabase (login da equipe)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        600
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Supabase apikey (publishable)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ Math.max(1, Math.ceil(($json.req.ms || 1000) / 1000)) }}",
+        "unit": "seconds"
+      },
+      "id": "708d32be-9f10-4c37-ab02-ba6e834d0e92",
+      "name": "Esperar",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        750
+      ],
+      "webhookId": "d39867dc-c5e0-49f0-a11a-40c54864beb3"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Junta a resposta da chamada externa ao diário e devolve o estado para o motor rodar de novo.\nconst m = $(\"Motor\").item.json;\nconst req = m.req;\nconst j = $input.item.json;\nlet r;\nif (req.alvo === \"espera\") r = {};\nelse {\n  const bruto = j.body !== undefined ? j.body : j.data;\n  const msg = String((j.error && j.error.message) || j.error || \"\");\n  if (j.error !== undefined && j.statusCode === undefined && bruto === undefined) r = { erro: /time|ETIMEDOUT|ESOCKETTIMEDOUT/i.test(msg) ? \"timeout\" : \"rede\" };\n  else {\n    const hd = j.headers || {};\n    r = { status: Number(j.statusCode === undefined ? 200 : j.statusCode), texto: typeof bruto === \"string\" ? bruto : (bruto === undefined || bruto === null ? \"\" : JSON.stringify(bruto)), tipo: hd[\"content-type\"] || null };\n  }\n}\nconst e = m.estado;\nreturn { json: { prog: e.prog, entrada: e.entrada, t0: e.t0, cfg: e.cfg, cors_origem: e.cors_origem, diario: [...e.diario, { sig: req.sig, r }] } };\n"
+      },
+      "id": "44e041a5-2947-47bd-a714-c1ef29ee1633",
+      "name": "Anexar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        450
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "47cd11ac-aa0b-4d2e-a656-d87fa0982554",
+      "name": "Vencer pré-marcações (pre_marcacao_vencer) (agenda)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1100
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/pre_marcacao_vencer",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\"Accept\":\"application/json\"}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "0c59ad1f-e776-4548-afdf-2674dd06dcae",
+      "name": "Vencer pré-marcações (pre_marcacao_vencer)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        330,
+        1100
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase service_role"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "0273e549-4faa-4df1-a60c-21192c1e8382",
+      "name": "Conciliar com o Klingo (pre_marcacao_conciliar_klingo) (agenda)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1270
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/pre_marcacao_conciliar_klingo",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\"Accept\":\"application/json\"}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"p_aplicar\":true}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "2e04bf06-701e-411b-a163-19089013029b",
+      "name": "Conciliar com o Klingo (pre_marcacao_conciliar_klingo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        330,
+        1270
+      ],
+      "credentials": {
+        "supabaseApi": {
+          "id": "",
+          "name": "Supabase service_role"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "2fb8fa77-664a-44bb-acc6-d07e1f1eb5ce",
+      "name": "Ler marcações do Klingo — rápido (sync-jornada-klingo) (agenda)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1440
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/sync-jornada-klingo",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\"Accept\":\"application/json\"}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"modo\":\"rapido\"}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "d2da4107-957d-428b-ae60-281322507960",
+      "name": "Ler marcações do Klingo — rápido (sync-jornada-klingo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        330,
+        1440
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Supabase sync-jornada (x-sync-key)"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "449cd959-e097-4ef7-a6ff-c29393926908",
+      "name": "Ler marcações do Klingo — completo (sync-jornada-klingo) (agenda)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1610
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://nrvuynjwcgwpjdptkiay.supabase.co/functions/v1/sync-jornada-klingo",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "{\"Accept\":\"application/json\"}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"modo\":\"completo\"}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "83c3b4bf-ffa0-4ee4-adcb-560b558f2956",
+      "name": "Ler marcações do Klingo — completo (sync-jornada-klingo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        330,
+        1610
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Supabase sync-jornada (x-sync-key)"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "content": "## Pré-marcação CSI no n8n\n**O que é:** o servidor da pré-marcação (função `pre-marcacao-klingo` e as 3 de leitura) rodando no n8n. O banco (regras, config, painel) continua no Supabase.\n\n**Antes de ativar:** crie as credenciais (veja o LEIAME-n8n.md), confira `CFG` no nó *Preparar entrada* e **ative** o workflow.\n\n**Privacidade:** execuções NÃO são salvas (CPF e nascimento passam por aqui). Não ligue o salvamento em produção.",
+        "width": 520,
+        "height": 250,
+        "color": 7
+      },
+      "id": "f8599f58-ee1a-49e7-a68f-6198402d6e1d",
+      "name": "Nota: leia primeiro",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "Cada chamada ao Klingo/Supabase é feita por um nó HTTP e anotada num diário. O nó **Motor** roda a lógica de novo do começo, usando o diário, até acabar. Por isso as regras são o mesmo código da função original.\n\n**Motor → Concluído? → (não) Rotear → HTTP → Anexar → Motor**",
+        "width": 620,
+        "height": 200,
+        "color": 6
+      },
+      "id": "4938dde6-21f9-445b-ae84-e8fe2cdf63bf",
+      "name": "Nota: como o laço funciona",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "Estas 4 rotinas **já existem no pg_cron do Supabase** (`pre-marcacao-vigia`, `pre-marcacao-conciliar`, `jornada-klingo-30s`). Estão desligadas aqui para não rodar duas vezes e gastar execuções do n8n. Ligue só ao desligar o job correspondente lá.",
+        "width": 520,
+        "height": 110,
+        "color": 2
+      },
+      "id": "b0c17542-25a2-4345-ae29-5ac9b47ca699",
+      "name": "Nota: rotinas desligadas",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -20,
+        1000
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook marcação (pre-marcacao-klingo)": {
+      "main": [
+        [
+          {
+            "node": "Preparar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook horários (teste-agenda-klingo)": {
+      "main": [
+        [
+          {
+            "node": "Preparar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook opções (teste-opcoes-klingo)": {
+      "main": [
+        [
+          {
+            "node": "Preparar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook planos (teste-planos-klingo)": {
+      "main": [
+        [
+          {
+            "node": "Preparar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar entrada": {
+      "main": [
+        [
+          {
+            "node": "Motor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Motor": {
+      "main": [
+        [
+          {
+            "node": "Concluído?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Concluído?": {
+      "main": [
+        [
+          {
+            "node": "Responder ao site",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rotear chamada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rotear chamada": {
+      "main": [
+        [
+          {
+            "node": "Klingo (API externa)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Supabase (banco, service_role)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Supabase (login da equipe)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Esperar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Klingo (API externa)": {
+      "main": [
+        [
+          {
+            "node": "Anexar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase (banco, service_role)": {
+      "main": [
+        [
+          {
+            "node": "Anexar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase (login da equipe)": {
+      "main": [
+        [
+          {
+            "node": "Anexar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar": {
+      "main": [
+        [
+          {
+            "node": "Anexar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anexar resposta": {
+      "main": [
+        [
+          {
+            "node": "Motor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vencer pré-marcações (pre_marcacao_vencer) (agenda)": {
+      "main": [
+        [
+          {
+            "node": "Vencer pré-marcações (pre_marcacao_vencer)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conciliar com o Klingo (pre_marcacao_conciliar_klingo) (agenda)": {
+      "main": [
+        [
+          {
+            "node": "Conciliar com o Klingo (pre_marcacao_conciliar_klingo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler marcações do Klingo — rápido (sync-jornada-klingo) (agenda)": {
+      "main": [
+        [
+          {
+            "node": "Ler marcações do Klingo — rápido (sync-jornada-klingo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler marcações do Klingo — completo (sync-jornada-klingo) (agenda)": {
+      "main": [
+        [
+          {
+            "node": "Ler marcações do Klingo — completo (sync-jornada-klingo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionTimeout": 150,
+    "timezone": "America/Bahia"
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
