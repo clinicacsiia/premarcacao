@@ -402,3 +402,24 @@ Conferência do registro da reunião (rev. 1.2) contra a config `medico_restrico
 6. **Tabela `medico_convenio_bloqueio`:** segue sem uso, sem mexer ("respeitar o que o Klingo diz").
 - **Desfazer:** o passo 0 do SQL guarda a função atual em `painel_funcao_backup`; a config anterior é o JSON do passo 4 de `pre-marcacao-regras-medicas.sql` na versão anterior a este commit (`git log -p supabase/pre-marcacao-regras-medicas.sql`).
 - **Ainda em aberto:** só a Lívia (CNU/Promédica, ver acima).
+
+## Base de dúvidas dos pacientes (RAG com respostas aceitas pelas atendentes) (18/12/2026) — PREPARADO, NADA APLICADO NO BANCO NEM PUBLICADO
+
+**O que é:** uma base com as dúvidas que os pacientes mandam e a resposta que a clínica dá, **só depois de uma atendente aprovar**. Quando chega uma dúvida nova, o sistema acha as respostas aprovadas mais parecidas e, se houver chave do Claude, escreve um rascunho **só com elas**. A atendente **aceita, edita ou recusa**; isso alimenta a base. Onde mora: banco `webchat-atendimento` (o mesmo do chat e da pré-marcação).
+
+**Arquivos (todos novos; nada existente foi alterado):**
+- `supabase/base-duvidas-rag.sql` — tabelas `kb_duvida` e `kb_feedback` e as funções `kb_*`. **Ainda não aplicado.** Desfazer: bloco no fim do arquivo.
+- `supabase/functions/rag-duvidas/` (`index.ts` + `logica.ts`) — função de servidor que busca e, se houver `ANTHROPIC_API_KEY`, gera o rascunho. **Ainda não publicada** (`verify_jwt=true`; segredo opcional `RAG_MODELO`, padrão `claude-opus-5-5`).
+- `painel/duvidas/` — tela das atendentes (usa o mesmo login do painel): revisar candidatas, cadastrar dúvida, testar uma pergunta e aceitar/editar/recusar a sugestão.
+
+**Ciclo:**
+1. **Minerar** (botão "Buscar no histórico do chat", só administrador): pega no histórico pares "pergunta do paciente → resposta de atendente humana" (conversa que não é de teste; resposta de pessoa em até 2 h; sem boas-vindas e sem voucher "Paciente: …"). CPF, telefone, e-mail, números longos e os nomes informados na conversa viram marcas ([CPF], [telefone], [nome]…). Entra como **"Para revisar"** e **nunca** é usado para responder antes de aprovar.
+2. **Curar:** a atendente edita e **aprova** ou **rejeita**. Resposta com **data, mês ou valor em R$** só é aprovada com **"Vale até"**; passada a data, sai da busca sozinha (evita responder com agenda ou preço velho). Nomes de pessoas que não vieram da conversa **não** são detectados: confira ao aprovar.
+3. **Buscar:** `kb_buscar` usa palavras (radical, sem acento) + semelhança de letras; só devolve o que está aprovado e dentro da validade. Só admin/atendente ativo chama.
+4. **Aprender:** *aceitou* soma 1; *editou* soma 1 e cria uma candidata nova com o texto final (passa de novo pela curadoria); *recusou* soma 1 e, com 3 recusas e mais recusas que aceites, a resposta vai para **"Em revisão"** e sai da busca.
+
+**Cuidados conhecidos:** (a) a busca acerta o assunto mas pode errar o detalhe (pergunta de Unimed trouxe a resposta da Amil); por isso o rascunho só sai se a resposta aprovada tratar da **mesma coisa** da pergunta, senão volta "sem resposta"; sem chave do Claude a tela mostra a resposta aprovada como está, e a atendente confere. (b) A busca é por palavras: perguntas com outras palavras para o mesmo assunto podem não achar; vale cadastrar a pergunta como as pessoas escrevem. Busca por significado (pgvector, extensão disponível mas não instalada) é um próximo passo possível. (c) No histórico atual há ~160 a 250 pares aproveitáveis, e muitos têm data de agenda: a curadoria vai pedir "vale até". (d) A tela do atendimento do chat fica em outro repositório; por ora a sugestão aparece na tela `painel/duvidas/`. A função `rag-duvidas` já serve para ligar lá depois (POST `{mensagem}` com o login da equipe).
+
+**Para colocar no ar (nesta ordem):** 1) aplicar `base-duvidas-rag.sql`; 2) publicar `rag-duvidas` e, se quiser rascunho, salvar o segredo `ANTHROPIC_API_KEY`; 3) publicar o site; 4) o administrador toca em "Buscar no histórico do chat" e a equipe revisa; 5) ligar o link "Base de dúvidas" no painel (ainda não há botão para a tela no `painel/index.html`; endereço: `painel/duvidas/`).
+
+**Testes:** `testes/base-duvidas-rag.test.sh` (Postgres local descartável; apaga os esquemas do banco indicado, nunca apontar para produção), `testes/rag-duvidas.test.mjs`, `testes/painel-duvidas.test.cjs`.

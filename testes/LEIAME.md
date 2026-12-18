@@ -23,4 +23,7 @@ node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, m
 node status-klingo-paciente.test.cjs      # status real do Klingo na tela do paciente (marcado, confirmado, atendido, cancelado; sem Remarcar/Cancelar quando a equipe marcou no Klingo)
 node --experimental-strip-types sync-jornada-klingo.test.mjs   # leitura do relatório 14359: filtros pelo nome, janelas, colunas por título (Node 22+)
 ./rodar-funcao.sh                          # função de servidor pre-marcacao-klingo (precisa de Node 22+)
+node --experimental-strip-types rag-duvidas.test.mjs   # base de dúvidas: lógica da função rag-duvidas (pedido ao modelo, leitura da resposta; Node 22+)
+node painel-duvidas.test.cjs               # base de dúvidas: tela de curadoria e teste da sugestão
+./base-duvidas-rag.test.sh                 # base de dúvidas: SQL num Postgres local descartável (PGHOST/PGPORT/PGUSER; apaga os esquemas do banco indicado)
 ```

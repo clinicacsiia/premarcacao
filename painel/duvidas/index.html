@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1e3a5f">
+<title>Base de dúvidas · Painel da equipe</title>
+<link rel="icon" href="../../icon-192.png" sizes="192x192">
+<link rel="stylesheet" href="duvidas.css?v=20261218a">
+</head>
+<body>
+<!-- FLUXOGRAMA: entrada (o login do painel, guardado neste aparelho; cliques) -> validação (o banco confere admin/atendente ativo em TODA chamada)
+     -> processamento (lista as dúvidas por situação; a atendente aprova, edita, rejeita; testa uma pergunta e aceita, edita ou recusa a sugestão)
+     -> persistência (funções do banco kb_curar, kb_criar, kb_feedback, kb_minerar_historico; busca pela função rag-duvidas)
+     -> saída (listas e sugestão). Sem innerHTML: todo texto entra por textContent. -->
+<header class="topo">
+  <a class="voltar" href="../">← Painel</a>
+  <b>Base de dúvidas dos pacientes</b>
+  <span class="esp"></span>
+  <span id="resumo" class="mudo" aria-live="polite"></span>
+</header>
+
+<main>
+  <p id="aviso" class="aviso" role="status" hidden></p>
+  <section id="semLogin" class="cartao" hidden>
+    <p>Para usar esta página, entre primeiro no <a href="../">painel da equipe</a> e volte aqui. O login do painel vale para as duas telas.</p>
+  </section>
+
+  <div id="app" hidden>
+    <section class="cartao" aria-labelledby="tTestar">
+      <h2 id="tTestar">Testar uma pergunta</h2>
+      <p class="mudo">Cole a dúvida do paciente. A sugestão vem só das respostas já aprovadas; confira sempre antes de enviar.</p>
+      <label for="pergunta">Dúvida do paciente</label>
+      <textarea id="pergunta" rows="2" maxlength="1000" placeholder="Ex.: Vocês aceitam Amil para consulta com pediatra?"></textarea>
+      <div class="linha"><button class="bt prim" id="btSugerir" type="button">Sugerir resposta</button></div>
+      <div id="sugestao" class="sugestao" hidden>
+        <p class="mudo" id="sugModo"></p>
+        <label for="sugTexto">Sugestão (pode editar)</label>
+        <textarea id="sugTexto" rows="5" maxlength="3000"></textarea>
+        <p class="mudo" id="sugFonte"></p>
+        <div class="linha">
+          <button class="bt prim" id="btAceitar" type="button">Aceitar e copiar</button>
+          <button class="bt sec" id="btEditou" type="button">Usei com edição</button>
+          <button class="bt sec" id="btRecusar" type="button">Não serve</button>
+        </div>
+      </div>
+    </section>
+
+    <nav class="abas" id="abas" role="tablist" aria-label="Situação"></nav>
+    <div class="linha barra">
+      <input id="busca" type="search" placeholder="Buscar nas dúvidas" aria-label="Buscar">
+      <button class="bt sec" id="btNova" type="button">+ Nova dúvida</button>
+      <button class="bt sec" id="btMinerar" type="button" title="Só o administrador">Buscar no histórico do chat</button>
+    </div>
+    <ul id="lista" class="lista" aria-live="polite"></ul>
+    <p id="vazio" class="mudo" hidden>Nada nesta situação.</p>
+  </div>
+</main>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="duvidas.js?v=20261218a"></script>
+</body>
+</html>
