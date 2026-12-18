@@ -81,7 +81,7 @@ As regras completas e as respostas da clínica estão em `LEIAME.md` (seções d
 **Antes de confirmar:**
 - Mostrar um **resumo por criança** (nome, consulta, médica, convênio, dia e hora) e perguntar **"Confirma?"** uma vez para o conjunto.
 - Depois de confirmar, devolver **um protocolo por criança**.
-- Filho sem CPF ou com CPF repetido: avisar que a marcação direta não é possível e que o pedido vai como pré-marcação; mostrar o link `acesso/?ir=dados` para o pai corrigir.
+- Filho sem CPF, com CPF repetido ou usando o CPF do responsável: **a IA resolve na conversa**. Explica o problema de cada criança, pede que o pai **digite de novo o CPF válido de cada filho, um por vez**, confere (11 números, dígitos verificadores, não repetido) e encaminha a correção. Se não houver como corrigir na hora, o pedido segue como pré-marcação e o link `acesso/?ir=dados` fica como alternativa. O treinamento completo, com o prompt pronto, está em `docs/prompt-ia-tratamento-cpf.md`.
 
 **Escalar para humano** (e parar de tentar): reclamação, urgência/sintoma, pedido de exame, paciente que não é filho cadastrado, pessoa de confiança, CPF errado 3 vezes, qualquer erro `incerto`, pedido de diagnóstico ou orientação médica.
 
@@ -136,6 +136,8 @@ Para a IA **marcar de verdade** (e não só pré-marcar) e para achar o cadastro
 1. **`ia_cadastro_por_telefone(p_telefone, p_cpf)`**: função `security definer`, só `service_role`, que devolve o responsável e os filhos ativos (`id`, `nome`, `nascimento`, `tem_cpf`, `cpf_repetido_com`), **sem CPF completo**, e conta tentativas de CPF errado (bloqueio após 3).
 2. **Ação nova em `pre-marcacao-klingo`** (ex.: `marcar_ia`), protegida por **segredo compartilhado do n8n** (secret da Edge Function) e por um **vínculo telefone + CPF conferido**, que monta a identidade do cadastro como hoje (`pre_marcacao_identidade_ref`) e **reaproveita todas as travas** (modo teste, antecedência, `klingo_agendamento_passar`, regras da médica, CPF repetido).
 3. **Registro de auditoria** de cada marcação feita pela IA (quem pediu, telefone, hora) e um **interruptor** no painel (como o do "ambiente de teste") para desligar a IA na hora.
+
+4. **`ia_cpf_salvar`** para a IA gravar o CPF corrigido de cada filho (detalhes em `docs/prompt-ia-tratamento-cpf.md`, seção 3). Hoje a gravação do CPF exige o aparelho do pai com PIN destravado; sem essa função a IA só confere o CPF e entrega para a equipe.
 
 Sem isso, o n8n fica na **opção A** abaixo.
 
