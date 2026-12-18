@@ -1,7 +1,7 @@
 // FLUXOGRAMA: entrada (POST {consulta: id do procedimento, pagador: "Particular" | operadora, janela?: 0..12, max?: 1..200} vindo do n8n, com o cabeçalho x-n8n-chave) -> validação (chave, formato, limite global por minuto)
 //   -> processamento (consulta -> CBOS da especialidade liberada na API; pagador -> plano do Klingo; GET /agenda/horarios SÓ LEITURA; sem dado de paciente) -> persistência (NENHUMA: não grava no banco)
 //   -> saída ({ok, estado, total, horarios: [{data, hora, profissional, unidade}]} limitado a `max`; nunca corpo de erro do Klingo)
-// Versão 1.0 — 17/12/2026 / Mudança: função NOVA, cópia só de leitura da `teste-agenda-klingo` v1.4 para o assistente do n8n consultar horários livres. NÃO altera nem substitui nenhuma função existente.
+// Versão 1.1 — 18/12/2026 / Mudança: sem o segredo configurado responde 503 (antes 401), para distinguir "falta a chave" de "chave errada". Versão 1.0 — 17/12/2026 / Mudança: função NOVA, cópia só de leitura da `teste-agenda-klingo` v1.4 para o assistente do n8n consultar horários livres. NÃO altera nem substitui nenhuma função existente.
 //   Diferenças: em vez da origem do site, exige a chave `N8N_AGENDA_CHAVE` (cabeçalho x-n8n-chave); sem CORS (não é chamada por navegador); limite de 30 consultas/min para toda a função (o n8n sai de IPs variáveis);
 //   devolve no máximo `max` horários (padrão 40) para caber no contexto da IA; nunca devolve dado de paciente. Rollback: apagar a função `agenda-klingo-n8n` e o segredo `N8N_AGENDA_CHAVE`.
 // Secrets: KLINGO_APP_TOKEN (a mesma das outras funções) e N8N_AGENDA_CHAVE (nova, só do n8n). Publicar SEM exigir JWT (a proteção é a chave).
@@ -28,7 +28,8 @@ Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const chaveOk = Deno.env.get("N8N_AGENDA_CHAVE") ?? "";
   const chaveRecebida = req.headers.get("x-n8n-chave") ?? "";
-  if (chaveOk.length < 24 || !iguais(chaveRecebida, chaveOk)) return json({ error: "Não autorizado" }, 401);
+  if (chaveOk.length < 24) return json({ error: "Função sem chave configurada", motivo: "chave_nao_configurada" }, 503);   // segredo N8N_AGENDA_CHAVE ausente ou curto
+  if (!iguais(chaveRecebida, chaveOk)) return json({ error: "Não autorizado" }, 401);
 
   // Limite global: protege a cota do Klingo, compartilhada com o site e o chat.
   const agora = Date.now();
