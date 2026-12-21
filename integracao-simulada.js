@@ -262,7 +262,7 @@
     } finally { clearTimeout(t); }
   }
   const slotServidor = (sl) => ({ data: sl && sl.data, hora: sl && sl.hora, profissionalId: String((sl && sl.profId) || ''), unidade: (sl && sl.unidade) || '' });
-  const pagadorDe = (d) => (d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' && d.convId && d.convId !== 'nao_sei' ? (d.planoId ? d.convId + '#' + d.planoId : d.convId) : '');
+  const pagadorDe = (d) => (d.pagadorServidor ? d.pagadorServidor : d.pagto === 'particular' ? 'Particular' : d.pagto === 'convenio' && d.convId && d.convId !== 'nao_sei' ? (d.planoId ? d.convId + '#' + d.planoId : d.convId) : '');
   const slotConfirmado = (slot, d) => Object.assign({}, slot, { profissional: d.profissional ? bonito(d.profissional) : slot.profissional, unidade: d.unidade ? bonito(d.unidade) : slot.unidade });
   // Primeira trava da regra "primeira consulta": logo depois de escolher o(a) médico(a), pergunta ao servidor (só lê o histórico; não marca nada).
   async function checarMedico(procId, medicoNome, acesso, pagador) {
@@ -320,7 +320,7 @@
   }
   function solicitacaoAtualizar(proto, mudar) {
     const l = solicitacoes(); const s = l.find((x) => x.protocolo === proto);
-    if (s) { mudar(s); s.sinc = false; s.mudouEm = Date.now(); solicitacoesSalvar(l); sincronizar(); }
+    if (s) { mudar(s); if (!s.zap) s.sinc = false; s.mudouEm = Date.now(); solicitacoesSalvar(l); if (!s.zap) sincronizar(); }   // `zap` = marcação feita pelo robô do WhatsApp: o registro já é do servidor, não se reenvia ao painel
     return s;
   }
   /* ---------- envio ao painel da equipe (aba "Pré-marcação") ----------
@@ -344,7 +344,7 @@
      Se o pedido mudou ENQUANTO o envio estava a caminho (ex.: o paciente abriu o WhatsApp logo depois de registrar), ele NÃO é marcado como enviado: a versão nova segue no próximo envio. */
   let fila = Promise.resolve();
   async function rodarEnvios() {
-    for (const x of solicitacoes().filter((y) => y.sinc !== true).slice(0, 20)) {
+    for (const x of solicitacoes().filter((y) => y.sinc !== true && !y.zap).slice(0, 20)) {
       const versao = x.mudouEm || 0;
       try { await enviarUma(x); } catch { continue; }
       const l = solicitacoes(), a = l.find((y) => y.protocolo === x.protocolo);
@@ -384,14 +384,52 @@
     ultimaConf = Date.now();
     for (const pessoa of pessoas) { try { await chamarKlingo({ acao: 'conferir', token: dev, pessoa }, false); } catch { /* ignora */ } }
   }
+  /* ---------- marcações feitas pelo robô do WhatsApp (função pre_marcacao_zap_minhas) ----------
+     O robô marca com um protocolo ZAP-… e uma chave que não é de nenhum aparelho, então estas marcações não estavam na lista do site.
+     O servidor liga cada uma à conta (mesmo telefone, mesmo nome do paciente) e devolve só as que continuam marcadas. Aqui elas entram na lista como marcação real,
+     para cancelar e remarcar pelas mesmas funções do site. Falha de rede ou de acesso: segue sem elas (nada some da tela). No máximo 1 consulta a cada 15 s. */
+  const ZAP_URL = 'https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/pre_marcacao_zap_minhas';
+  let ultimaZap = 0;
+  const catalogoDe = (consulta) => CATALOGO.find((p) => pid(p.id) === Number(consulta)) || null;
+  async function buscarZap() {
+    const dev = aparelho();
+    if (!real() || !dev || Date.now() - ultimaZap < 15000) return 0;
+    ultimaZap = Date.now();
+    let d;
+    try {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 8000);
+      try {
+        const r = await fetch(ZAP_URL, { method: 'POST', headers: { apikey: PAINEL_KEY, Authorization: 'Bearer ' + PAINEL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: dev }), signal: ac.signal });
+        if (!r.ok) return 0;
+        d = await r.json();
+      } finally { clearTimeout(t); }
+    } catch { return 0; }
+    if (!d || d.ok !== true || !Array.isArray(d.itens)) return 0;
+    const l = solicitacoes(); let novas = 0;
+    for (const it of d.itens.slice(0, 20)) {
+      const proto = String(it.protocolo || '').toUpperCase(), chave = String(it.chave || ''), pessoa = String(it.pessoa || '');
+      if (!/^ZAP-[A-Z0-9-]{3,36}$/.test(proto) || chave.length < 16 || chave.length > 80 || !pessoa || !/^\d{4}-\d{2}-\d{2}$/.test(String(it.data || '').slice(0, 10)) || !/^\d{2}:\d{2}/.test(String(it.hora || ''))) continue;
+      if (l.some((x) => x.protocolo === proto)) continue;
+      const cat = catalogoDe(it.consulta), pag = String(it.pagador || '').trim(), particular = !pag || /^particular$/i.test(pag);
+      const dados = { procId: cat ? cat.id : '', procNome: cat ? cat.nome : 'Consulta', pagto: particular ? 'particular' : 'convenio', convenio: particular ? '' : bonito(pag.split('#')[0]), convId: particular ? '' : pag.split('#')[0],
+        plano: particular ? '' : 'Plano do seu cadastro', planoId: '', carteirinha: true, pagadorServidor: particular ? 'Particular' : pag,
+        slot: { data: String(it.data).slice(0, 10), hora: String(it.hora).slice(0, 5), profissional: it.profissional ? bonito(it.profissional) : '', unidade: it.unidade ? bonito(it.unidade) : '' } };
+      l.unshift({ protocolo: proto, chave, criadoEm: new Date().toISOString(), status: 'marcado', tipo: 'marcacao', motivo: '', remarcacoes: Number.isInteger(it.remarcacoes) ? it.remarcacoes : 0, venceEm: null, sinc: true, zap: true, zapNome: it.nome ? bonito(String(it.nome)) : '', zapDupla: it.dupla === true, novo: true,
+        real: { pessoa, voucher: '', primeira: false }, dados });
+      novas++;
+    }
+    if (novas) gravar(K_SOL, l);
+    return novas;
+  }
   let consultando = null;
   function atualizarStatus() {
     if (consultando) return consultando;
     consultando = (async () => {
       await conferirKlingo();
+      const novasZap = await buscarZap();   // marcações do robô do WhatsApp entram na lista antes de consultar o status
       const inicio = Date.now();
       const chaves = solicitacoes().filter((x) => x.chave && x.sinc === true).slice(0, 30).map((x) => x.chave);
-      if (!chaves.length) return { ok: true, mudou: 0 };
+      if (!chaves.length) return { ok: true, mudou: novasZap };
       let linhas;
       try {
         const ac = new AbortController(), t = setTimeout(() => ac.abort(), 8000);
@@ -401,7 +439,7 @@
           linhas = await r.json();
         } finally { clearTimeout(t); }
         if (!Array.isArray(linhas)) throw new Error('resposta');
-      } catch { return { ok: false, mudou: 0 }; }
+      } catch { return { ok: false, mudou: novasZap }; }
       const porProto = new Map(linhas.map((x) => [x.protocolo, x])), l = solicitacoes(); let mudou = 0;
       for (const s of l) {
         const r = porProto.get(s.protocolo); if (!r) continue;
@@ -424,7 +462,7 @@
         if (alterou) { s.novo = true; mudou++; }
       }
       if (mudou) gravar(K_SOL, l);   // não mexe em "sinc": o que veio do banco não precisa ser enviado de volta
-      return { ok: true, mudou };
+      return { ok: true, mudou: mudou + novasZap };
     })().finally(() => { consultando = null; });
     return consultando;
   }
