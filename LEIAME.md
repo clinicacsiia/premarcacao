@@ -402,3 +402,12 @@ Conferência do registro da reunião (rev. 1.2) contra a config `medico_restrico
 6. **Tabela `medico_convenio_bloqueio`:** segue sem uso, sem mexer ("respeitar o que o Klingo diz").
 - **Desfazer:** o passo 0 do SQL guarda a função atual em `painel_funcao_backup`; a config anterior é o JSON do passo 4 de `pre-marcacao-regras-medicas.sql` na versão anterior a este commit (`git log -p supabase/pre-marcacao-regras-medicas.sql`).
 - **Ainda em aberto:** só a Lívia (CNU/Promédica, ver acima).
+
+## Cancelar/remarcar pelo WhatsApp: data de nascimento em dd/mm/aaaa (20/12/2026) — APLICADO NO BANCO (20/12/2026)
+- **Defeito:** o robô do WhatsApp (n8n) pede "CPF e data de nascimento" com o exemplo `123.456.789-09 25/03/2018` e repassa o texto como o paciente digitou. A função `zap_responsavel_paciente` fazia `p_nasc::date` e, com o `DateStyle` "ISO, MDY" do banco, `11/05/1997` virava **5 de novembro** (e `25/03/2018` dava erro). O cadastro nunca batia e o robô respondia "Não consegui conferir o seu cadastro por aqui", então **ninguém conseguia cancelar ou remarcar pelo WhatsApp** ao enviar a data no formato do próprio exemplo.
+- **Correção:** `supabase/zap-responsavel-data-br.sql` (migração `zap_responsavel_data_br`, **aplicada em 20/12/2026**). A função passa a aceitar `dd/mm/aaaa` (também com 1 dígito e `-`/`.` no lugar da barra) e `aaaa-mm-dd`. Data inexistente (31/02) ou texto qualquer continua dando `{ok:false}`. Mais nada mudou.
+- **Conferido:** com o cadastro de teste, `11/05/1997`, CPF com e sem pontos e `aaaa-mm-dd` passam; dia/mês trocados, CPF errado, 31/02 e texto solto não passam.
+- **Desfazer:** recriar a função com a definição guardada em `painel_funcao_backup` (motivo "antes de zap-responsavel-data-br").
+- **Não testado ponta a ponta:** o que o n8n faz depois do `ok` (cancelar no Klingo) está no fluxo do n8n, fora deste repositório.
+- **Pendente (por decisão):** marcações feitas pelo robô (`ZAP-…`) **não aparecem em "Suas solicitações"** do site. A lista do site é por chave guardada no aparelho (`chave_cliente`) e a marcação do robô nasce com chave `zap-…` e `titular_id`/`filho_id` vazios; o cancelamento do site também exige que a marcação seja da mesma pessoa (`pessoa_diferente`).
+- **Outras funções com o mesmo risco (não alteradas):** `zap_conta_criar` e `zap_filho_salvar` recebem a data como texto (`p_nascimento`); vale conferir se o n8n converte antes de chamar.
