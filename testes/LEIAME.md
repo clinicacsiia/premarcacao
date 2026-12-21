@@ -18,6 +18,8 @@ node painel-whatsapp-config.test.cjs     # painel: número do WhatsApp e prazos 
 node marcacao-whatsapp-config.test.cjs    # site: número vindo do servidor, padrão seguro e cópia no aparelho
 node pre-marcacao-whatsapp-envio.test.cjs # fase 2: botão do WhatsApp, mensagem pronta, "Você enviou?" e pendência de envio
 node painel-whatsapp-estado.test.cjs     # painel: filtro "Sem envio", ficha, alerta de prazo e indicador do envio pelo WhatsApp
+node zap-marcacao-site.test.cjs         # marcações do robô do WhatsApp no site: entram na lista, cancelar e remarcar pelas funções de sempre, sem reenviar ao painel
+node zap-marcacao-telas.test.cjs         # tela: cartão da marcação do WhatsApp com Cancelar e Remarcar (2 horários só cancela)
 node atualizacao-forcada.test.cjs        # versão antiga abre a nova sozinha (site e painel), uma vez por versão
 node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, mãe, CPF repetido, Meus dados
 node status-klingo-paciente.test.cjs      # status real do Klingo na tela do paciente (marcado, confirmado, atendido, cancelado; sem Remarcar/Cancelar quando a equipe marcou no Klingo)

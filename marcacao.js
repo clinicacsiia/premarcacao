@@ -985,6 +985,7 @@
       const pend = s.status === 'aguardando_equipe' || s.status === 'vencido';
       return h('div', { class: 'marc-card' }, h('span', { class: 'marc-badge ' + r[1] }, r[0]), novos.has(s.protocolo) ? h('span', { class: 'marc-selo', style: 'margin-left:8px' }, 'Novidade') : null, s.equipe && pend ? h('p', { style: 'margin:8px 0 0;font-size:15px;font-weight:700;color:#0b5d3b' }, 'A equipe já está em contato com você.') : null, h('p', { style: 'margin:8px 0 2px' }, h('b', {}, d.procNome || (s.status === 'aviso_equipe' ? 'Contato por WhatsApp' : 'Atendimento humano'))), h('p', { class: 'sub', style: 'margin:0 0 4px' }, q), (s.status === 'aguardando_equipe' || s.status === 'aviso_equipe') && d.pendencias && d.pendencias.length ? h('p', { style: 'margin:4px 0;font-size:14px' }, h('b', {}, s.status === 'aviso_equipe' ? 'Faltou informar: ' : 'Falta você informar: '), d.pendencias.join('; ')) : null, h('small', {}, 'Protocolo ' + s.protocolo + (s.remarcacoes ? ` · ${s.remarcacoes} remarcação(ões)` : '')), encerra ? h('div', { style: 'margin-top:10px' }, h('button', { class: 'marc-bt sec', type: 'button', style: 'min-height:44px;font-size:15px', onclick: () => apagarSolicitacao(s) }, 'Apagar da lista')) : null, S.modoReal() && s.tipo === 'marcacao' && !s.real && (s.status === 'marcado' || s.status === 'confirmado_equipe') ? h('p', { class: 'sub', style: 'margin:6px 0 0;color:#8c1d18' }, 'Marcação de teste: não vale na clínica.') : null,
         s.status === 'aguardando_equipe' && !venceu && !faltaDado && !s.klingo ? h('p', { class: 'sub', style: 'margin:6px 0;font-size:14px' }, 'Seu horário ainda NÃO está marcado. Enviar a mensagem só avisa a equipe, que vai conferir a disponibilidade. Quando a equipe marcar, esta tela muda sozinha para "Marcado".') : null,
+        s.zap && pode ? h('p', { class: 'sub', id: 'marcZapInfo', style: 'margin:6px 0;font-size:14px' }, 'Marcada pelo WhatsApp' + (s.zapNome ? ', para ' + s.zapNome : '') + '. ' + (s.zapDupla ? 'Esta consulta ocupa 2 horários seguidos: para mudar, cancele e marque de novo.' : 'Aqui você pode remarcar ou cancelar, igual no WhatsApp.')) : null,
         klingoEquipe(s) && !klingoFim(s) && !(s.klingo && s.klingo.status === 'cancelado') ? h('p', { class: 'sub', style: 'margin:6px 0;font-size:14px' }, 'A clínica marcou esta consulta para você. Para remarcar ou cancelar, fale com a equipe pelo WhatsApp.') : null,
         s.klingo && s.klingo.status === 'cancelado' ? h('p', { class: 'sub', style: 'margin:6px 0;font-size:14px;color:#8c1d18' }, 'A clínica cancelou esta marcação. Se quiser um novo horário, fale com a equipe ou faça uma nova marcação.') : null,
         s.klingo && s.klingo.status === 'atendido' ? h('p', { class: 'sub', style: 'margin:6px 0;font-size:14px' }, 'Consulta realizada.') : null,
@@ -993,7 +994,7 @@
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' },
           pend && !venceu && s.dados.estado ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => completar(s) }, 'Completar agora') : null,
           venceu && ctx.ident ? h('button', { class: 'marc-bt', type: 'button', style: 'flex:1 1 100%;min-height:46px;font-size:16px', onclick: () => { st = novo(ctx.ident); salvar(); abrirCasca(); desenhar(); } }, 'Fazer uma nova pré-marcação') : null,
-          pode ? h('button', { class: 'marc-bt sec', type: 'button', style: 'flex:1 1 40%;min-height:44px;font-size:15px', disabled: s.remarcacoes >= 2, onclick: () => remarcar(s) }, s.remarcacoes >= 2 ? 'Limite de remarcações' : 'Remarcar') : null,
+          pode && !s.zapDupla ? h('button', { class: 'marc-bt sec', type: 'button', style: 'flex:1 1 40%;min-height:44px;font-size:15px', disabled: s.remarcacoes >= 2, onclick: () => remarcar(s) }, s.remarcacoes >= 2 ? 'Limite de remarcações' : 'Remarcar') : null,
           pode || (s.status === 'aguardando_equipe' && !venceu) ? h('button', { class: 'marc-bt sec', type: 'button', style: 'flex:1 1 40%;min-height:44px;font-size:15px', onclick: (ev) => cancelarSolicitacao(s, ev.currentTarget) }, 'Cancelar') : null,
           pend && !venceu && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.venceEm = new Date(Date.now() - 1000).toISOString(); }); acompanhar(); } }, '[Teste] simular: o prazo venceu') : null,
           s.status === 'aguardando_equipe' && !S.modoReal() ? h('button', { class: 'marc-link', type: 'button', onclick: () => { S.solicitacaoAtualizar(s.protocolo, (x) => { x.status = 'confirmado_equipe'; }); acompanhar(); } }, '[Teste] simular: equipe confirmou') : null,
@@ -1032,10 +1033,11 @@
     }
     const semAgora = d.pagto === 'convenio' && (!convId || convId === NAO_SEI || !d.plano || d.plano === NAO_SEI);
     if (semAgora) { alert('Para remarcar este pedido, fale com a equipe: faltam dados do convênio ou do plano.'); return; }
-    st = novo(d.paciente);
+    const quem = d.paciente || ctx.ident; if (!quem) { alert('Entre com o seu acesso (celular e PIN) para remarcar.'); return; }   // marcação do WhatsApp não guarda o formulário: vale quem está identificado
+    st = novo(quem);
     Object.assign(st, { tipo: proc.tipo, procId: proc.id, procNome: proc.nome, procTipo: proc.tipo, preco: proc.preco, preparo: proc.preparo, pagto: d.pagto, convNome: d.convenio || '', convId, plano: d.plano || '', planoId: d.planoId || '',
       cart: { anexada: !!d.carteirinha || s.status === 'confirmado_equipe', semAgora: false, foto: '' }, remarcando: s.protocolo, passo: 'horario', regras: true, medico: 'qualquer', medicoNome: 'Tanto faz' });
-    ctx.ident = ctx.ident || d.paciente; abrirCasca(); desenhar();
+    ctx.ident = ctx.ident || quem; abrirCasca(); desenhar();
   }
 
   /* ---------- configurações do teste (o que a diretoria quer ajustar) ---------- */
