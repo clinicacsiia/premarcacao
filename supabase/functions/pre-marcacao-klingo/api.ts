@@ -20,17 +20,33 @@ export class KlingoErro extends Error {
   status: number;
   caminho: string;
   tipo: TipoErro;
-  constructor(status: number, caminho: string, tipo: TipoErro = "outro") {
+  detalhe: string;   // texto do erro do Klingo, já sem números e e-mails (ver detalheDoErro); só para o log
+  constructor(status: number, caminho: string, tipo: TipoErro = "outro", detalhe = "") {
     super(`Klingo ${status} em ${caminho} (${tipo})`);
     this.status = status;
     this.caminho = caminho;
     this.tipo = tipo;
+    this.detalhe = detalhe;
   }
   /** Depois de um POST que cria algo, estes erros não dizem se o Klingo criou ou não: o resultado é INCERTO. */
   get incerto() { return this.tipo === "timeout" || this.tipo === "rede" || this.tipo === "servidor" || this.tipo === "html" || this.tipo === "limite"; }
 }
 
-/** Olha o texto do erro SÓ para classificar; o texto nunca sai daqui. */
+/** Mensagem de erro do Klingo pronta para o log: só o campo de mensagem do JSON (ou o texto puro), sem e-mails nem números (CPF, telefone, datas). Página HTML não entra. Os nomes saem em index.ts (semNomes). */
+export function detalheDoErro(texto: string): string {
+  if (/^\s*</.test(texto)) return "";
+  let m = texto;
+  try {
+    const j = JSON.parse(texto);
+    if (j && typeof j === "object") {
+      const v = j.message ?? j.mensagem ?? j.error ?? j.erro ?? j.errors;
+      m = v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v);
+    } else m = String(j);
+  } catch { /* texto puro */ }
+  return m.replace(/[^\s@"']+@[^\s@"']+/g, "[email]").replace(/\d(?:[\d.\-\/() ]*\d)?/g, "#").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+/** Olha o texto do erro para classificar; para fora só vai o que passa por detalheDoErro. */
 export function classificar(status: number, texto: string): TipoErro {
   if (status === 429) return "limite";
   if (/Plano .{0,80}inativ/i.test(texto)) return "plano_inativo";
@@ -205,7 +221,7 @@ export class KlingoApi {
         if (tentativa < this.o.tentativas429) { await esperar(800 * 2 ** tentativa); continue; }
         throw new KlingoErro(429, caminho, "limite");
       }
-      if (!res.ok) throw new KlingoErro(res.status, caminho, classificar(res.status, t));
+      if (!res.ok) throw new KlingoErro(res.status, caminho, classificar(res.status, t), detalheDoErro(t));
       if (/^\s*</.test(t) && /html/i.test(res.headers.get("content-type") ?? "html")) throw new KlingoErro(res.status, caminho, "html");
       try { return JSON.parse(t) as T; } catch { return t as unknown as T; }
     }
