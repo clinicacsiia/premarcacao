@@ -510,14 +510,15 @@ await t('primeira consulta: 2º horário recusado por outro motivo -> desfaz o 1
   assert.ok(api.log.some((l) => l[0] === 'DELETE' && l[1] === '/voucher')); assert.equal(gravou(sb).length, 0);
   const linha = logs.find((l) => l.startsWith('klingo_recusa_texto')); assert.match(linha, /2o_horario \[nome\] \[nome\] ja possui marcacao/);
 });
-await t('primeira consulta de 2 horários: paciente sem cadastro ou só com pré-cadastro vai direto para a equipe, sem marcar nem cadastrar', async () => {
-  for (const [sbo, apio] of [[{ regra: PRIM }, { pac: null }], [{ regra: PRIM, pac: true }, { pac: null }]]) {
-    const sb = fakeSb(sbo), api = apiPar({ ...apio, horarios: par('10:00', '10:20') });
-    if (sbo.pac) { const de = sb.from; sb.from = (nome) => (nome === 'klingo_identidade' ? { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { klingo_id: '777' } }) }) }) }) } : de(nome)); }
-    const r = await marcarOuRemarcar({ sb, api, modo: modo() }, corpo(), 'ip', false);
-    assert.equal(r.corpo.regra, 'paciente_novo_2_horarios', JSON.stringify(r.corpo)); assert.equal(r.corpo.motivo, 'regra_clinica');
-    assert.ok(!api.log.some((l) => l[1] === '/agenda/horario' || l[1] === '/agenda/reservar' || l[0] === 'registrar'));
-  }
+await t('paciente novo em consulta de 2 horários TENTA marcar; aceito marca os dois, recusado desmarca o 1º e vai para a equipe', async () => {
+  const novo = () => ({ regra: PRIM, idt: { ...idtNovo(), nome: 'Ana Souza Lima' } });
+  const ok2 = apiPar({ pac: null, horarios: par('10:00', '10:20') });
+  const r1 = await marcarOuRemarcar({ sb: fakeSb(novo()), api: ok2, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r1.corpo.ok, true, JSON.stringify(r1.corpo)); assert.equal(r1.corpo.hora2, '10:20'); assert.equal(chamadasRegistrar(ok2).length, 1);
+  const nao = apiPar({ pac: null, horarios: par('10:00', '10:20'), falha2: true, erro2: 'outro' });
+  const r2 = await marcarOuRemarcar({ sb: fakeSb(novo()), api: nao, modo: modo() }, corpo({ pessoa: 'f1' }), 'ip', false);
+  assert.equal(r2.corpo.regra, 'segundo_horario_recusado', JSON.stringify(r2.corpo));
+  assert.ok(nao.log.some((l) => l[0] === 'DELETE' && l[1] === '/voucher'), 'desmarcou o 1º');
 });
 await t('texto de erro do Klingo para o log: sem CPF, datas, telefone, e-mail nem HTML', async () => {
   const x = m.detalheDoErro(JSON.stringify({ message: 'CPF 529.982.247-25 nascido 04/05/2018 fone (71) 99999-0000 a@b.com ja marcado' }));
