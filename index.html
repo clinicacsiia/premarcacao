@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="csi-versao" content="20261221a">
+<meta name="csi-versao" content="20261222a">
 <script>
 /* Atualização forçada: quem está com uma versão antiga aberta recebe a nova sozinho.
    Compara a versão desta página (meta csi-versao) com a do servidor ao abrir, a cada 5 min e ao voltar para a aba; se mudou, avisa e recarrega (uma vez por versão, para nunca entrar em ciclo).
@@ -865,6 +865,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="sentinela.js"></script>
+<script src="email-correto.js?v=20261222a"></script>
 <script src="nomes-exame.js"></script>
 <script src="integracao-simulada.js?v=20261221a"></script>
 <script src="cenas-marcacao.js?v=20261209b"></script>
@@ -898,6 +899,7 @@
   const nomeCompletoOk = (v) => { const t = String(v || '').trim(); return t.length >= 5 && t.length <= 120 && new RegExp(`^[${LET}][${LET}'’.-]*( +[${LET}][${LET}'’.-]*)+$`).test(t) && t.split(/ +/).filter((w) => w.replace(new RegExp(`[^${LET}]`, 'g'), '').length >= 2).length >= 2; };
   const telefoneOk = (v) => { let d = String(v || '').replace(/\D/g, ''); if ([12, 13].includes(d.length) && d.startsWith('55')) d = d.slice(2); return [10, 11].includes(d.length) && /^[1-9][1-9]/.test(d) && (d.length === 10 || d[2] === '9') && d[2] !== '0' && !/^(\d)\1+$/.test(d); };
   const emailOk = (v) => { const t = String(v || '').trim(); return t.length >= 6 && t.length <= 200 && /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(t) && !/\.\./.test(t); };
+  const emailErrado = (v) => (window.csiEmailErro ? window.csiEmailErro(v) : '');   // erro de digitação conhecido (email-correto.js)
   const ESCALAS = [1, 1.18, 1.36], TOAST_LETRA = ['Letra normal.', 'Letra grande.', 'Letra muito grande.'];
 
   // Chegou pelo link "esqueci a senha"? O supabase-js limpa o endereço ao ler o link, então a pergunta é feita antes de criá-lo.
@@ -1023,10 +1025,10 @@
     if (conta && conta.nome && conta.telefone) return { nome: conta.nome, telefone: mascaraTel(conta.telefone), email: conta.email, aceite: true, conta: true };
     if (acessoPerfil) {   // acesso rápido (celular + PIN): o cadastro vale como "perfil salvo" quando o e-mail já é conhecido
       const loc = lerLocal(CHAVE_PERFIL), email = acessoPerfil.email || (loc && loc.email) || '';
-      if (email) return { nome: acessoPerfil.nome, telefone: mascaraTel(acessoPerfil.telefone), email, aceite: true, acesso: true, conta: true };
+      if (email && !emailErrado(email)) return { nome: acessoPerfil.nome, telefone: mascaraTel(acessoPerfil.telefone), email, aceite: true, acesso: true, conta: true };
     }
     const p = lerLocal(CHAVE_PERFIL);
-    return p && p.nome && p.telefone && p.email && p.aceite ? p : null;
+    return p && p.nome && p.telefone && p.email && !emailErrado(p.email) && p.aceite ? p : null;
   }
   // Saúde do Klingo no topo da tela inicial (o banco confere a API a cada 2 min; chat_saude só devolve verde, laranja ou vermelho, sem dado de paciente).
   const SAUDE_TXT = { verde: 'Online', laranja: 'Online', vermelho: 'Offline', '': 'Verificando…' };
@@ -1757,6 +1759,7 @@
     if (filho && irmaosForm.some((x) => x.trim() && x.trim().length < 2)) { el.erroForm.textContent = 'Confira o nome dos outros filhos.'; return; }
     if (!telefoneOk(tel)) { el.erroForm.textContent = 'Informe o celular com DDD, por exemplo (71) 91234-5678.'; el.fTel.focus(); return; }
     if (!emailOk(email)) { el.erroForm.textContent = 'Informe um e-mail válido, por exemplo nome@email.com.'; el.fEmail.focus(); return; }
+    if (!(salvo && salvo.conta) && emailErrado(email)) { el.erroForm.textContent = emailErrado(email); el.fEmail.focus(); return; }
     if (!salvo && !el.fAceite.checked) { el.erroForm.textContent = 'Marque a caixa de concordância para continuar.'; el.fAceite.focus(); return; }
     // TESTE: aviso "Entendi: o pedido só vale quando a equipe confirmar" retirado a pedido do dono; sem caixa para marcar.
     // TESTE: o "Começar" abre o sistema de marcação por etapas (integração simulada), sem criar conversa no banco.
@@ -2403,6 +2406,7 @@
         else if (c.tipo === 'data' && !dataOk(v)) msg = 'Data inválida. Use dia/mês/ano, por exemplo 25/03/1980.';
         else if (c.tipo === 'cpf' && !cpfOk(v)) msg = 'Os números do CPF não conferem. Confira, por favor.';
         else if (c.tipo === 'email' && !emailOk(v)) msg = 'E-mail inválido. Confira, por favor.';
+        else if (c.tipo === 'email' && emailErrado(v)) msg = emailErrado(v);
         else if (c.tipo === 'tel' && !telefoneOk(v)) msg = 'Informe o DDD e o número do celular.';
         else if (c.tipo === 'cep' && v.replace(/\D/g, '').length !== 8) msg = 'O CEP tem 8 números.';
         else if ((c.nome === 'nome' || c.nome === 'mae') && !nomeCompletoOk(v)) msg = 'Escreva o nome completo (nome e sobrenome).';
@@ -4010,6 +4014,7 @@
         if (nome.length < 2) throw new Error('Informe o seu nome.');
         if (tel.length < 10) throw new Error('Informe o telefone com DDD.');
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Informe um e-mail válido.');
+        if (emailErrado(email)) throw new Error(emailErrado(email));
         if (!senhaValida(s.inp.value)) throw new Error(SENHA_REGRA);
         if (!aceite.checked) throw new Error('Marque a caixa de concordância para criar a conta.');
         const { data, error } = await db.auth.signUp({ email, password: s.inp.value, options: { emailRedirectTo: PAGINA_URL, data: { nome, telefone: tel }, captchaToken: await cap.token() } });

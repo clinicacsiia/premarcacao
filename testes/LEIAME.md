@@ -22,6 +22,7 @@ node zap-marcacao-site.test.cjs         # marcações do robô do WhatsApp no si
 node zap-marcacao-telas.test.cjs         # tela: cartão da marcação do WhatsApp com Cancelar e Remarcar (2 horários só cancela)
 node atualizacao-forcada.test.cjs        # versão antiga abre a nova sozinha (site e painel), uma vez por versão
 node acesso-cadastro.test.cjs              # cadastro do acesso rápido: sexo, mãe, CPF repetido, Meus dados
+node email-correto.test.cjs               # e-mail digitado errado (gmial.com, .con): barrado com a sugestão certa
 node status-klingo-paciente.test.cjs      # status real do Klingo na tela do paciente (marcado, confirmado, atendido, cancelado; sem Remarcar/Cancelar quando a equipe marcou no Klingo)
 node --experimental-strip-types sync-jornada-klingo.test.mjs   # leitura do relatório 14359: filtros pelo nome, janelas, colunas por título (Node 22+)
 ./rodar-funcao.sh                          # função de servidor pre-marcacao-klingo (precisa de Node 22+)

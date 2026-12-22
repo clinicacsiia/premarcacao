@@ -11,7 +11,7 @@ Versão 3.7 — 06/12/2026 / Mudança: **primeira tela do acesso rápido só com
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#ffffff">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://nrvuynjwcgwpjdptkiay.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src https://nrvuynjwcgwpjdptkiay.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="../icon-192.png">
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png" sizes="180x180">
@@ -106,6 +106,7 @@ pre{white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:12px;fo
 <p>Para qualquer outro atendimento, volte ao WhatsApp.</p>
 </div></section>
 <div id="app"></div>
+<script src="../email-correto.js?v=20261222a"></script>
 <script>
 'use strict';
 /* ===== Servidor (Supabase) =====
@@ -232,6 +233,7 @@ function lerCacheChat(){
 const aparelho=()=>(navigator.userAgentData&&navigator.userAgentData.platform)||(/iPhone|iPad/.test(navigator.userAgent)?'iPhone/iPad':/Android/.test(navigator.userAgent)?'Android':'Navegador');
 
 /* ===== Estado ===== */
+const emailErrado=v=>window.csiEmailErro?window.csiEmailErro(v):'';   // erro de digitação conhecido (../email-correto.js)
 const S={dx:{eu:{},f:[]},dev:null,perfil:null,view:'',d:{filhos:[],confiavel:null},buf:'',mode:'unlock',tmp:'',old:'',after:null,unlocked:false,sheet:null,temFilhos:null,hiddenAt:0,busy:false,volta:'home',esq:null,tel:'',resumo:'',confirma:null,conta:null,aem:'',pend:null,pendOculta:false,porta:null,falta:[],completar:[],rasc:{},evento:null,soHome:false,cacheEmail:'',uniao:null,cod:null};
 const app=$('#app');
 function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.appendChild(e);setTimeout(()=>e.remove(),2600)}
@@ -635,6 +637,7 @@ const A={
       if(i.dataset.pc==='cpf'&&digits(v).length!==11)return cpfRecusado(i,'O CPF tem 11 números.');
       if(i.dataset.pc==='cpf'&&!cpfOk(v))return cpfRecusado(i,MSG_CPF);
       if(i.dataset.pc==='email'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))return erro('Esse e-mail não parece certo.');
+      if(i.dataset.pc==='email'&&emailErrado(v))return erro(emailErrado(v));
     }
     for(const i of campos){
       if(!i.value.trim())continue;
@@ -651,6 +654,7 @@ const A={
   c4e:async()=>{
     const em=$('#cemail').value.trim().toLowerCase();S.d.email=em;
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return erro('Esse e-mail não parece certo.');
+    if(emailErrado(em))return erro(emailErrado(em));
     ocupado(true);const r=await rpc('app_codigo_pedir',{p_telefone:S.d.telefone,p_finalidade:'cadastro',p_email:em,p_nome:S.d.nome});ocupado(false);
     if(r.erro==='indisponivel')return go('indisp');
     if(r.erro==='telefone_cadastrado'){S.tel=S.d.telefone;S.mode='login';S.buf='';go('pin');setTimeout(()=>erro(r.mensagem),0);return}
@@ -680,6 +684,7 @@ const A={
       if(i.dataset.pc==='cpf'&&digits(i.value).length!==11)return cpfRecusado(i,'O CPF tem 11 números.');
       if(i.dataset.pc==='cpf'&&!cpfOk(i.value))return cpfRecusado(i,MSG_CPF);
       if(i.dataset.pc==='email'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(i.value.trim()))return erro('Esse e-mail não parece certo.');
+      if(i.dataset.pc==='email'&&emailErrado(i.value))return erro(emailErrado(i.value));
     }
     for(const i of campos){
       const r=await chamar('app_pendencia_responder',{p_pessoa:i.dataset.pp,p_campo:i.dataset.pc,p_valor:i.value.trim()});
@@ -912,7 +917,7 @@ function iniciaPin(){
     const d=S.d,obrig=!!(S.porta&&S.porta.obrigatorio);
     const args={p_telefone:d.telefone,p_nome:d.nome,p_nascimento:d.nascimento,p_pin:pin,p_filhos:d.filhos,p_aparelho:aparelho()};
     if(d.confiavel)args.p_confianca=d.confiavel;
-    if(obrig){args.p_cpf=d.cpf||null;const em=(S.cod&&S.cod.validado&&S.cod.email)||S.cacheEmail||'';if(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))args.p_email=em}
+    if(obrig){args.p_cpf=d.cpf||null;const em=(S.cod&&S.cod.validado&&S.cod.email)||S.cacheEmail||'';if(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)&&!emailErrado(em))args.p_email=em}
     ocupado(true);const r=await rpc(obrig?'app_pin_criar':'app_cadastrar',args);ocupado(false);
     if(r.ok){const dx=S.dx,fl=d.filhos.map(x=>({nome:x.nome,nascimento:x.nascimento}));entrou(r);S.d={filhos:[],confiavel:null};S.dx={eu:{},f:[]};S.rasc={};toast('Cadastro concluído');await Promise.race([salvarDadosPosCadastro(dx,fl),new Promise(ok=>setTimeout(ok,4000))]);aposEntrar('cadastro');return}
     if(r.erro==='indisponivel')return go('indisp');
