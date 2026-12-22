@@ -3,6 +3,7 @@
 //   -> processamento (CPF e nascimento vêm do cadastro do acesso rápido, NUNCA do navegador; confere o paciente no Klingo antes e depois do login; regras da clínica; reserva e marca / cancela / remarca no Klingo)
 //   -> persistência (pre_marcacao_real + situação do pedido, pela função pre_marcacao_real_gravar)
 //   -> saída (JSON enxuto: nunca corpo de erro do Klingo, CPF nem token; nada de paciente vai para log)
+// Versão 1.9 — 22/12/2026 / Mudança: paciente novo volta a tentar os 2 horários pelo site (saiu o bloqueio prévio da 1.8); se o 2º for recusado, o 1º é desmarcado e o pedido vai para a equipe.
 // Versão 1.8 — 22/12/2026 / Mudança: consulta de 2 horários: paciente sem prontuário vai direto para a equipe (o Klingo vinha recusando o 2º horário); 2º horário recusado por outro motivo que não "ocupado" também vai para a equipe; o texto da recusa vai para o log (klingo_recusa_texto), sem dados do paciente.
 // Versão 1.7 — 16/12/2026 / Mudança: regras da reunião de 16/12/2026 (SQL pre-marcacao-regras-medicas.sql + pre-marcacao-blocos-por-medica.sql revisado): (1) a consulta que a regra da médica manda ocupar 2 horários SEMPRE (neuropediatra da Dra. Ludmila) pede 2 blocos também de quem não é primeira vez (antes só na primeira); (2) restrições por médica (config medico_restricoes: idade, convênio, só particular, antecedência de 10 dias dos planos Unimed, limite diário por convênio): quem não cumpre vai para a pré-marcação com aviso (regra_clinica), e o limite diário lotado devolve "convenio_lotado" (o paciente escolhe outro dia); (3) aviso do valor do retorno da Dra. Ludmila (até 15 dias sem custo; 16 a 30 dias R$ 100 na recepção; ela é a única que atende antes de 30 dias): "checar_medico" devolve `aviso` e "marcar" devolve `aviso_retorno` e grava no histórico do pedido; "checar_medico" aceita `pagador` para avaliar as regras de convênio. Sem o SQL/config, nada muda (erro na consulta das regras não derruba a marcação).
 // Versão 1.6 — 16/12/2026 / Mudança: quantos horários a PRIMEIRA consulta ocupa depende da médica (SQL pre-marcacao-blocos-por-medica.sql: Geanne 1, Lívia 2, Ludmila 2 só no neuropediatra ou no RN, senão 1). "checar_medico" devolve `primeira` e `blocos` (1 ou 2) e o limite por dia/turno (`lotados`) vale também com 1 bloco; "marcar" grava `primeira` no registro para o limite contar a marcação do site mesmo com 1 bloco.
@@ -85,7 +86,6 @@ const MSG: Record<string, string> = {
 };
 // Primeira consulta de 2 horários que o site não consegue fechar: o pedido vai para a equipe (a tela já transforma regra_clinica em pré-marcação).
 const MSG_DOIS = {
-  paciente_novo: "Como é o seu primeiro cadastro na clínica e esta consulta ocupa 2 horários, o seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe confirma o horário.",
   segundo_recusado: "Não foi possível marcar os 2 horários seguidos pelo site. O seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe confirma o horário com você.",
 };
 /** Tira do texto do erro os nomes conhecidos do pedido (sem diferenciar acento nem maiúscula). */
@@ -465,8 +465,6 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
     primeiraVez = !!r0.primeira;   // vai no registro: conta no limite por dia/turno mesmo ocupando 1 bloco só
     if (Number(r0.blocos) >= 2) blocos = 2;   // a regra da médica manda esta consulta ocupar 2 horários (primeira consulta, ou a consulta que ocupa 2 sempre): precisa de 2 blocos seguidos (a regra pode mandar 1)
   }
-  // paciente sem prontuário (novo ou só com pré-cadastro, id sem "P"): o Klingo recusa o 2º horário. Nem tenta marcar nem cria cadastro.
-  if (blocos === 2 && (novo || !/^P\d+$/.test(String(s?.id ?? "")))) return nega("regra_clinica", { regra: "paciente_novo_2_horarios", mensagem: MSG_DOIS.paciente_novo });
   let h2: Horario | undefined;
   if (blocos === 2) {
     h2 = proximoBloco(lista, h);

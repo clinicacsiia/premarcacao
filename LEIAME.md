@@ -421,6 +421,6 @@ Conferência do registro da reunião (rev. 1.2) contra a config `medico_restrico
 ## Primeira consulta de 2 horários: o que vai para a equipe (22/12/2026)
 - **Problema:** em 15/12 e 21/12 o Klingo recusou (403) o 2º horário de 3 pacientes sem prontuário; o site desfazia o 1º e mostrava "horário ocupado", e a pessoa tentava de novo várias vezes.
 - **Causa provável (não confirmada):** o Klingo não aceitar 2 marcações pela API externa para paciente só com pré-cadastro.
-- **Agora (função v1.8):** paciente sem prontuário em consulta de 2 horários vai direto para a pré-marcação, sem marcar nem criar pré-cadastro. 2º horário recusado por motivo diferente de "ocupado": desfaz o 1º e vai para a pré-marcação.
+- **Agora (função v1.9):** todo paciente, inclusive o novo, tenta marcar os 2 horários. 2º horário recusado por motivo diferente de "ocupado": desfaz o 1º e vai para a pré-marcação.
 - **Para confirmar a causa:** procurar `klingo_recusa_texto` no log da função (o log do Supabase é guardado por poucos dias).
-- **Publicar:** a função `pre-marcacao-klingo` precisa ser publicada (com `verify_jwt=false`) para valer no site.
+- **Publicar:** a função `pre-marcacao-klingo` precisa ser publicada (com `verify_jwt=false`) para valer no site. Publicada hoje como um arquivo que importa o `index.ts` de um commit do `main`.
