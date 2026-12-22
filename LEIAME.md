@@ -417,3 +417,10 @@ Conferência do registro da reunião (rev. 1.2) contra a config `medico_restrico
   - **Desfazer:** `drop function public.pre_marcacao_zap_minhas(text); drop function public.pre_marcacao_zap_minhas_pac(uuid, boolean);` e voltar o site (as ligações feitas podem ficar; para soltar uma: `update public.pre_marcacao_real set titular_id = null, filho_id = null where protocolo = 'ZAP-…'`).
   - **Não verificado (fora deste repositório):** o robô do n8n lista "Qual consulta?" a partir de dados que não vejo; falta confirmar que ele também oferece, para cancelar/remarcar, as marcações **feitas pelo site** e que enxerga o horário novo depois de uma remarcação pelo site. Também não foi testado contra o Klingo de verdade (só respostas inventadas).
 - **Outras funções com o mesmo risco (não alteradas):** `zap_conta_criar` e `zap_filho_salvar` recebem a data como texto (`p_nascimento`); vale conferir se o n8n converte antes de chamar.
+
+## Primeira consulta de 2 horários: o que vai para a equipe (22/12/2026)
+- **Problema:** em 15/12 e 21/12 o Klingo recusou (403) o 2º horário de 3 pacientes sem prontuário; o site desfazia o 1º e mostrava "horário ocupado", e a pessoa tentava de novo várias vezes.
+- **Causa provável (não confirmada):** o Klingo não aceitar 2 marcações pela API externa para paciente só com pré-cadastro.
+- **Agora (função v1.8):** paciente sem prontuário em consulta de 2 horários vai direto para a pré-marcação, sem marcar nem criar pré-cadastro. 2º horário recusado por motivo diferente de "ocupado": desfaz o 1º e vai para a pré-marcação.
+- **Para confirmar a causa:** procurar `klingo_recusa_texto` no log da função (o log do Supabase é guardado por poucos dias).
+- **Publicar:** a função `pre-marcacao-klingo` precisa ser publicada (com `verify_jwt=false`) para valer no site.

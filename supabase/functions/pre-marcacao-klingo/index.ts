@@ -3,6 +3,7 @@
 //   -> processamento (CPF e nascimento vêm do cadastro do acesso rápido, NUNCA do navegador; confere o paciente no Klingo antes e depois do login; regras da clínica; reserva e marca / cancela / remarca no Klingo)
 //   -> persistência (pre_marcacao_real + situação do pedido, pela função pre_marcacao_real_gravar)
 //   -> saída (JSON enxuto: nunca corpo de erro do Klingo, CPF nem token; nada de paciente vai para log)
+// Versão 1.8 — 22/12/2026 / Mudança: consulta de 2 horários: paciente sem prontuário vai direto para a equipe (o Klingo vinha recusando o 2º horário); 2º horário recusado por outro motivo que não "ocupado" também vai para a equipe; o texto da recusa vai para o log (klingo_recusa_texto), sem dados do paciente.
 // Versão 1.7 — 16/12/2026 / Mudança: regras da reunião de 16/12/2026 (SQL pre-marcacao-regras-medicas.sql + pre-marcacao-blocos-por-medica.sql revisado): (1) a consulta que a regra da médica manda ocupar 2 horários SEMPRE (neuropediatra da Dra. Ludmila) pede 2 blocos também de quem não é primeira vez (antes só na primeira); (2) restrições por médica (config medico_restricoes: idade, convênio, só particular, antecedência de 10 dias dos planos Unimed, limite diário por convênio): quem não cumpre vai para a pré-marcação com aviso (regra_clinica), e o limite diário lotado devolve "convenio_lotado" (o paciente escolhe outro dia); (3) aviso do valor do retorno da Dra. Ludmila (até 15 dias sem custo; 16 a 30 dias R$ 100 na recepção; ela é a única que atende antes de 30 dias): "checar_medico" devolve `aviso` e "marcar" devolve `aviso_retorno` e grava no histórico do pedido; "checar_medico" aceita `pagador` para avaliar as regras de convênio. Sem o SQL/config, nada muda (erro na consulta das regras não derruba a marcação).
 // Versão 1.6 — 16/12/2026 / Mudança: quantos horários a PRIMEIRA consulta ocupa depende da médica (SQL pre-marcacao-blocos-por-medica.sql: Geanne 1, Lívia 2, Ludmila 2 só no neuropediatra ou no RN, senão 1). "checar_medico" devolve `primeira` e `blocos` (1 ou 2) e o limite por dia/turno (`lotados`) vale também com 1 bloco; "marcar" grava `primeira` no registro para o limite contar a marcação do site mesmo com 1 bloco.
 // Versão 1.5 — 14/12/2026 / Mudança: o limite de PRIMEIRAS consultas por médica passa de MENSAL para POR DIA ou POR TURNO (manhã/tarde), conforme a médica (config primeira_consulta_limites, SQL pre-marcacao-limite-primeira-dia.sql): "checar_medico" devolve `lotados` (dias AAAA-MM-DD cheios, ou AAAA-MM-DD/M e /T para manhã e tarde cheias) e "marcar" recusa o horário lotado com o motivo "primeira_lotada" (a conferência agora é feita aqui, em cima da lista `lotados`). Sem o SQL, nada muda.
@@ -30,7 +31,7 @@ type R = { status: number; corpo: Record<string, unknown> };
 // deno-lint-ignore no-explicit-any
 type Sb = any;
 type Modo = { teste: boolean; antecedencia_horas: number; cancelamento_horas: number; max_remarcacoes: number };
-type Ctx = { sb: Sb; api: KlingoApi; modo: Modo; evento?: number };
+type Ctx = { sb: Sb; api: KlingoApi; modo: Modo; evento?: number; nomes?: string[] };   // nomes: do paciente e da mãe, para tirar do log
 type Voucher = ReturnType<typeof resumoVoucher>;
 type Sessao = { token: string; id: string; user: Record<string, unknown> };
 
@@ -82,6 +83,17 @@ const MSG: Record<string, string> = {
   dados_invalidos: "Dados inválidos.",
   erro: "Não foi possível concluir agora.",
 };
+// Primeira consulta de 2 horários que o site não consegue fechar: o pedido vai para a equipe (a tela já transforma regra_clinica em pré-marcação).
+const MSG_DOIS = {
+  paciente_novo: "Como é o seu primeiro cadastro na clínica e esta consulta ocupa 2 horários, o seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe confirma o horário.",
+  segundo_recusado: "Não foi possível marcar os 2 horários seguidos pelo site. O seu pedido segue como pré-marcação: envie a mensagem pelo WhatsApp e a equipe confirma o horário com você.",
+};
+/** Tira do texto do erro os nomes conhecidos do pedido (sem diferenciar acento nem maiúscula). */
+function semNomes(texto: string, nomes: string[] = []): string {
+  const chave = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const fora = new Set(nomes.join(" ").split(/\s+/).map(chave).filter((x) => x.length >= 3));
+  return texto.replace(/\p{L}+/gu, (p) => (fora.has(chave(p)) ? "[nome]" : p));
+}
 // Lista `lotados` do banco: "AAAA-MM-DD" = dia cheio; "AAAA-MM-DD/M" = manhã cheia; "AAAA-MM-DD/T" = tarde cheia (só valores válidos).
 function listaLotados(v: unknown): string[] {
   return Array.isArray(v) ? (v as unknown[]).map((d) => String(d)).filter((d) => /^\d{4}-\d{2}-\d{2}(\/[MT])?$/.test(d)).slice(0, 800) : [];
@@ -215,6 +227,7 @@ async function marcarNoKlingo(c: Ctx, sessao: string, corpo: Record<string, unkn
     if (!voucher.id) return (await reconciliar()) ?? nega("incerto", {}, 502);
     return { voucher };
   } catch (e) {
+    if (e instanceof KlingoErro && e.detalhe) console.error("klingo_recusa_texto", e.status, e.caminho, idExterno.endsWith("-b") ? "2o_horario" : "1o_horario", semNomes(e.detalhe, c.nomes));
     if (e instanceof KlingoErro && e.tipo === "horario_ocupado") { await soltar(); return nega("horario_ocupado"); }
     if (e instanceof KlingoErro && !e.incerto) { await soltar(); return traduzir(e); }
     return (await reconciliar()) ?? nega("incerto", {}, 502);
@@ -377,6 +390,7 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
 
   const i = await identidade(c, b); if (ehR(i)) return i;
   const { idt, cpf, nasc } = i;
+  c.nomes = [String(idt.nome ?? ""), String(idt.mae ?? "")];
   if (!remarcar && idt.repetido_com) return nega("cpf_repetido", { com: String(idt.repetido_com) });   // o mesmo CPF em duas pessoas do cadastro: o Klingo devolveria o cadastro errado; a pessoa atualiza o CPF antes
   const bloq = await passar(c, ip, remarcar ? "remarcar" : "marcar", cpf); if (bloq) return bloq;
 
@@ -451,6 +465,8 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
     primeiraVez = !!r0.primeira;   // vai no registro: conta no limite por dia/turno mesmo ocupando 1 bloco só
     if (Number(r0.blocos) >= 2) blocos = 2;   // a regra da médica manda esta consulta ocupar 2 horários (primeira consulta, ou a consulta que ocupa 2 sempre): precisa de 2 blocos seguidos (a regra pode mandar 1)
   }
+  // paciente sem prontuário (novo ou só com pré-cadastro, id sem "P"): o Klingo recusa o 2º horário. Nem tenta marcar nem cria cadastro.
+  if (blocos === 2 && (novo || !/^P\d+$/.test(String(s?.id ?? "")))) return nega("regra_clinica", { regra: "paciente_novo_2_horarios", mensagem: MSG_DOIS.paciente_novo });
   let h2: Horario | undefined;
   if (blocos === 2) {
     h2 = proximoBloco(lista, h);
@@ -499,7 +515,9 @@ async function marcarOuRemarcar(c: Ctx, b: Record<string, unknown>, ip: string, 
         await gravar(c, { protocolo, chave, estado: "marcado", ...(primeiraVez ? { primeira: true } : {}), titular_id: idt.titular_id, filho_id: idt.filho_id, voucher: r.voucher.id, id_externo: idExterno, consulta, plano, pagador, data: slot.data, hora: slot.hora, profissional: h.profissional?.nome ?? "", profissional_id: slot.profissionalId, unidade: h.unidade?.nome ?? "", remarcacoes: n, texto: "ATENÇÃO: só o 1º bloco da primeira consulta foi marcado e não deu para desfazer; a equipe precisa cancelar ou completar." });
         return nega("incerto", { meio_horario: true }, 502);
       }
-      return r2.corpo.motivo === "incerto" ? r2 : nega("horario_ocupado", { meio_horario_desfeito: true });
+      if (r2.corpo.motivo === "incerto") return r2;
+      // ocupado de verdade: escolhe outro horário. Qualquer outra recusa: repetir não adianta, vai para a equipe.
+      return r2.corpo.motivo === "horario_ocupado" ? nega("horario_ocupado", { meio_horario_desfeito: true }) : nega("regra_clinica", { regra: "segundo_horario_recusado", mensagem: MSG_DOIS.segundo_recusado, meio_horario_desfeito: true });
     }
     seg = r2.voucher;
   }
