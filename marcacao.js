@@ -60,7 +60,7 @@
   // Por que a tela de horários não tem nenhum dia livre (vai para o pedido como "motivo" e é o que a equipe lê). `r` = resposta de S.disponibilidade.
   // Só fala em antecedência quando há horário livre escondido por ela; antes, qualquer lista vazia virava "regra de antecedência".
   const motivoSemDia = (r, quem) => {
-    if (r.estado === 'sem_plano') return r.motivo === 'convenio_inativo' ? `${quem || 'Este convênio'} não está liberado para marcação pelo site.`
+    if (r.estado === 'sem_plano') return r.motivo === 'convenio_nao_atendido' ? `A clínica não atende esta consulta pelo ${quem || 'seu convênio'}.` : r.motivo === 'convenio_inativo' ? `${quem || 'Este convênio'} não está liberado para marcação pelo site.`
       : r.motivo === 'plano_do_cadastro_necessario' ? 'Não foi possível mostrar os horários com o plano e o produto informados.' : 'Convênio sem plano cadastrado no Klingo: não dá para ver horários pelo site.';
     if (r.estado === 'fora_do_escopo') return 'Esta consulta é agendada apenas pela equipe.';
     if (r.bloqueadosPelaRegra) return `Os horários livres estão a menos de ${r.antecedenciaHoras} horas, e pelo site só marcamos com mais antecedência.`;
@@ -282,20 +282,26 @@
   const invalidarHorario = () => { st.slot = null; st.semHorario = ''; };
 
   /* ---------- médicos para escolher ----------
-     Primeiro pelo pagador real. Se o convênio/plano não devolve ninguém (ex.: o Klingo não tem médico credenciado para aquele plano),
-     mostra os médicos que atendem a consulta pelo Particular, como REFERÊNCIA: quem atende a consulta tem médico, e a equipe confere o plano depois. */
+     Só aparece quem atende o convênio escolhido, e só os horários do próprio convênio (nunca os do Particular no lugar dele). */
   let tMed = null;   // atualização automática da tela de médicos (60 s)
+  const convenioDe = (s) => (s.pagto === 'convenio' && s.convId && s.convId !== NAO_SEI ? s.convId : '');
+  const atendidosDe = async (s) => (convenioDe(s) && S.atendidos ? S.atendidos(convenioDe(s)) : null);
+  const ninguemAtende = (regra, procId) => { const l = regra && regra[String(procId).replace(/^c-/, '')]; return !!l && !l.sim.length; };
+  // Convênio com horário real: lista quem tem horário (o Klingo só devolve quem atende o plano). Sem horário, lista quem atende pelo cadastro e pela regra do convênio.
+  async function quemAtende(r, opt) {
+    if (convenioDe(st) && r && r.lista.length) return r.lista;
+    let lista = await comCadastro(r ? r.lista : [], st.procId, opt);
+    const regra = await atendidosDe(st), quem = regra && regra[String(st.procId).replace(/^c-/, '')];
+    if (quem) { const erro = lista.erro; lista = lista.filter((m) => !quem.nao.includes(S.nomeChave(m.nome))); lista.erro = erro; }
+    return lista;
+  }
   async function listarMedicos({ forcar = false } = {}) {
-    const real = st.pagto === 'particular' || st.planoId ? pagador(st) : '';
-    const r = real ? await S.medicos(st.procId, real, { forcar }) : null;
-    if (r && r.lista.length) return { r: Object.assign({}, r, { lista: await comCadastro(r.lista, st.procId, { forcar }) }), referencia: false };
-    if (r && (r.estado === 'indisponivel' || r.estado === 'limite')) { const cad = await comCadastro([], st.procId, { forcar }); return cad.length ? { r: Object.assign({}, r, { lista: cad }), referencia: false } : { r, referencia: false }; }
-    const p = real === 'Particular' ? r : await S.medicos(st.procId, 'Particular', { forcar });
-    if (p.lista.length) return { r: Object.assign({}, p, { lista: await comCadastro(p.lista, st.procId, { forcar }) }), referencia: st.pagto !== 'particular' };
-    const base = r || p, cad = await comCadastro([], st.procId, { forcar });
-    if (cad.length) return { r: Object.assign({}, base, { lista: cad, estado: 'com_horarios' }), referencia: st.pagto !== 'particular' };
+    const real = pagador(st), r = real ? await S.medicos(st.procId, real, { forcar }) : null;
+    const lista = await quemAtende(r, { forcar }), base = r || { estado: 'com_horarios', lista: [] };
+    const falhou = base.estado === 'indisponivel' || base.estado === 'limite';
+    if (lista.length) return Object.assign({}, base, { lista, estado: falhou ? base.estado : 'com_horarios' });
     // sem nomes: se foi o cadastro que falhou, não é "ninguém atende": é falha (a tela oferece "Tentar de novo")
-    return { r: cad.erro ? Object.assign({}, base, { estado: 'indisponivel', motivo: 'cadastro' }) : base, referencia: false };
+    return Object.assign({}, base, { lista }, lista.erro ? { estado: 'indisponivel', motivo: 'cadastro' } : {});
   }
   // Junta os médicos do cadastro das agendas (sem horário livre) aos que o Klingo mostrou. Quem atende a consulta aparece sempre.
   const semAc = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -307,21 +313,21 @@
     if (nomes.erro) out.erro = true;
     return out;
   }
-  const NOTA_REF = 'Estes são os médicos que atendem esta consulta na clínica. Quando você informar o plano de saúde e o produto, mostramos quem atende o seu.';
   // Dados da tela de médicos, ao vivo: agenda do Klingo (quem tem horário) + cadastro (quem atende, mesmo sem horário).
-  // `pre`: pré-marcação desde o início (lista pelo pagador real, ou Particular como referência). Senão, pelo pagador escolhido; sem horário em
-  // ninguém, usa a mesma lista da pré-marcação para o paciente poder escolher de preferência.
+  // Sem o produto do plano (pré-marcação) os nomes aparecem, mas sem contar horários: eles ainda podem mudar.
   async function dadosMedicos({ pre, forcar = false }) {
-    let r, lista, referencia = false;
-    if (pre) { const x = await listarMedicos({ forcar }); r = x.r; lista = x.r.lista; referencia = x.referencia; }
-    else {
+    let r, lista;
+    if (pre) {
+      r = await listarMedicos({ forcar }); lista = r.lista;
+      if (convenioDe(st) && !st.planoId) lista = lista.map((m) => Object.assign({}, m, { horarios: 0, segurados: 0, semContagem: true }));
+    } else {
       r = await S.medicos(st.procId, pagador(st), { forcar });
-      lista = await comCadastro(r.lista, st.procId, { forcar });
-      if (!lista.some((m) => m.horarios)) { const x = await listarMedicos(); lista = x.r.lista; referencia = x.referencia; if (!lista.length && (x.r.estado === 'indisponivel' || x.r.estado === 'limite')) r = x.r; }
+      lista = await quemAtende(r, { forcar });
+      if (!lista.length && lista.erro) r = Object.assign({}, r, { estado: 'indisponivel', motivo: 'cadastro' });
     }
     const falha = !lista.length && (r.estado === 'indisponivel' || r.estado === 'limite');
     const hora = new Date(r.consultadoEm || Date.now()).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    return { r, lista, referencia, falha, hora, assinatura: JSON.stringify([r.estado, lista.map((m) => [m.id, m.horarios, m.segurados])]) };
+    return { r, lista, falha, hora, assinatura: JSON.stringify([r.estado, lista.map((m) => [m.id, m.horarios, m.segurados])]) };
   }
   const barraAtualizar = (d) => h('div', { class: 'sub', style: 'display:flex;gap:10px;align-items:center;justify-content:space-between;margin:6px 0 10px' },
     h('span', {}, 'Atualizado às ' + d.hora), h('button', { class: 'marc-link', type: 'button', style: 'min-height:0;padding:0', onclick: () => { ctx.medForcar = true; desenhar(); } }, 'Atualizar'));
@@ -485,7 +491,11 @@
       } finally {
         if (buscaConsulta === controle) cancelarBuscaConsulta();
       }
-      const itens = ctx.catalogo.filter((p) => p.tipo === 'consulta').sort((a, b) => (b.naApi - a.naApi) || 0);
+      const regra = await atendidosDe(st);
+      if (st.passo !== 'proc') return;
+      if (ninguemAtende(regra, st.procId)) { Object.assign(st, { procId: '', procNome: '', medico: '', medicoNome: '' }); invalidarHorario(); salvar(); }
+      const itens = ctx.catalogo.filter((p) => p.tipo === 'consulta' && !ninguemAtende(regra, p.id)).sort((a, b) => (b.naApi - a.naApi) || 0)
+        .map((p) => (regra ? Object.assign({}, p, { detalhe: '' }) : p));   // a contagem fixa de profissionais não vale para um convênio
       const busca = h('input', { class: 'marc-busca', type: 'search', placeholder: 'Buscar pelo nome', 'aria-label': 'Buscar consulta', autocomplete: 'off' });
       const lista = h('div', { class: 'marc-lista', role: 'radiogroup' });
       const pintar = () => {
@@ -497,7 +507,7 @@
         })) : [h('p', { class: 'sub' }, 'Nada encontrado. Tente outra palavra.')]));
       };
       busca.addEventListener('input', pintar); pintar();
-      mostrar('Qual consulta?', `Atendimento ${st.ident.tipo === 'filho' ? 'para ' + (st.ident.nomeCrianca || 'a criança') : 'para você'}.`, h('div', {}, busca, lista), { botoes: botoesPadrao(), foco: false });
+      mostrar('Qual consulta?', `Atendimento ${st.ident.tipo === 'filho' ? 'para ' + (st.ident.nomeCrianca || 'a criança') : 'para você'}.`, h('div', {}, regra ? h('div', { class: 'marc-info', id: 'marcSoConvenio' }, `Aparecem só as consultas que a clínica atende pelo ${st.convNome}. Se a que você procura não está aqui, volte e escolha Particular.`) : null, busca, lista), { botoes: botoesPadrao(), foco: false });
     },
     async medico() {
       const pre = !!motivoAntesDoHorario(st);   // pré-marcação desde o início (pagamento/convênio/plano desconhecido)
@@ -511,7 +521,7 @@
       const escolher = (id, nome) => { st.medico = id; st.medicoNome = nome; salvar(); redesenhar(); };
       const falhou = d.falha;
       const tentar = () => h('button', { class: 'marc-bt sec', type: 'button', style: 'margin-bottom:8px', onclick: () => { ctx.medForcar = true; desenhar(); } }, 'Tentar de novo');
-      const detalhe = (m) => (m.horarios ? pl(m.horarios, 'horário disponível', 'horários disponíveis') : d.referencia ? '' : 'Sem horário livre agora');
+      const detalhe = (m) => (m.horarios ? pl(m.horarios, 'horário disponível', 'horários disponíveis') : m.semContagem ? '' : 'Sem horário livre agora');
       const listaOpcoes = (onTanto, tantoDet) => h('div', { class: 'marc-lista', role: 'radiogroup', style: 'margin-bottom:12px' },
         opcao({ icone: '🔁', titulo: 'Tanto faz', detalhe: tantoDet, sel: st.medico === 'qualquer', onclick: onTanto }),
         ...d.lista.map((m) => opcao({ icone: '👩‍⚕️', titulo: m.nome, detalhe: detalhe(m), sel: st.medico === m.id, onclick: () => escolher(m.id, m.nome) })));
@@ -527,7 +537,7 @@
           mostrar('Médico(a) de interesse', st.procNome, h('div', { class: 'marc-info' }, d.r.estado === 'fora_do_escopo' ? 'Esta consulta só a equipe agenda: ela escolhe o(a) médico(a) e o horário com você.' : 'Não encontramos médico(a) com horário nos próximos 45 dias. Pode seguir com a pré-marcação: quando houver vaga, você escolhe o horário voltando a este link.'), { botoes: botoesPadrao(), foco: false });
           return;
         }
-        mostrar('Tem preferência por médico(a)?', `${st.procNome}. Opcional: diga com quem você prefere.`, h('div', {}, d.referencia ? h('div', { class: 'marc-info', id: 'marcNotaRef' }, NOTA_REF) : null,
+        mostrar('Tem preferência por médico(a)?', `${st.procNome}. Opcional: diga com quem você prefere.`, h('div', {},
           listaOpcoes(() => escolher('qualquer', 'Tanto faz'), 'Sem preferência'), barraAtualizar(d)), { botoes: botoesPadrao(), foco: false });
         return;
       }
@@ -535,13 +545,13 @@
       if (!d.lista.some((x) => x.horarios)) {   // nenhum(a) médico(a) com horário livre pela regra de antecedência: mostra quem atende, para escolher de preferência
         const MSG = {
           fora_do_escopo: 'Esta consulta só a equipe agenda.',
-          sem_plano: r.motivo === 'plano_do_cadastro_necessario' ? `Não conseguimos mostrar os horários de ${quem} com o plano e o produto informados.` : `Não marcamos ${quem} pelo site.`,
+          sem_plano: r.motivo === 'convenio_nao_atendido' ? `A clínica não atende esta consulta pelo ${quem}.` : r.motivo === 'plano_do_cadastro_necessario' ? `Não conseguimos mostrar os horários de ${quem} com o plano e o produto informados.` : `Não marcamos ${quem} pelo site.`,
           sem_horarios: `Não há horário livre nos próximos 45 dias para ${quem}.`,
           indisponivel: 'Não conseguimos consultar a agenda agora.', limite: 'A agenda está muito ocupada agora. Tente de novo em instantes.'
         };
         const m = d.lista.length && r.lista.length ? `Os horários livres estão a menos de ${S.config().antecedencia_horas} horas, e pelo site só marcamos com mais antecedência.` : (MSG[r.estado] || 'Nenhum horário disponível.');
         mostrar('Sem horário pelo site', st.procNome, h('div', {}, h('div', { class: 'marc-aviso' }, m + ' Você pode deixar uma pré-marcação.'),
-          d.lista.length ? h('div', {}, h('p', { class: 'sub', style: 'margin:0 0 6px' }, 'Se quiser, diga com qual médico(a) prefere.' + (d.referencia ? ' ' + NOTA_REF : ' Quando houver horário, você escolhe voltando a este link.')),
+          d.lista.length ? h('div', {}, h('p', { class: 'sub', style: 'margin:0 0 6px' }, 'Se quiser, diga com qual médico(a) prefere. Quando houver horário, você escolhe voltando a este link.'),
             listaOpcoes(() => escolher('qualquer', 'Tanto faz'), 'Sem preferência')) : null,
           r.estado === 'indisponivel' || r.estado === 'limite' ? tentar() : null,
           h('button', { class: 'marc-bt', type: 'button', onclick: () => { if (!st.medico) { st.medico = 'qualquer'; st.medicoNome = 'Tanto faz'; } st.semHorario = m; salvar(); continuar(); } }, 'Fazer pré-marcação'), barraAtualizar(d)),
@@ -694,13 +704,9 @@
     async prefer() {
       const quemTxt = `${st.procNome}${st.medico && st.medico !== 'qualquer' ? ' · ' + st.medicoNome : ''}`;
       mostrar('Qual horário você prefere?', quemTxt, h('div', { 'aria-busy': 'true' }, h('p', { class: 'sub' }, 'Buscando os horários, só um instante.'), h('div', { class: 'marc-esq' }), h('div', { class: 'marc-esq' })), { botoes: botoesPadrao({ off: true }), foco: false });
-      let referencia = !(st.pagto === 'particular' || st.planoId);   // plano desconhecido: os horários são de referência (Particular); a equipe confere o convênio
+      const semProduto = st.pagto !== 'particular' && !st.planoId;   // sem o produto do plano não há horário para mostrar (nunca o do Particular no lugar)
       let r = null;
-      if (S.CATALOGO.some((x) => x.id === st.procId)) {
-        const buscar = async (pag) => { try { return await S.disponibilidade({ procId: st.procId, medico: st.medico, pagador: pag }); } catch { return null; } };
-        r = await buscar(referencia ? 'Particular' : pagador(st));
-        if ((!r || !r.dias.length) && !referencia && st.pagto === 'convenio') { const rp = await buscar('Particular'); if (rp && rp.dias.length) { r = rp; referencia = true; } }   // o plano não tem horário pelo site: mostra os do Particular como referência
-      }
+      if (!semProduto && S.CATALOGO.some((x) => x.id === st.procId)) { try { r = await S.disponibilidade({ procId: st.procId, medico: st.medico, pagador: pagador(st) }); } catch { r = null; } }
       if (st.passo !== 'prefer') return;
       const per = (v, t) => h('button', { class: 'marc-chip', type: 'button', role: 'radio', 'aria-checked': String(st.pre.periodo === v), onclick: () => { st.pre.periodo = st.pre.periodo === v ? '' : v; salvar(); redesenhar(); } }, t);
       const dia = (v, t) => h('button', { class: 'marc-chip', type: 'button', role: 'checkbox', 'aria-checked': String(st.pre.dias.includes(v)), onclick: () => { st.pre.dias = st.pre.dias.includes(v) ? st.pre.dias.filter((x) => x !== v) : st.pre.dias.concat(v); salvar(); redesenhar(); } }, t);
@@ -708,8 +714,9 @@
       const blocoPeriodo = temCal ? null : h('div', {}, h('p', { class: 'sub', style: 'margin:14px 0 4px' }, 'Melhor período'), h('div', { class: 'marc-chips', role: 'radiogroup' }, per('manha', 'Manhã'), per('tarde', 'Tarde'), per('qualquer', 'Tanto faz')),
         h('p', { class: 'sub', style: 'margin-bottom:4px' }, 'Dias da semana (opcional)'), h('div', { class: 'marc-chips' }, ...[['seg', 'Seg'], ['ter', 'Ter'], ['qua', 'Qua'], ['qui', 'Qui'], ['sex', 'Sex'], ['sab', 'Sáb']].map(([v, t]) => dia(v, t))));
       let seletor = null;
+      if (!temCal && st.slot) { st.slot = null; salvar(); }   // horário guardado de antes (outro pagador) não segue no pedido
       if (r && r.dias.length) {   // com horário real: calendário em verde para a pessoa já escolher; sem horário, segue só com período e dias (abaixo)
-        const proc0 = st.procId, med0 = st.medico, pag0 = referencia ? 'Particular' : pagador(st);
+        const proc0 = st.procId, med0 = st.medico, pag0 = pagador(st);
         const DIA3 = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
         const cal = calendario({ dias: r.dias, diaInicial: st.slot && st.slot.data, mostrarMedico: st.medico === 'qualquer', carregadoAte: r.carregadoAte, buscaAte: r.buscaAte, tantoFaz: true,
           filtroInicial: { per: st.pre.periodo, dow: st.pre.dias.map((d) => DIA3.indexOf(d)).filter((i) => i >= 0) },
@@ -717,10 +724,10 @@
           carregarMes: S.disponibilidadeMes ? (y, m) => S.disponibilidadeMes({ procId: proc0, medico: med0, pagador: pag0, ano: y, mes: m }).then((x) => x.dias) : null,
           marcado: (data, hr) => st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional,
           aoEscolher: (data, hr) => { st.slot = st.slot && st.slot.data === data && st.slot.hora === hr.hora && st.slot.profissional === hr.profissional ? null : { data, hora: hr.hora, unidade: hr.unidade, profissional: hr.profissional, local: hr.local, profId: hr.profId }; salvar(); erro(''); } });
-        seletor = h('div', {}, h('p', { class: 'marc-info', style: 'font-size:15px;margin:0 0 8px' }, 'Escolha um dia e um horário. Se ele for ocupado antes de você confirmar, você escolhe outro. Se preferir, marque só o período e os dias da semana nos filtros.', referencia ? ' Estes horários são de referência: eles podem mudar quando você informar o plano de saúde e o produto.' : ''),
+        seletor = h('div', {}, h('p', { class: 'marc-info', style: 'font-size:15px;margin:0 0 8px' }, 'Escolha um dia e um horário. Se ele for ocupado antes de você confirmar, você escolhe outro. Se preferir, marque só o período e os dias da semana nos filtros.'),
           cal);
       }
-      mostrar('Qual horário você prefere?', quemTxt + (r && r.dias.length ? '' : '. Não há horário real para escolher agora; diga o melhor período.'), h('div', {}, seletor, blocoPeriodo), { botoes: botoesPadrao(), foco: false });
+      mostrar('Qual horário você prefere?', quemTxt + (temCal ? '' : semProduto && st.pagto === 'convenio' ? '. Os horários aparecem quando você informar o plano de saúde e o produto; por enquanto, diga o melhor período.' : '. Não há horário real para escolher agora; diga o melhor período.'), h('div', {}, seletor, blocoPeriodo), { botoes: botoesPadrao(), foco: false });
     },
     regras() {
       const chk = h('input', { type: 'checkbox', id: 'marcRegras', checked: st.regras });
@@ -748,7 +755,16 @@
     }
   };
   function redesenhar() { const y = corpo ? corpo.scrollTop : 0; desenhar(); if (corpo) corpo.scrollTop = y; }   // para quem toca numa opção de lista longa: a tela não volta ao topo
-  function desenhar() { cancelarBuscaConsulta(); pararAcomp(); clearInterval(tMed); tMed = null; if (!st || !st.ident) { fechar(); return; } ajustarTopo(); btnVoltar.hidden = false; const f = TELAS[st.passo]; if (f) f(); else irPara('pagto', { empilhar: false }); }
+  // Trocou o convênio depois de escolher a consulta? Se ninguém atende, não segue para médico, horário nem resumo.
+  const DEPOIS_DA_CONSULTA = new Set(['medico', 'horario', 'pre2', 'prefer', 'regras', 'resumo']);
+  async function conferirConvenio() {
+    const passo = st.passo, proc0 = st.procId, regra = await atendidosDe(st);
+    if (!st || st.passo !== passo || st.procId !== proc0 || !ninguemAtende(regra, proc0)) return;
+    const nome = st.procNome, conv = st.convNome;
+    Object.assign(st, { procId: '', procNome: '', medico: '', medicoNome: '' }); invalidarHorario(); st.hist = st.hist.filter((p) => !DEPOIS_DA_CONSULTA.has(p) && p !== 'proc'); st.passo = 'proc'; salvar();
+    await TELAS.proc(); erro(`A clínica não atende ${nome} pelo ${conv}.`);
+  }
+  function desenhar() { if (st && st.procId && DEPOIS_DA_CONSULTA.has(st.passo) && convenioDe(st)) conferirConvenio(); cancelarBuscaConsulta(); pararAcomp(); clearInterval(tMed); tMed = null; if (!st || !st.ident) { fechar(); return; } ajustarTopo(); btnVoltar.hidden = false; const f = TELAS[st.passo]; if (f) f(); else irPara('pagto', { empilhar: false }); }
 
   /* ---------- confirmação e resultado ---------- */
   /* ---------- marcação REAL: o que fazer quando o servidor não marcou ---------- */

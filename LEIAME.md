@@ -424,3 +424,14 @@ Conferência do registro da reunião (rev. 1.2) contra a config `medico_restrico
 - **Agora (função v1.9):** todo paciente, inclusive o novo, tenta marcar os 2 horários. 2º horário recusado por motivo diferente de "ocupado": desfaz o 1º e vai para a pré-marcação.
 - **Para confirmar a causa:** procurar `klingo_recusa_texto` no log da função (o log do Supabase é guardado por poucos dias).
 - **Publicar:** a função `pre-marcacao-klingo` precisa ser publicada (com `verify_jwt=false`) para valer no site. Publicada hoje como um arquivo que importa o `index.ts` de um commit do `main`.
+
+## Convênio manda em tudo (30/12/2026)
+
+Caso CSI-261229-7875: Hapvida com produto "não sei" via a Dra. Geanne e escolhia um horário que era do Particular. Agora o convênio escolhido define as consultas, os médicos e os horários.
+
+- **Regra única:** SQL `consulta_medicos_convenio` (`supabase/consulta-medicos-convenio.sql`, aplicada no banco). Lê `catalogo_agenda.operadoras` (com "Particular" = só as listadas; sem "Particular" = todas menos as listadas; vazio = todas) e `config.medico_restricoes`.
+- **Consultas:** a que ninguém atende pelo convênio não aparece. Trocar de convênio depois volta para a escolha da consulta.
+- **Médicos e horários:** com horário real, aparece só quem o Klingo devolve para o plano. Nunca se mostra horário do Particular para quem escolheu convênio.
+- **Sem o produto do plano:** sem calendário; a pessoa informa só período e dias.
+- **Limite:** com o convênio "não sei" ou "Outro", nada é filtrado. Se a regra não responder (rede), a lista vem sem filtro, mas os horários continuam sendo só os do convênio.
+

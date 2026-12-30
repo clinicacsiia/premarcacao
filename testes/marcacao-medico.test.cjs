@@ -18,6 +18,7 @@ async function cenario(mundo, estadoExtra) {
     if (/pre_marcacao_modo/.test(url)) return j({ teste: true });
     if (/teste-opcoes-klingo/.test(url)) return j({ ok: true, convenios: ['AMIL'], consultasNaApi: mundo.naApi });
     if (/teste-agenda-klingo/.test(url)) return j(mundo.agenda(corpo));
+    if (/consulta_medicos_convenio/.test(url)) return j(mundo.regra || {});
     if (/consulta_medicos/.test(url)) return mundo.cadastro === 'erro' ? { ok: false, status: 500, json: async () => ({}) } : j(mundo.cadastro || []);
     return j({});
   };
@@ -77,9 +78,25 @@ const COM_HORARIO = (...profs) => () => ({ ok: true, estado: 'com_horarios', con
     c.botao('Atualizar').click(); await espera(150);
     assert.ok(c.chamadas.filter((x) => x[0] === 'teste-agenda-klingo').length > antes, 'refez a consulta à agenda');
   });
-  await t('pré-marcação desde o início (convênio, plano "não sei"): lista os médicos pelo Particular como referência', async () => {
+  await t('pré-marcação desde o início (convênio, plano "não sei"): lista quem atende o convênio, sem pedir a agenda do Particular', async () => {
     const c = await cenario({ naApi: [1474], agenda: COM_HORARIO('Carla Dias', 'Eva Melo'), cadastro: [] }, { pagto: 'convenio', convId: 'AMIL', convNome: 'Amil', plano: 'nao_sei' });
     assert.match(c.texto(), /Tem preferência por médico\(a\)\?/); assert.match(c.texto(), /Carla Dias/); assert.match(c.texto(), /Eva Melo/);
+    assert.doesNotMatch(c.texto(), /horários? disponíve/); assert.ok(!c.chamadas.some((x) => x[0] === 'teste-agenda-klingo' && x[1].pagador === 'Particular'));
+  });
+  const HAP = { pagto: 'convenio', convId: 'HAPVIDA', convNome: 'Hapvida', plano: 'Hapvida', planoId: 'HAPVIDA#22' };
+  await t('consulta que ninguém atende pelo convênio não aparece na lista', async () => {
+    const c = await cenario({ naApi: [1472, 1132], agenda: SEM_HORARIO, regra: { 1472: { sim: [], nao: ['GEANNE'] }, 1132: { sim: ['ANA LIMA'], nao: [] } } }, { ...HAP, passo: 'proc', procId: '', procNome: '' });
+    assert.ok(c.botao('Consulta com pediatra')); assert.ok(!c.botao('Consulta com neuropediatra')); assert.match(c.texto(), /só as consultas que a clínica atende pelo Hapvida/);
+  });
+  await t('trocou para um convênio que não atende a consulta já escolhida: volta para a escolha da consulta', async () => {
+    const c = await cenario({ naApi: [1472], agenda: COM_HORARIO('Geanne'), cadastro: ['GEANNE'], regra: { 1472: { sim: [], nao: ['GEANNE'] } } }, { ...HAP, procId: 'c-1472', procNome: 'Consulta com neuropediatra' });
+    await espera(100);
+    assert.match(c.texto(), /Qual consulta\?/); assert.match(c.texto(), /não atende Consulta com neuropediatra pelo Hapvida/); assert.doesNotMatch(c.texto(), /Geanne/);
+  });
+  await t('com convênio, quem a regra recusa não aparece; quem o catálogo não conhece mas tem horário aparece; nunca consulta a agenda do Particular', async () => {
+    const c = await cenario({ naApi: [1132], agenda: COM_HORARIO('Livia Sena', 'Vanessa Reis', 'Junieva Gomes'), cadastro: ['LIVIA SENA', 'JUNIEVA GOMES', 'MARIA CUNHA'], regra: { 1132: { sim: ['LIVIA SENA'], nao: ['JUNIEVA GOMES', 'MARIA CUNHA'] } } }, { ...HAP, procId: 'c-1132', procNome: 'Consulta com pediatra' });
+    assert.match(c.texto(), /Livia Sena/); assert.match(c.texto(), /Vanessa Reis/); assert.doesNotMatch(c.texto(), /Junieva|Maria Cunha/);
+    assert.ok(!c.chamadas.some((x) => x[0] === 'teste-agenda-klingo' && x[1].pagador === 'Particular'));
   });
   console.log(`\n${n} testes ok`); process.exit(process.exitCode || 0);   // os temporizadores da tela mantêm o Node vivo
 })();

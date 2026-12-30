@@ -151,13 +151,18 @@ let n = 0; const t = async (nome, f) => { try { await f(); n++; console.log('ok 
     assert.match(c.doc.querySelector('.marc-hora[aria-checked="true"]').textContent, /^✓ \d\d:\d\d/);
   });
   await t('preferência: período e dias são os filtros do calendário (um só lugar, sem o bloco repetido embaixo) e ficam guardados', async () => {
-    const c = await cenario({ estado: { passo: 'prefer', ...PRE_CONV, pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA } } }); await espera(350);
+    const c = await cenario({ estado: { passo: 'prefer', ...PRE_CONV, plano: 'Amil 400', planoId: 'AMIL#1', pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA } } }); await espera(350);
     assert.doesNotMatch(c.texto(), /Dias da semana \(opcional\)/); assert.doesNotMatch(c.texto(), /Ou, se preferir, diga só o melhor período/);
     assert.equal((c.texto().match(/Dia da semana/g) || []).length, 1); assert.match(c.texto(), /Tanto faz/);
     c.botao('Tarde').click(); await espera(30);
     assert.equal(c.estado().pre.periodo, 'tarde'); assert.ok(c.doc.querySelectorAll('.marc-hora').length > 0 && [...c.doc.querySelectorAll('.marc-hora')].every((b) => /^1[2-9]:/.test(b.textContent)), 'o filtro também vale para o calendário');
     c.botao('Continuar').click(); await espera(100);
     assert.doesNotMatch(c.doc.getElementById('marcErro').textContent, /Escolha/, 'só o período já basta para seguir');
+  });
+  await t('preferência sem o produto do plano: nenhum horário (nem o do Particular), só período e dias', async () => {
+    const c = await cenario({ estado: { passo: 'prefer', ...PRE_CONV, slot: { data: diaFuturo(3), hora: '08:00', unidade: 'Desenvoar', profissional: 'Ana Lima', local: '', profId: '1' }, pre: { aceita: 'sim', periodo: '', dias: [], ciencia: CIENCIA } } }); await espera(350);
+    assert.equal(c.doc.querySelectorAll('.marc-hora').length, 0); assert.match(c.texto(), /Os horários aparecem quando você informar o plano de saúde e o produto/);
+    assert.match(c.texto(), /Melhor período/); assert.equal(c.estado().slot, null);
   });
   await t('dia e hora escritos do mesmo jeito: "… às 08:00"', async () => {
     const dia = diaFuturo(2);
