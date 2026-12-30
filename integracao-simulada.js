@@ -116,9 +116,28 @@
   // Consulta ao vivo por janelas de 15 dias (janela 0 = hoje…+14, 1 = +15…+29…; a função aceita até a janela 12 ≈ 6 meses).
   // Cada janela tem cache de 15 s no navegador. Devolve { estado, motivo, slots, truncado, consultadoEm }.
   const JANELA_MAX = 12, vivo = new Map();
+  // Regra ÚNICA "quem atende este convênio" (SQL consulta_medicos_convenio): vale para a lista de consultas, de médicos e de horários.
+  // Devolve { '<id da consulta>': { sim, nao } } (nomes normalizados; sim vazio = ninguém atende; quem não está em nenhuma vale o que o Klingo disser); null = sem filtro (Particular, convênio não informado ou falha de rede).
+  const nomeChave = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const atende = new Map();
+  async function atendidos(pagador) {
+    const op = String(pagador || '').split('#')[0].trim();
+    if (!op || /^(particular|outro|nao_sei)$/i.test(op)) return null;
+    const c0 = atende.get(op);
+    if (c0 && Date.now() - c0.t < 300000) return c0.m;
+    try {
+      const r = await fetch('https://nrvuynjwcgwpjdptkiay.supabase.co/rest/v1/rpc/consulta_medicos_convenio', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + CHAVE_PUB }, body: JSON.stringify({ p_operadora: op }) });
+      const d = r.ok ? await r.json() : null;
+      if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('resposta');
+      const m = {}; for (const [k, v] of Object.entries(d)) if (v && Array.isArray(v.sim) && Array.isArray(v.nao)) m[k] = { sim: v.sim.map(nomeChave), nao: v.nao.map(nomeChave) };
+      atende.set(op, { t: Date.now(), m }); return m;
+    } catch { return c0 ? c0.m : null; }
+  }
   async function buscarJanelas(procId, pagador, janelas) {
     const c = config();
     if (c.simular_falha) return { estado: 'indisponivel', motivo: 'simulado', slots: [] };
+    const regra = await atendidos(pagador), quem = regra && regra[pid(procId)];
+    if (quem && !quem.sim.length) return { estado: 'sem_plano', motivo: 'convenio_nao_atendido', slots: [] };
     if (!(await naApi(procId))) return { estado: 'fora_do_escopo', motivo: 'Esta consulta é agendada apenas pela equipe.', slots: [] };
     const chamar = async (janela) => {
       const chave = pid(procId) + '|' + String(pagador).toLowerCase() + '|' + janela, c0 = vivo.get(chave);
@@ -135,6 +154,7 @@
     if (sem) return { estado: sem.estado, motivo: sem.motivo, slots: [] };
     const limite = new Date(Date.now() + c.antecedencia_horas * 3600e3), slots = [], vistos = new Set();
     for (const x of rs) for (const h of x.horarios || []) {
+      if (quem && quem.nao.includes(nomeChave(h.profissional))) continue;
       const k = h.data + '|' + h.hora + '|' + (h.profissionalId || h.profissional); if (vistos.has(k)) continue; vistos.add(k);
       const [y, m, d] = h.data.split('-').map(Number), [H, M] = h.hora.split(':').map(Number), quando = new Date(Date.UTC(y, m - 1, d, H + 3, M));   // horário da Bahia (UTC-3, sem horário de verão): não depende do fuso do aparelho
       slots.push({ data: h.data, hora: h.hora, profissional: bonito(h.profissional || 'Médico(a)'), profId: String(h.profissionalId || h.profissional || 'sem-nome'), local: '', unidade: h.unidade ? bonito(h.unidade) : 'Desenvoar', segurada: quando < limite, par: h.par === true, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), min: H * 60 + M });
@@ -472,5 +492,5 @@
   function solicitacaoRemover(proto) { const l = solicitacoes(), n = l.filter((x) => x.protocolo !== proto); if (n.length !== l.length) solicitacoesSalvar(n); return n.length !== l.length; }
   const solicitacoesApagarTudo = () => { try { localStorage.removeItem(K_SOL); } catch { /* ignora */ } };
 
-  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, marcar, avisoWhatsapp, whatsapp, whatsappLink, whatsappBonito, avisoPrazoHoras, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, sincronizarAgora, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
+  window.CSI_SIM = { definirRegraMedico, modo, modoReal: real, checarMedico, marcarReal, remarcarReal, cancelarReal, salvarDadosCadastro, catalogo, convenios, planos, medicos, medicosCadastro, disponibilidade, disponibilidadeMes, atendidos, nomeChave, marcar, avisoWhatsapp, whatsapp, whatsappLink, whatsappBonito, avisoPrazoHoras, config, configSalvar, configRestaurar, solicitacoes, solicitacaoAtualizar, solicitacaoRemover, sincronizarAgora, atualizarStatus, marcarVisto, solicitacoesApagarTudo, CATALOGO, iso };
 })();
